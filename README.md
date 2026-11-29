@@ -55,7 +55,7 @@ The soundtrack is client-rendered from seven uploaded audio assets. The continuo
 - StadiumAudioCatalog stores asset IDs and curated playback regions in seconds. Its ambient playlist contains exactly seven choices: six regions from the original normal-crowd upload plus the full 45.035-second Stadium Ambient Loop 7.
 - StadiumAudio randomly rotates through those seven ambience choices on two SoundService tracks with a 2.2-second crossfade. It avoids selecting the same playlist entry twice in a row, clamps each region to the loaded Sound.TimeLength, and falls back to another available ambient asset if one fails to load.
 - MatchAudioEvents emits conservative context events (fastBreak, dangerousAttack, nearMiss, sustainedPressure) from authoritative ball position and velocity. Confirmed goalScored, kickoffReset, kickoffComplete and matchFinished events come from match rules.
-- CrowdChantDirector is an extension point for verified chant recordings. No clip in the current six-asset set is registered as a chant: generic crowd reactions are deliberately not mislabeled as organized chanting.
+- CrowdChantDirector is an extension point for verified chant recordings. No clip in the current seven-asset set is registered as a chant: generic crowd reactions are deliberately not mislabeled as organized chanting.
 
 Playback uses Sound.PlaybackRegionsEnabled and Sound.PlaybackRegion, so each curated region is played from its uploaded ID without a separate asset for every moment. The client applies fades, event cooldowns and region variation to avoid abrupt changes or repetitive crowd bursts.
 
