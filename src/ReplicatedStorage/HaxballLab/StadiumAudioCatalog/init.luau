@@ -66,6 +66,8 @@ table.insert(Catalog.AmbientPlaylist, {
 
 -- Clips 2 and 7 are excluded: lower-energy/redundant and extremely short, respectively.
 Catalog.BallImpactSelections = { 1, 3, 4, 5, 6 }
+-- Repeated dribble touches need shorter, higher-energy one-shots.
+Catalog.BallTouchSelections = { 1, 5, 6 }
 
 function Catalog.GetAmbientSelection(selectionIndex)
     local selection = Catalog.AmbientPlaylist[selectionIndex]
@@ -127,6 +129,12 @@ function Catalog.Validate()
     for selectionIndex, regionIndex in ipairs(Catalog.BallImpactSelections) do
         if not Catalog.Assets.BallImpact.regions[regionIndex] then
             table.insert(errors, string.format("ball impact selection %d is invalid", selectionIndex))
+        end
+    end
+    for selectionIndex, regionIndex in ipairs(Catalog.BallTouchSelections) do
+        local region = Catalog.Assets.BallImpact.regions[regionIndex]
+        if not region or region[2] - region[1] > 0.25 then
+            table.insert(errors, string.format("ball touch selection %d is invalid or too long", selectionIndex))
         end
     end
     return #errors == 0, errors

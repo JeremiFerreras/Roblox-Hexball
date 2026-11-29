@@ -933,6 +933,14 @@ RunService.Heartbeat:Connect(function(dt)
 						stepInfo.lastPlayerBallContact = contact
 						contactsByPlayer[playerId] = contact
 						currentTouches[playerId] = true
+						if matchAudioEvents then
+							for _, impactEvent in ipairs(matchAudioEvents:ObserveBallContact(
+								b, state.players[playerId], event, state.tick
+							)) do
+								logEvent(impactEvent.kind, table.clone(impactEvent), impactEvent.tick)
+								publishStadiumEvent(impactEvent.kind, impactEvent, impactEvent.tick)
+							end
+						end
 					elseif type(event.discA) == "number" and type(event.discB) == "number" then
 						metrics.playerContacts += 1
 						metrics.lastPlayerContactTick = state.tick

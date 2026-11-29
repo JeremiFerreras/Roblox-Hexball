@@ -60,6 +60,15 @@ check("selected ball effects are exactly clips 1, 3, 4, 5 and 6",
     and Catalog.BallImpactSelections[5] == 6)
 check("clip 2 is excluded", table.find(Catalog.BallImpactSelections, 2) == nil)
 check("clip 7 is excluded", table.find(Catalog.BallImpactSelections, 7) == nil)
+check("dribble touches use the three short, higher-energy variants",
+    #Catalog.BallTouchSelections == 3
+    and Catalog.BallTouchSelections[1] == 1
+    and Catalog.BallTouchSelections[2] == 5
+    and Catalog.BallTouchSelections[3] == 6)
+for _, regionIndex in ipairs(Catalog.BallTouchSelections) do
+    local region = ballAsset.regions[regionIndex]
+    check("dribble variant is a short one-shot", region ~= nil and region[2] - region[1] <= 0.25)
+end
 local previousChoice = nil
 for randomChoice = 1, #Catalog.BallImpactSelections do
     local nextChoice = Catalog.NextBallImpactChoice(previousChoice, randomChoice)
@@ -80,10 +89,28 @@ local firstImpact = ballImpactClassifier:ObserveBallKick(
 check("confirmed physics kick produces a ballImpact event",
     hasKind(firstImpact, "ballImpact") and firstImpact[1].impactType == "kick"
     and firstImpact[1].shooterId == 2 and firstImpact[1].ballSpeed > 4)
-check("8-tick cooldown suppresses rapid ball-impact events",
-    #ballImpactClassifier:ObserveBallKick({ vx = 4, vy = 0 }, { id = 2, team = "red" }, 107) == 0)
-check("ball-impact becomes eligible at tick 108",
-    hasKind(ballImpactClassifier:ObserveBallKick({ vx = 3, vy = 0 }, { id = 2, team = "red" }, 108), "ballImpact"))
+check("kick and collision in the same tick do not produce duplicate sounds",
+    #ballImpactClassifier:ObserveBallContact(
+        { vx = 4.2, vy = 1.1 }, { id = 2, team = "red" }, { impulse = 0.5 }, 100
+    ) == 0)
+check("8-tick cooldown suppresses rapid player-ball contacts",
+    #ballImpactClassifier:ObserveBallContact(
+        { vx = 4, vy = 0 }, { id = 2, team = "red" }, { impulse = 0.3 }, 107
+    ) == 0)
+local touchImpact = ballImpactClassifier:ObserveBallContact(
+    { vx = 0.8, vy = 0.2 }, { id = 2, team = "red" },
+    { impulse = 0.4, normalSpeedBefore = -1.2 }, 108
+)
+check("real player-ball contact produces a touch ballImpact event",
+    hasKind(touchImpact, "ballImpact") and touchImpact[1].impactType == "touch"
+    and touchImpact[1].shooterId == 2 and touchImpact[1].ballSpeed > 0.8)
+check("touch event keeps measured collision details",
+    touchImpact[1] ~= nil and touchImpact[1].contactImpulse == 0.4
+    and touchImpact[1].normalSpeedBefore == -1.2)
+check("the shared cooldown allows a later kick after another eight ticks",
+    hasKind(ballImpactClassifier:ObserveBallKick(
+        { vx = 3, vy = 0 }, { id = 2, team = "red" }, 116
+    ), "ballImpact"))
 
 local classifier = MatchAudioEvents.new(Profile)
 local initial = classifier:Step({ x = 250, y = 0, vx = 5.1, vy = 0 }, "playing", 1)

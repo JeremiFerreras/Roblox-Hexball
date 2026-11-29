@@ -361,9 +361,17 @@ local emptySlot = Core.addDisc(inactiveWorld, {
 Core.stepWorld(inactiveWorld, {})
 check("unoccupied disabled slot cannot push the ball", testBall.x == 0 and testBall.y == 0)
 emptySlot.enabled = true
-Core.stepWorld(inactiveWorld, {})
+local _, playerBallEvents = Core.stepWorld(inactiveWorld, {})
+local foundPlayerBallContact = false
+for _, event in ipairs(playerBallEvents) do
+    foundPlayerBallContact = foundPlayerBallContact
+        or (event.kind == "discContact" and event.discA == "ball" and event.discB == emptySlot.id)
+        or (event.kind == "discContact" and event.discB == "ball" and event.discA == emptySlot.id)
+end
 check("occupied enabled player disc participates in physical collision",
     testBall.x ~= 0 or testBall.y ~= 0)
+check("PhysicsCore emits a real discContact event for a player touching the ball",
+    foundPlayerBallContact)
 
 -- Team selection: a requested side is honoured, and a full side is never overflowed.
 local choice = {}
@@ -464,25 +472,59 @@ check("sampled pose holds a full 4v4 and a ball trail",
 
 local impactShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
 local firstReplayKick = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, 1).kicks[1]
-local showcaseImpact = nil
+local showcaseKick = nil
 for _ = 1, 60 * 12 do
     local _, info = impactShow:advance(1 / 60)
-    if info.ballImpacts and #info.ballImpacts > 0 then
-        showcaseImpact = info.ballImpacts[1]
-        break
+    for _, impact in ipairs(info.ballImpacts or {}) do
+        if impact.impactType == "kick" then
+            showcaseKick = impact
+            break
+        end
     end
+    if showcaseKick then break end
 end
 check("menu showcase emits audio metadata for an actual physics kick",
-    showcaseImpact ~= nil and showcaseImpact.impactType == "kick"
-    and showcaseImpact.tick == firstReplayKick.tick and showcaseImpact.ballSpeed > 0)
+    showcaseKick ~= nil and showcaseKick.tick == firstReplayKick.tick
+    and showcaseKick.ballSpeed > 0)
 local _, nextImpactFrame = impactShow:advance(1 / 60)
 local sameKickRepeated = false
 for _, impact in ipairs(nextImpactFrame.ballImpacts or {}) do
     sameKickRepeated = sameKickRepeated
-        or (impact.tick == showcaseImpact.tick and impact.playIndex == showcaseImpact.playIndex)
+        or (impact.tick == showcaseKick.tick and impact.playIndex == showcaseKick.playIndex)
 end
 check("the same showcase physics kick is not emitted twice",
     not sameKickRepeated)
+
+local touchPlayIndex, firstReplayTouch = nil, nil
+for index in ipairs(Plays) do
+    local replay = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, index)
+    for _, impact in ipairs(replay.ballImpacts or {}) do
+        if impact.impactType == "touch" then
+            touchPlayIndex, firstReplayTouch = index, impact
+            break
+        end
+    end
+    if touchPlayIndex then break end
+end
+check("at least one showcase replay records a genuine player-ball touch",
+    touchPlayIndex ~= nil and firstReplayTouch ~= nil)
+
+local touchShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
+if touchPlayIndex then touchShow:select(touchPlayIndex) end
+local showcaseTouch = nil
+for _ = 1, 60 * 12 do
+    local _, info = touchShow:advance(1 / 60)
+    for _, impact in ipairs(info.ballImpacts or {}) do
+        if impact.impactType == "touch" then
+            showcaseTouch = impact
+            break
+        end
+    end
+    if showcaseTouch then break end
+end
+check("menu showcase emits audio metadata for an actual dribble/contact touch",
+    showcaseTouch ~= nil and firstReplayTouch ~= nil
+    and showcaseTouch.tick == firstReplayTouch.tick)
 
 local mirroredIndex = nil
 for index, play in ipairs(Plays) do

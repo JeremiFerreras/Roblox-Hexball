@@ -46,8 +46,9 @@ local function magnitude(x, y)
     return math.sqrt(x * x + y * y)
 end
 
--- Called only for a kick accepted by PhysicsCore2D, never for a button press.
-function MatchAudioEvents:ObserveBallKick(ball, shooter, tick)
+-- Both entry points run only after PhysicsCore2D confirms a real interaction.
+-- A shared tick gate prevents a kick and its paired disc contact sounding twice.
+local function observeBallImpact(self, ball, player, impactType, contact, tick)
     local emitted = {}
     if type(ball) ~= "table" then return emitted end
     tick = tick or 0
@@ -56,16 +57,25 @@ function MatchAudioEvents:ObserveBallKick(ball, shooter, tick)
     end
 
     self.lastBallImpactTick = tick
-    local speed = magnitude(ball.vx or 0, ball.vy or 0)
     table.insert(emitted, {
         kind = "ballImpact",
         tick = tick,
-        impactType = "kick",
-        shooterId = shooter and shooter.id or nil,
-        shooterTeam = shooter and shooter.team or nil,
-        ballSpeed = speed,
+        impactType = impactType,
+        shooterId = player and player.id or nil,
+        shooterTeam = player and player.team or nil,
+        ballSpeed = magnitude(ball.vx or 0, ball.vy or 0),
+        contactImpulse = contact and contact.impulse or nil,
+        normalSpeedBefore = contact and contact.normalSpeedBefore or nil,
     })
     return emitted
+end
+
+function MatchAudioEvents:ObserveBallKick(ball, shooter, tick)
+    return observeBallImpact(self, ball, shooter, "kick", nil, tick)
+end
+
+function MatchAudioEvents:ObserveBallContact(ball, player, contact, tick)
+    return observeBallImpact(self, ball, player, "touch", contact, tick)
 end
 
 function MatchAudioEvents:ObserveKick(ball, shooter, tick)

@@ -441,7 +441,7 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 	for point = 0, PREDICTION_TICKS do
 		context.path[point] = { x = 0, y = 0, vx = 0, vy = 0 }
 	end
-	local frames, kicks, touches = {}, {}, {}
+	local frames, kicks, touches, ballImpacts = {}, {}, {}, {}
 	local actionStart, goalTick, passes = 0, nil, 0
 	local report = { completed = 0, opponentTouches = 0, strayTouches = 0, closestOpponent = math.huge }
 	local expected = play.actions[1].by
@@ -484,6 +484,7 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 		local startY = ball.y
 		local _, events = Core.stepWorld(world, inputs)
 		local kickMask = 0
+		local ballImpactsBySlot = {}
 		for _, event in ipairs(events) do
 			local slot = nil
 			local kicked = event.kind == "kick" and event.targetId == "ball"
@@ -498,6 +499,19 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 				end
 			end
 			if type(slot) == "number" and not goalTick then
+				local impact = ballImpactsBySlot[slot]
+				if not impact then
+					impact = {
+						tick = tick,
+						slot = slot,
+						impactType = kicked and "kick" or "touch",
+						ballSpeed = length(ball.vx, ball.vy),
+					}
+					ballImpactsBySlot[slot] = impact
+					table.insert(ballImpacts, impact)
+				elseif kicked then
+					impact.impactType = "kick"
+				end
 				table.insert(touches, { tick = tick, slot = slot, kick = kicked })
 				if slot > TEAM_SIZE then
 					report.opponentTouches = report.opponentTouches + 1
@@ -572,6 +586,7 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 		frames = frames,
 		kicks = kicks,
 		touches = touches,
+		ballImpacts = ballImpacts,
 		goalTick = goalTick,
 		passes = passes,
 		tickRate = TICK_RATE,
@@ -680,6 +695,7 @@ function Preview.newShow(Core, Profile, Reference, Plays)
 		plays = Plays,
 		index = 1,
 		clock = 0,
+		lastBallImpactTick = -math.huge,
 		pose = { players = {}, ball = {}, trail = {} },
 		replay = Preview.getReplay(Core, Profile, Reference, Plays, 1),
 	}, Show)
@@ -693,6 +709,7 @@ end
 function Show:select(index)
 	self.index = (index - 1) % #self.plays + 1
 	self.clock = 0
+	self.lastBallImpactTick = -math.huge
 	self.replay = Preview.getReplay(self.core, self.profile, self.reference, self.plays, self.index)
 end
 
@@ -708,15 +725,17 @@ function Show:advance(dt)
 	local ballImpacts = {}
 
 	if currentElapsed > previousElapsed then
-		for _, kick in ipairs(replay.kicks) do
-			local kickElapsed = kick.tick / replay.tickRate
-			if kickElapsed > previousElapsed and kickElapsed <= currentElapsed then
+		for _, impact in ipairs(replay.ballImpacts or {}) do
+			local impactElapsed = impact.tick / replay.tickRate
+			if impactElapsed > previousElapsed and impactElapsed <= currentElapsed
+				and impact.tick - self.lastBallImpactTick >= 8 then
 				table.insert(ballImpacts, {
-					impactType = "kick",
-					ballSpeed = kick.ballSpeed or 0,
-					tick = kick.tick,
+					impactType = impact.impactType or "touch",
+					ballSpeed = impact.ballSpeed or 0,
+					tick = impact.tick,
 					playIndex = replayIndex,
 				})
+				self.lastBallImpactTick = impact.tick
 			end
 		end
 	end

@@ -58,7 +58,7 @@ function Audio.new()
     self.currentAmbientKey = nil
     self.lastBallImpactAt = -math.huge
     self.ballBusyUntil = 0
-    self.lastBallImpactChoice = nil
+    self.lastBallImpactRegionIndex = nil
     self.lastEventAt = {}
     self.seenIds = {}
     self.seenQueue = {}
@@ -351,7 +351,7 @@ function Audio:PlayCue(layer, key, options)
     return self:PlayExternalCue(layer, asset.soundId, region[1], region[2], options)
 end
 
--- Only confirmed physics kicks call this; a kick-button press that misses the ball is silent.
+-- Plays accepted kicks and actual player-ball contacts; misses never reach this channel.
 function Audio:PlayBallImpact(payload)
     payload = payload or {}
     if not self.enabled then return false end
@@ -363,18 +363,30 @@ function Audio:PlayBallImpact(payload)
         return false
     end
 
-    local choiceCount = #Catalog.BallImpactSelections
+    local isTouch = payload.impactType == "touch"
+    local selections = isTouch and Catalog.BallTouchSelections or Catalog.BallImpactSelections
+    local choiceCount = #selections
     if choiceCount == 0 then return false end
+
     local randomChoice = self.random:NextInteger(1, choiceCount)
-    local choiceIndex = Catalog.NextBallImpactChoice(self.lastBallImpactChoice, randomChoice)
-    local asset, region, sourceRegionIndex = Catalog.GetBallImpactSelection(choiceIndex)
+    local sourceRegionIndex = selections[randomChoice]
+    if choiceCount > 1 and sourceRegionIndex == self.lastBallImpactRegionIndex then
+        sourceRegionIndex = selections[randomChoice % choiceCount + 1]
+    end
+
+    local asset = Catalog.Get("BallImpact")
+    local region = asset and asset.regions[sourceRegionIndex]
     if not asset or not region then return false end
 
     local regionDuration = region[2] - region[1]
-    self.ballBusyUntil = now + math.max(0.22, regionDuration + 0.08)
+    local busyDuration = isTouch
+        and math.max(0.18, regionDuration + 0.04)
+        or math.max(0.22, regionDuration + 0.08)
+    self.ballBusyUntil = now + busyDuration
 
     local ballSpeed = type(payload.ballSpeed) == "number" and math.max(0, payload.ballSpeed) or 0
-    local volume = math.clamp(0.078 + math.clamp(ballSpeed / 15, 0, 1) * 0.022, 0.078, 0.10)
+    local minVolume, maxVolume = isTouch and 0.25 or 0.30, isTouch and 0.34 or 0.38
+    local volume = minVolume + math.clamp(ballSpeed / 18, 0, 1) * (maxVolume - minVolume)
     local queued = self:PlayExternalCue("ball", asset.soundId, region[1], region[2], {
         volume = volume,
         fadeIn = 0.006,
@@ -386,10 +398,10 @@ function Audio:PlayBallImpact(payload)
     end
 
     self.lastBallImpactAt = now
-    self.lastBallImpactChoice = choiceIndex
+    self.lastBallImpactRegionIndex = sourceRegionIndex
     setStatus("ball", "queued", string.format(
-        "asset=%d choice=%d sourceClip=%d region=%.3f-%.3f s volume=%.3f",
-        asset.soundId, choiceIndex, sourceRegionIndex, region[1], region[2], volume
+        "asset=%d impact=%s sourceClip=%d region=%.3f-%.3f s volume=%.3f",
+        asset.soundId, isTouch and "touch" or "kick", sourceRegionIndex, region[1], region[2], volume
     ))
     return true
 end
