@@ -539,7 +539,6 @@ table.clear(earlyStadiumEvents)
 setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4")
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
-local PhysicsCore2D = require(lab:WaitForChild("PhysicsCore2D"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 local visualOk, visualError = pcall(function()
     -- Optional presentation leftover: the GUI pitch must never depend on a 3D model.
@@ -563,9 +562,7 @@ else
         Renderer = GuiStadiumRenderer,
         Preview = require(lab:WaitForChild("MenuPreview")),
         Plays = require(lab:WaitForChild("ShowcasePlays")),
-        Core = PhysicsCore2D,
-        Profile = StadiumProfile2D,
-        Reference = ClassicReference230,
+        physics = require(lab:WaitForChild("ShowcasePhysics")),
         onJoin = function(team)
             controlRemote:FireServer("join", team)
         end,

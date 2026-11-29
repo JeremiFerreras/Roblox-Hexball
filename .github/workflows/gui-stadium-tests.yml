@@ -17,6 +17,8 @@ on:
       - "src/ReplicatedStorage/HaxballLab/NetPrediction/**"
       - "src/ReplicatedStorage/HaxballLab/MenuPreview/**"
       - "src/ReplicatedStorage/HaxballLab/ShowcasePlays/**"
+      - "src/ReplicatedStorage/HaxballLab/ShowcasePhysics/**"
+      - "tools/showcase_seal.*"
       - "src/ReplicatedStorage/HaxballLab/MainMenu/**"
       - "src/ReplicatedStorage/HaxballLab/PredictionLab2D/**"
       - "src/ReplicatedStorage/HaxballLab/SnapshotBuffer/**"
@@ -100,6 +102,9 @@ jobs:
             exit 1
           fi
 
+      - name: Verify the sealed showcase physics
+        run: python3 tools/showcase_seal.py
+
       - name: Verify client handshake and 4v4 invariants
         shell: bash
         run: |
@@ -140,7 +145,10 @@ jobs:
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
           assert "Core.stepWorld(world, inputs)" in menu and "TICK_RATE = 60" in menu
           tree = Path("src/ReplicatedStorage/HaxballLab/instance.json").read_text()
-          assert all(name in tree for name in ("MenuPreview", "ShowcasePlays", "MainMenu"))
+          assert all(name in tree for name in ("MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics"))
+          assert 'physics = require(lab:WaitForChild("ShowcasePhysics"))' in client
+          sealed = Path("src/ReplicatedStorage/HaxballLab/ShowcasePhysics/init.luau").read_text()
+          assert all(f'require(script:WaitForChild("{name}"))' in sealed for name in ("Core", "Profile", "Reference"))
           assert "hostFrame" in Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
           print("PASS: early event listeners, correct input path, 4v4 roster and 400-byte codec")
           print("PASS: render-frame loader, team selection and physics-driven showcase")

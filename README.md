@@ -15,8 +15,10 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 - **GUI presentation:** a 2D ScreenGui pitch with reusable circular player tokens, ball, lines, goals, posts and a compact scoreboard.
 - **Main menu:** a soft pitch-green title panel with the Jugar button and, beside it, a live showcase of bot plays.
 - **Team selection:** Jugar slides into a page with Rojo and Azul cards showing how many of the four places are taken. The server honours the chosen side and rejects it when full.
-- **Showcase:** six moves (tiki-taka, one-two, build-up goal, wall self-pass, wing cross and counterattack). `ShowcasePlays` only describes intentions (who passes where, off-ball runs, defender behaviour); `MenuPreview` turns them into movement and kick inputs and simulates them with the same `PhysicsCore2D` module, 60 Hz tick rate, player/ball parameters, collision groups and Classic stadium geometry used by the server. Only rendering is interpolated between physics ticks.
-- **Editing plays:** the parameters of each play are tuned together. After changing them, or the physics, run the tests: each play must end in a goal without an unplanned touch.
+- **Showcase:** six moves (tiki-taka, one-two, build-up goal, wall self-pass, wing cross and counterattack). `ShowcasePlays` only describes intentions (who passes where, off-ball runs, defender behaviour); `MenuPreview` turns them into movement and kick inputs and simulates them at a fixed 60 Hz on their own sealed physics (below). Only rendering is interpolated between physics ticks.
+- **Sealed showcase physics:** `ShowcasePhysics` holds a private copy of the physics core (`Core`), stadium parameters (`Profile`) and collision geometry (`Reference`). You can change `PhysicsCore2D`, `StadiumReference2D` or `ClassicReference230` for the match and the demos keep playing exactly as before. `python tools/showcase_seal.py` (also run by CI) fails if a sealed file is edited.
+- **Editing plays:** the parameters of each play are tuned together. After changing them, run the tests: each play must end in a goal without an unplanned touch.
+- **Moving the demos to new physics (optional):** copy the live sources over the three sealed `init.luau` files, run `python tools/showcase_seal.py --reseal` and then the tests; plays that no longer score need to be retuned.
 - **Loading screen:** a short ReplicatedFirst loader in the menu palette that closes as soon as the menu is ready.
 
 ## Startup and connection
