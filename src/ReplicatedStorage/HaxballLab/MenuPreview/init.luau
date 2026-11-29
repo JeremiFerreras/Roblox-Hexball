@@ -722,12 +722,15 @@ function Show:advance(dt)
 	local replayClockEnd = math.min(self.clock, total)
 	local previousElapsed = math.max(0, previousClock - INTRO_SECONDS)
 	local currentElapsed = math.max(0, replayClockEnd - INTRO_SECONDS)
+	-- Compare replay timestamps as integer physics ticks to avoid losing a cue
+	-- when the intro/replay boundary lands between adjacent floating-point frames.
+	local previousReplayTick = math.floor(previousElapsed * replay.tickRate + 1e-6)
+	local currentReplayTick = math.floor(currentElapsed * replay.tickRate + 1e-6)
 	local ballImpacts = {}
 
-	if currentElapsed > previousElapsed then
+	if currentReplayTick > previousReplayTick then
 		for _, impact in ipairs(replay.ballImpacts or {}) do
-			local impactElapsed = impact.tick / replay.tickRate
-			if impactElapsed > previousElapsed and impactElapsed <= currentElapsed
+			if impact.tick > previousReplayTick and impact.tick <= currentReplayTick
 				and impact.tick - self.lastBallImpactTick >= 8 then
 				table.insert(ballImpacts, {
 					impactType = impact.impactType or "touch",
