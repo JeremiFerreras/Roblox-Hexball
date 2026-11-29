@@ -883,6 +883,10 @@ RunService.Heartbeat:Connect(function(dt)
 					}, state.tick)
 					if event.targetId == "ball" and matchAudioEvents then
 						local shooter = state.players[event.playerId]
+						for _, impactEvent in ipairs(matchAudioEvents:ObserveBallKick(b, shooter, state.tick)) do
+							logEvent(impactEvent.kind, table.clone(impactEvent), impactEvent.tick)
+							publishStadiumEvent(impactEvent.kind, impactEvent, impactEvent.tick)
+						end
 						for _, audioEvent in ipairs(matchAudioEvents:ObserveKick(b, shooter, state.tick)) do
 							logEvent(audioEvent.kind, table.clone(audioEvent), audioEvent.tick)
 							publishStadiumEvent(audioEvent.kind, audioEvent, audioEvent.tick)

@@ -56,6 +56,9 @@ function Audio.new()
     self.lastAmbientSelection = nil
     self.ambientUnavailable = {}
     self.currentAmbientKey = nil
+    self.lastBallImpactAt = -math.huge
+    self.ballBusyUntil = 0
+    self.lastBallImpactChoice = nil
     self.lastEventAt = {}
     self.seenIds = {}
     self.seenQueue = {}
@@ -68,6 +71,7 @@ function Audio.new()
         goal = makeSound("StadiumGoalReaction"),
         whistle = makeSound("StadiumWhistleCandidate"),
         chant = makeSound("StadiumChant"),
+        ball = makeSound("SoccerBallImpact"),
     }
     return self
 end
@@ -347,6 +351,49 @@ function Audio:PlayCue(layer, key, options)
     return self:PlayExternalCue(layer, asset.soundId, region[1], region[2], options)
 end
 
+-- Only confirmed physics kicks call this; a kick-button press that misses the ball is silent.
+function Audio:PlayBallImpact(payload)
+    payload = payload or {}
+    if not self.enabled then return false end
+
+    local now = os.clock()
+    local sound = self.cueSlots.ball
+    if not sound or sound.IsPlaying or now < self.ballBusyUntil
+        or now - self.lastBallImpactAt < 0.13 then
+        return false
+    end
+
+    local choiceCount = #Catalog.BallImpactSelections
+    if choiceCount == 0 then return false end
+    local randomChoice = self.random:NextInteger(1, choiceCount)
+    local choiceIndex = Catalog.NextBallImpactChoice(self.lastBallImpactChoice, randomChoice)
+    local asset, region, sourceRegionIndex = Catalog.GetBallImpactSelection(choiceIndex)
+    if not asset or not region then return false end
+
+    local regionDuration = region[2] - region[1]
+    self.ballBusyUntil = now + math.max(0.22, regionDuration + 0.08)
+
+    local ballSpeed = type(payload.ballSpeed) == "number" and math.max(0, payload.ballSpeed) or 0
+    local volume = math.clamp(0.078 + math.clamp(ballSpeed / 15, 0, 1) * 0.022, 0.078, 0.10)
+    local queued = self:PlayExternalCue("ball", asset.soundId, region[1], region[2], {
+        volume = volume,
+        fadeIn = 0.006,
+        fadeOut = 0.03,
+    })
+    if not queued then
+        self.ballBusyUntil = now
+        return false
+    end
+
+    self.lastBallImpactAt = now
+    self.lastBallImpactChoice = choiceIndex
+    setStatus("ball", "queued", string.format(
+        "asset=%d choice=%d sourceClip=%d region=%.3f-%.3f s volume=%.3f",
+        asset.soundId, choiceIndex, sourceRegionIndex, region[1], region[2], volume
+    ))
+    return true
+end
+
 function Audio:_acceptEvent(kind, payload)
     local eventId = payload and payload.eventId
     if eventId and self.seenIds[eventId] then return false end
@@ -374,7 +421,9 @@ function Audio:HandleEvent(kind, payload)
     if not self:_acceptEvent(kind, payload) then return false end
     pcall(function() SoundService:SetAttribute("StadiumAudioLastEvent", kind) end)
 
-    if kind == "kickoffComplete" then
+    if kind == "ballImpact" then
+        return self:PlayBallImpact(payload)
+    elseif kind == "kickoffComplete" then
         self:_boost(0.32, 3.5)
         self:PlayCue("whistle", "Whistles", {
             volume = 0.38, fadeIn = 0.04, fadeOut = 0.3, replace = true,

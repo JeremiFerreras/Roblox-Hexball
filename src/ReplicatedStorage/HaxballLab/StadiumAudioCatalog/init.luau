@@ -35,6 +35,19 @@ Catalog.Assets = {
         duration = 45.035,
         regions = { { 0.000, 45.035 } },
     },
+    BallImpact = {
+        soundId = 105073190508472,
+        duration = 8.594286,
+        regions = {
+            { 0.420, 0.565 }, -- clip 1
+            { 1.525, 1.665 }, -- clip 2 (not selected)
+            { 3.415, 3.845 }, -- clip 3
+            { 4.075, 4.215 }, -- clip 4
+            { 4.515, 4.705 }, -- clip 5
+            { 6.905, 7.145 }, -- clip 6
+            { 8.015, 8.125 }, -- clip 7 (not selected)
+        },
+    },
 }
 
 -- The ambient cycle contains the six existing normal-bed regions plus Loop 7.
@@ -51,6 +64,9 @@ table.insert(Catalog.AmbientPlaylist, {
     regionIndex = 1,
 })
 
+-- Clips 2 and 7 are excluded: lower-energy/redundant and extremely short, respectively.
+Catalog.BallImpactSelections = { 1, 3, 4, 5, 6 }
+
 function Catalog.GetAmbientSelection(selectionIndex)
     local selection = Catalog.AmbientPlaylist[selectionIndex]
     if not selection then return nil end
@@ -62,6 +78,27 @@ end
 
 function Catalog.Get(key)
     return Catalog.Assets[key]
+end
+
+function Catalog.GetBallImpactSelection(choiceIndex)
+    local sourceRegionIndex = Catalog.BallImpactSelections[choiceIndex]
+    local asset = Catalog.Get("BallImpact")
+    local region = sourceRegionIndex and asset.regions[sourceRegionIndex] or nil
+    if not region then return nil end
+    return asset, region, sourceRegionIndex
+end
+
+-- choiceIndex is a position in BallImpactSelections, not the original MP3 region number.
+function Catalog.NextBallImpactChoice(previousChoiceIndex, randomChoiceIndex)
+    local count = #Catalog.BallImpactSelections
+    if count == 0 or type(randomChoiceIndex) ~= "number"
+        or randomChoiceIndex % 1 ~= 0 or randomChoiceIndex < 1 or randomChoiceIndex > count then
+        return nil
+    end
+    if count > 1 and randomChoiceIndex == previousChoiceIndex then
+        return randomChoiceIndex % count + 1
+    end
+    return randomChoiceIndex
 end
 
 function Catalog.Validate()
@@ -85,6 +122,11 @@ function Catalog.Validate()
         local asset = Catalog.Assets[selection.key]
         if not asset or not asset.regions[selection.regionIndex] then
             table.insert(errors, string.format("ambient selection %d is invalid", selectionIndex))
+        end
+    end
+    for selectionIndex, regionIndex in ipairs(Catalog.BallImpactSelections) do
+        if not Catalog.Assets.BallImpact.regions[regionIndex] then
+            table.insert(errors, string.format("ball impact selection %d is invalid", selectionIndex))
         end
     end
     return #errors == 0, errors

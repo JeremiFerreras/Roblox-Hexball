@@ -144,6 +144,15 @@ jobs:
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
           assert "Core.stepWorld(world, inputs)" in menu and "TICK_RATE = 60" in menu
+          audio = Path("src/ReplicatedStorage/HaxballLab/StadiumAudio/init.luau").read_text()
+          audio_catalog = Path("src/ReplicatedStorage/HaxballLab/StadiumAudioCatalog/init.luau").read_text()
+          assert "onBallImpact = function(impact)" in client and "stadiumAudio:PlayBallImpact(impact)" in client
+          assert "info.ballImpacts" in main_menu and "self.onBallImpact" in main_menu
+          assert "ballImpacts = ballImpacts" in menu and "kick.ballSpeed" in menu
+          assert "ObserveBallKick" in server and "publishStadiumEvent(impactEvent.kind" in server
+          assert "PlayBallImpact" in audio and "Catalog.GetBallImpactSelection" in audio
+          assert "105073190508472" in audio_catalog
+          assert "BallImpactSelections = { 1, 3, 4, 5, 6 }" in audio_catalog
           tree = Path("src/ReplicatedStorage/HaxballLab/instance.json").read_text()
           assert all(name in tree for name in ("MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics"))
           assert 'physics = require(lab:WaitForChild("ShowcasePhysics"))' in client

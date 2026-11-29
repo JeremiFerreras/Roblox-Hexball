@@ -52,14 +52,32 @@ Open the generated Simple-Soccer-Game-4v4.rbxlx artifact in Roblox Studio using 
 
 ## Dynamic stadium audio
 
-The soundtrack is client-rendered from seven uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713). The server remains authoritative for match outcomes and sends compact StadiumEvent messages; clients never send audio or gameplay decisions back to the server.
+The soundtrack is client-rendered from eight uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713); the Soccer ball sound upload (asset ID 105073190508472) supplies restrained ball-kick impacts. The server remains authoritative for match outcomes and sends compact StadiumEvent messages; clients never send audio or gameplay decisions back to the server.
 
 - StadiumAudioCatalog stores asset IDs and curated playback regions in seconds. Its ambient playlist contains exactly seven choices: six regions from the original normal-crowd upload plus the full 45.035-second Stadium Ambient Loop 7.
 - StadiumAudio randomly rotates through those seven ambience choices on two SoundService tracks with a 2.2-second crossfade. It avoids selecting the same playlist entry twice in a row, clamps each region to the loaded Sound.TimeLength, and falls back to another available ambient asset if one fails to load.
 - MatchAudioEvents emits conservative context events (fastBreak, dangerousAttack, nearMiss, sustainedPressure) from authoritative ball position and velocity. Confirmed goalScored, kickoffReset, kickoffComplete and matchFinished events come from match rules.
-- CrowdChantDirector is an extension point for verified chant recordings. No clip in the current seven-asset set is registered as a chant: generic crowd reactions are deliberately not mislabeled as organized chanting.
+- CrowdChantDirector is an extension point for verified chant recordings. No clip in the current eight-asset set is registered as a chant: generic crowd reactions are deliberately not mislabeled as organized chanting.
 
 Playback uses Sound.PlaybackRegionsEnabled and Sound.PlaybackRegion, so each curated region is played from its uploaded ID without a separate asset for every moment. The client applies fades, event cooldowns and region variation to avoid abrupt changes or repetitive crowd bursts.
+
+### Soccer-ball impact selection and dispatch
+
+The source MP3 is 8.594286 s long, stereo at 44.1 kHz. Seven isolated transient regions were measured; the playback windows include short pre-roll and decay margins.
+
+| Clip | Playback region (s) | Active transient (s) | RMS | Peak | Decision |
+|---|---:|---:|---:|---:|---|
+| 1 | 0.420–0.565 | 0.457–0.523 | 0.155 | 0.846 | Use |
+| 2 | 1.525–1.665 | 1.566–1.624 | 0.082 | 0.448 | Skip: quieter and similar to clip 1 |
+| 3 | 3.415–3.845 | 3.454–3.725 | 0.225 | 0.995 | Use |
+| 4 | 4.075–4.215 | 4.112–4.177 | 0.072 | 0.376 | Use: distinct lower-frequency profile |
+| 5 | 4.515–4.705 | 4.553–4.665 | 0.173 | 0.784 | Use |
+| 6 | 6.905–7.145 | 6.946–7.094 | 0.237 | 0.973 | Use |
+| 7 | 8.015–8.125 | 8.051–8.068 | 0.038 | 0.121 | Skip: only about 20 ms of detected active audio |
+
+These are acoustic descriptions, not labels such as “header”, “volley” or “bounce”: the source contains no annotations proving those categories.
+
+A match ballImpact is published only after the server observes a kick accepted by PhysicsCore2D with the ball as its target. Pressing the kick button or missing the ball is silent. The server limits these notifications to one every 8 simulation ticks (133 ms at 60 Hz). The client uses a dedicated SoccerBallImpact SoundService channel, selects randomly from clips 1, 3, 4, 5 and 6 without immediate repetition, keeps volume between 0.078 and 0.100, and refuses to overlap impact one-shots. The menu showcase uses the same playback controller, triggered by the exact accepted-kick ticks recorded in its deterministic 60 Hz physics replay, not by a guessed animation time.
 
 ### Verified event-to-sound dispatch
 
@@ -68,6 +86,7 @@ All playback is performed locally by `StadiumAudio` after the client receives th
 | Server event | SoundService channel | Catalog asset / behavior |
 |---|---|---|
 | `matchSync` | `StadiumCrowd_A/B` | Randomly selects one of six `Normal` regions or `AmbientLoop7`; crossfades continuously |
+| `ballImpact` | `SoccerBallImpact` | One region from clips 1, 3, 4, 5 or 6; confirmed physics kicks only |
 | `kickoffReset` | `StadiumTransition` | `Falling` region |
 | `kickoffComplete` | `StadiumWhistleCandidate` | `Whistles` region |
 | `kickoffTimeout` | `StadiumWhistleCandidate` + `StadiumTransition` | `Whistles` + `Rising` |

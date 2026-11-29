@@ -18,13 +18,13 @@ local function hasKind(events, expected)
 end
 
 local valid, errors = Catalog.Validate()
-check("seven uploaded assets and all playback regions are valid", valid)
+check("eight uploaded assets and all playback regions are valid", valid)
 local assets = 0
 for key, asset in pairs(Catalog.Assets) do
     assets += 1
     check(key .. " has a valid ID and at least one region", asset.soundId > 0 and #asset.regions > 0)
 end
-check("catalog has exactly seven assets", assets == 7)
+check("catalog has exactly eight assets", assets == 8)
 
 local ambientSelections = 0
 local normalAmbientSelections = 0
@@ -47,6 +47,43 @@ check("Loop 7 catalog uses the supplied Roblox audio ID",
     loop7Asset ~= nil and loop7Asset.soundId == 89486278963713)
 check("Loop 7 is catalogued at the measured 45.035-second MP3 duration",
     loop7Asset ~= nil and math.abs(loop7Asset.duration - 45.035) < 0.001 and loop7Region ~= nil)
+
+local ballAsset = Catalog.Get("BallImpact")
+check("ball-effect asset uses the supplied Roblox ID", ballAsset ~= nil and ballAsset.soundId == 105073190508472)
+check("all seven isolated ball-impact regions are catalogued", ballAsset ~= nil and #ballAsset.regions == 7)
+check("selected ball effects are exactly clips 1, 3, 4, 5 and 6",
+    #Catalog.BallImpactSelections == 5
+    and Catalog.BallImpactSelections[1] == 1
+    and Catalog.BallImpactSelections[2] == 3
+    and Catalog.BallImpactSelections[3] == 4
+    and Catalog.BallImpactSelections[4] == 5
+    and Catalog.BallImpactSelections[5] == 6)
+check("clip 2 is excluded", table.find(Catalog.BallImpactSelections, 2) == nil)
+check("clip 7 is excluded", table.find(Catalog.BallImpactSelections, 7) == nil)
+local previousChoice = nil
+for randomChoice = 1, #Catalog.BallImpactSelections do
+    local nextChoice = Catalog.NextBallImpactChoice(previousChoice, randomChoice)
+    check(string.format("ball impact choice %d resolves to a region", randomChoice),
+        Catalog.GetBallImpactSelection(nextChoice) ~= nil)
+    previousChoice = nextChoice
+end
+check("ball impact choice avoids immediate repeats",
+    Catalog.NextBallImpactChoice(3, 3) == 4)
+check("all clip regions fit within the measured source duration",
+    ballAsset ~= nil and math.abs(ballAsset.duration - 8.594286) < 0.000001
+    and ballAsset.regions[6][2] <= ballAsset.duration)
+
+local ballImpactClassifier = MatchAudioEvents.new(Profile)
+local firstImpact = ballImpactClassifier:ObserveBallKick(
+    { vx = 4.2, vy = 1.1 }, { id = 2, team = "red" }, 100
+)
+check("confirmed physics kick produces a ballImpact event",
+    hasKind(firstImpact, "ballImpact") and firstImpact[1].impactType == "kick"
+    and firstImpact[1].shooterId == 2 and firstImpact[1].ballSpeed > 4)
+check("8-tick cooldown suppresses rapid ball-impact events",
+    #ballImpactClassifier:ObserveBallKick({ vx = 4, vy = 0 }, { id = 2, team = "red" }, 107) == 0)
+check("ball-impact becomes eligible at tick 108",
+    hasKind(ballImpactClassifier:ObserveBallKick({ vx = 3, vy = 0 }, { id = 2, team = "red" }, 108), "ballImpact"))
 
 local classifier = MatchAudioEvents.new(Profile)
 local initial = classifier:Step({ x = 250, y = 0, vx = 5.1, vy = 0 }, "playing", 1)

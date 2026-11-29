@@ -563,6 +563,9 @@ else
         Preview = require(lab:WaitForChild("MenuPreview")),
         Plays = require(lab:WaitForChild("ShowcasePlays")),
         physics = require(lab:WaitForChild("ShowcasePhysics")),
+        onBallImpact = function(impact)
+            stadiumAudio:PlayBallImpact(impact)
+        end,
         onJoin = function(team)
             controlRemote:FireServer("join", team)
         end,

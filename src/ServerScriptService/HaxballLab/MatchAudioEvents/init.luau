@@ -24,6 +24,8 @@ function MatchAudioEvents.new(profile, options)
         lastNearMissTick = -math.huge,
         lastShotTick = -math.huge,
         lastBoxThreatTick = -math.huge,
+        ballImpactCooldownTicks = options.ballImpactCooldownTicks or 8,
+        lastBallImpactTick = -math.huge,
     }, MatchAudioEvents)
 end
 
@@ -37,10 +39,33 @@ function MatchAudioEvents:Reset()
     self.lastNearMissTick = -math.huge
     self.lastShotTick = -math.huge
     self.lastBoxThreatTick = -math.huge
+    self.lastBallImpactTick = -math.huge
 end
 
 local function magnitude(x, y)
     return math.sqrt(x * x + y * y)
+end
+
+-- Called only for a kick accepted by PhysicsCore2D, never for a button press.
+function MatchAudioEvents:ObserveBallKick(ball, shooter, tick)
+    local emitted = {}
+    if type(ball) ~= "table" then return emitted end
+    tick = tick or 0
+    if tick - self.lastBallImpactTick < self.ballImpactCooldownTicks then
+        return emitted
+    end
+
+    self.lastBallImpactTick = tick
+    local speed = magnitude(ball.vx or 0, ball.vy or 0)
+    table.insert(emitted, {
+        kind = "ballImpact",
+        tick = tick,
+        impactType = "kick",
+        shooterId = shooter and shooter.id or nil,
+        shooterTeam = shooter and shooter.team or nil,
+        ballSpeed = speed,
+    })
+    return emitted
 end
 
 function MatchAudioEvents:ObserveKick(ball, shooter, tick)

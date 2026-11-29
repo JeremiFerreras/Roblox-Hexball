@@ -505,7 +505,11 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 					report.strayTouches = report.strayTouches + 1
 				end
 				if kicked then
-					table.insert(kicks, { tick = tick, slot = slot })
+					table.insert(kicks, {
+						tick = tick,
+						slot = slot,
+						ballSpeed = length(ball.vx, ball.vy),
+					})
 					if action and slot == action.by and action.kind ~= "dribble" then
 						if action.kind == "pass" then
 							passes = passes + 1
@@ -693,8 +697,30 @@ function Show:select(index)
 end
 
 function Show:advance(dt)
+	local previousClock = self.clock
 	self.clock = self.clock + clamp(dt, 0, 0.1)
-	local total = INTRO_SECONDS + self.replay.duration + FADE_SECONDS
+	local replay = self.replay
+	local replayIndex = self.index
+	local total = INTRO_SECONDS + replay.duration + FADE_SECONDS
+	local replayClockEnd = math.min(self.clock, total)
+	local previousElapsed = math.max(0, previousClock - INTRO_SECONDS)
+	local currentElapsed = math.max(0, replayClockEnd - INTRO_SECONDS)
+	local ballImpacts = {}
+
+	if currentElapsed > previousElapsed then
+		for _, kick in ipairs(replay.kicks) do
+			local kickElapsed = kick.tick / replay.tickRate
+			if kickElapsed > previousElapsed and kickElapsed <= currentElapsed then
+				table.insert(ballImpacts, {
+					impactType = "kick",
+					ballSpeed = kick.ballSpeed or 0,
+					tick = kick.tick,
+					playIndex = replayIndex,
+				})
+			end
+		end
+	end
+
 	local changed = false
 	if self.clock >= total then
 		self:select(self.index + 1)
@@ -719,6 +745,7 @@ function Show:advance(dt)
 		goal = pose.goal,
 		cover = clamp(cover, 0, 1),
 		changed = changed,
+		ballImpacts = ballImpacts,
 	}
 end
 

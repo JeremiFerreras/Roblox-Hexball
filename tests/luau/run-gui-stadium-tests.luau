@@ -462,6 +462,28 @@ check("menu preview samples smoothly between 60 Hz physics ticks",
 check("sampled pose holds a full 4v4 and a ball trail",
     #poseA.players == 8 and poseA.players[1].team == "red" and poseA.players[5].team == "blue" and #poseA.trail > 0)
 
+local impactShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
+local firstReplayKick = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, 1).kicks[1]
+local showcaseImpact = nil
+for _ = 1, 60 * 12 do
+    local _, info = impactShow:advance(1 / 60)
+    if info.ballImpacts and #info.ballImpacts > 0 then
+        showcaseImpact = info.ballImpacts[1]
+        break
+    end
+end
+check("menu showcase emits audio metadata for an actual physics kick",
+    showcaseImpact ~= nil and showcaseImpact.impactType == "kick"
+    and showcaseImpact.tick == firstReplayKick.tick and showcaseImpact.ballSpeed > 0)
+local _, nextImpactFrame = impactShow:advance(1 / 60)
+local sameKickRepeated = false
+for _, impact in ipairs(nextImpactFrame.ballImpacts or {}) do
+    sameKickRepeated = sameKickRepeated
+        or (impact.tick == showcaseImpact.tick and impact.playIndex == showcaseImpact.playIndex)
+end
+check("the same showcase physics kick is not emitted twice",
+    not sameKickRepeated)
+
 local mirroredIndex = nil
 for index, play in ipairs(Plays) do
     if play.mirror then

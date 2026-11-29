@@ -316,12 +316,13 @@ end
 
 --[[
 	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics,
-	onJoin(team) is called when the player picks a side.
+	onJoin(team) is called when the player picks a side; onBallImpact(event) plays preview physics kicks.
 ]]
 function MainMenu.new(options)
 	local self = setmetatable({
 		options = options,
 		plays = options.Plays,
+		onBallImpact = options.onBallImpact,
 		page = "home",
 		pageChangedAt = 0,
 		pendingTeam = nil,
@@ -502,6 +503,14 @@ function MainMenu:update(dt)
 		return
 	end
 	local pose, info = self.show:advance(dt)
+	if self.onBallImpact and info.ballImpacts then
+		for _, impact in ipairs(info.ballImpacts) do
+			local ok, failure = pcall(self.onBallImpact, impact)
+			if not ok then
+				warn("Simple Soccer showcase ball audio failed: " .. tostring(failure))
+			end
+		end
+	end
 	self.renderer:render(pose, { x = 0, y = 0 })
 	self.cover.BackgroundTransparency = 1 - info.cover
 	if self.shownPlay ~= info.index then
