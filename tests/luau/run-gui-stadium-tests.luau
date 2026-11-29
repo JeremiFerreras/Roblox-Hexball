@@ -393,10 +393,17 @@ local function assistWorld(options)
     end
     local carrier = player(1, carrierTeam, options.carrierX or -60, 0, options.carrierVx == nil and 2.4 or options.carrierVx)
     local defenders = {}
-    for index, spec in ipairs(options.defenders or { { -120, 0 }, { -180, 40 }, { -210, -60 }, { -230, 10 } }) do
-        defenders[index] = player(4 + index, defenderTeam, spec[1], spec[2], 0)
+    -- By default every defender is already chasing at full speed: the assist is for committed chasers.
+    local defenderVx = options.defenderVx == nil and 2.4 or options.defenderVx
+    for index, spec in ipairs(options.defenders or { { -100, 0 }, { -180, 40 }, { -210, -60 }, { -230, 10 } }) do
+        defenders[index] = player(4 + index, defenderTeam, spec[1], spec[2], defenderVx)
     end
     return w, carrier, defenders, ball
+end
+local function nearestBoost(options)
+    local w, _, defenders = assistWorld(options)
+    local found = Core.computeBreakawayAssist(w)
+    return found and found[defenders[1]] and found[defenders[1]].boost or 0
 end
 
 local breakaway, _, breakawayDefenders = assistWorld()
@@ -407,7 +414,7 @@ check("only the last one or two chasers are boosted, the rest of the defenders a
     help[breakawayDefenders[3]] == nil and help[breakawayDefenders[4]] == nil)
 check("the boost direction points from the chaser to the carrier",
     near(help[breakawayDefenders[1]].x, 1, 1e-9) and near(help[breakawayDefenders[1]].y, 0, 1e-9))
-local second = assistWorld({ defenders = { { -120, 0 }, { -125, 40 }, { -230, 70 }, { -250, -70 } } })
+local second = assistWorld({ defenders = { { -100, 0 }, { -95, -25 }, { -230, 70 }, { -250, -70 } } })
 local secondHelp = Core.computeBreakawayAssist(second)
 local firstChaser, secondChaser = second.discById["number:5"], second.discById["number:6"]
 check("the second chaser receives exactly its configured share of the first chaser's boost",
@@ -431,10 +438,9 @@ end
 check("kickoff formation never triggers the assist", Core.computeBreakawayAssist(kickoffWorld) == nil)
 
 check("a defender still goal-side of the carrier means no breakaway",
-    Core.computeBreakawayAssist((assistWorld({ defenders = { { -120, 0 }, { -10, 80 }, { -210, -60 }, { -230, 10 } } }))) == nil)
+    Core.computeBreakawayAssist((assistWorld({ defenders = { { -100, 0 }, { -10, 80 }, { -210, -60 }, { -230, 10 } } }))) == nil)
 check("passing the last defender by only a few units is not yet a breakaway",
-    Core.computeBreakawayAssist((assistWorld({ carrierX = -60, ballX = -34,
-        defenders = { { -66, 90 }, { -120, 0 }, { -210, -60 }, { -230, 10 } } }))) == nil)
+    Core.computeBreakawayAssist((assistWorld({ defenders = { { -66, 90 }, { -100, 0 }, { -210, -60 }, { -230, 10 } } }))) == nil)
 check("no assist once the carrier is close to goal (short run)",
     Core.computeBreakawayAssist((assistWorld({ carrierX = 300, ballX = 326 }))) == nil)
 check("no assist when the ball is loose, even with a clear run",
@@ -449,12 +455,35 @@ check("a malformed assist configuration is rejected",
     not pcall(Core.newWorld, { breakawayAssist = {} }))
 check("the sealed showcase core does not contain the assist", SealedCore.computeBreakawayAssist == nil)
 
+-- The attacker is rewarded: the better the break (bigger gap), the less help the chaser receives.
+local previousBoost, strictlyLess = math.huge, true
+for gap = 40, 120, 5 do
+    local boost = nearestBoost({ defenders = { { -60 - gap, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
+    strictlyLess = strictlyLess and boost <= previousBoost + 1e-12
+    previousBoost = boost
+end
+local narrow = nearestBoost({ defenders = { { -100, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
+local wide = nearestBoost({ defenders = { { -150, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
+local huge = nearestBoost({ defenders = { { -180, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
+check("a bigger gap never earns the chaser more help", strictlyLess)
+check("a narrow break gets the full boost, a wide one clearly less, a huge one none",
+    near(narrow, Assist.maxBoost, 1e-9) and wide > 0 and wide < narrow * 0.5 and huge == 0)
+
+-- The defender is held accountable: late reaction, a wrong-way turn or standing still earn nothing.
+check("a defender who is standing still gets no help",
+    nearestBoost({ defenderVx = 0 }) == 0)
+check("a defender still running away from the carrier gets no help",
+    nearestBoost({ defenderVx = -2.4 }) == 0)
+check("a half-committed defender gets exactly a half-strength boost",
+    near(nearestBoost({ defenderVx = 1.2 }), Assist.maxBoost * 0.5, 1e-9))
+
 -- Physical effect over time: same chase with and without the assist. Both runners start at their
--- terminal speed (2.4 units per tick) with the chaser 60 units behind, like a real long run.
-local function chaseSpeed(disabled, inputX, ticks)
-    local w, carrier, defenders, ball = assistWorld({ disabled = disabled })
+-- terminal speed (2.4 units per tick) with the chaser 50 units behind, like a real long run.
+local function chaseSpeed(disabled, inputX, ticks, startVx)
+    local w, carrier, defenders, ball = assistWorld({ disabled = disabled, defenders = { { -110, 0 }, { -180, 40 },
+        { -210, -60 }, { -230, 10 } } })
     local chaser = defenders[1]
-    chaser.vx = 2.4
+    chaser.vx = startVx or 2.4
     for _ = 1, ticks do
         ball.x, ball.y, ball.vx, ball.vy = carrier.x + 26, carrier.y, 2.4, 0
         Core.stepWorld(w, { [carrier.id] = { x = 1, y = 0 }, [chaser.id] = { x = inputX, y = 0 } })
@@ -463,11 +492,13 @@ local function chaseSpeed(disabled, inputX, ticks)
 end
 local baseSpeed, baseCarrier = chaseSpeed(true, 1, 30)
 local assistedSpeed, assistedCarrier = chaseSpeed(false, 1, 30)
-check("the chaser accelerates harder than without assist, but never beyond the configured cap",
+check("a committed chaser accelerates harder than without assist, but never beyond the configured cap",
     near(baseSpeed, 2.4, 1e-9) and assistedSpeed > baseSpeed + 0.2
     and assistedSpeed <= baseSpeed * (1 + Assist.maxBoost) + 1e-9)
 check("running away from the carrier gets no boost at all", chaseSpeed(false, -1, 30) == chaseSpeed(true, -1, 30))
 check("the attacker's own speed is never changed by the assist", assistedCarrier == baseCarrier)
+check("a defender starting from a standstill is not helped while he is still building up speed",
+    chaseSpeed(false, 1, 5, 0) == chaseSpeed(true, 1, 5, 0))
 
 -- Team selection: a requested side is honoured, and a full side is never overflowed.
 local choice = {}

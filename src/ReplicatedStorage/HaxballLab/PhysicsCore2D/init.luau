@@ -52,7 +52,7 @@ function Core.newWorld(config)
 	if assist ~= nil then
 		assert(type(assist) == "table" and type(assist.attackDirection) == "table", "breakawayAssist needs attackDirection")
 		assert(finite(assist.goalLineX) and finite(assist.maxBoost) and assist.maxBoost >= 0, "invalid breakawayAssist")
-		for _, key in ipairs({ "carryGap", "lineMargin", "goalDistance", "runSpeed", "chaseGap" }) do
+		for _, key in ipairs({ "carryGap", "lineMargin", "goalDistance", "runSpeed", "chaseGap", "chaseSpeed" }) do
 			assert(type(assist[key]) == "table", "breakawayAssist." .. key .. " is required")
 		end
 		assert(finite(assist.secondChaserFactor), "breakawayAssist.secondChaserFactor is required")
@@ -333,11 +333,16 @@ local function computeBreakawayAssist(world)
 	for rank = 1, math.min(cfg.chaserCount or 2, #ranked) do
 		local entry = ranked[rank]
 		if entry.distance > 1e-6 then
+			local ux, uy = entry.dx / entry.distance, entry.dy / entry.distance
+			-- A bigger gap earns less help, so a great pass or dribble is rewarded, not neutralised.
 			local gapWeight = smoothstep(gapCfg.rampStart, gapCfg.rampFull, entry.distance)
 				* (1 - smoothstep(gapCfg.fadeStart, gapCfg.fadeEnd, entry.distance))
-			local boost = cfg.maxBoost * common * gapWeight * (rank == 1 and 1 or cfg.secondChaserFactor)
+			-- Only a defender who is already moving towards the carrier is helped: a late reaction, a
+			-- wrong-way turn or standing still earns nothing, so slow resolution is still punished.
+			local committed = smoothstep(cfg.chaseSpeed.start, cfg.chaseSpeed.full, entry.disc.vx * ux + entry.disc.vy * uy)
+			local boost = cfg.maxBoost * common * gapWeight * committed * (rank == 1 and 1 or cfg.secondChaserFactor)
 			if boost > 0 then
-				result[entry.disc] = { boost = boost, x = entry.dx / entry.distance, y = entry.dy / entry.distance }
+				result[entry.disc] = { boost = boost, x = ux, y = uy }
 				any = true
 			end
 		end

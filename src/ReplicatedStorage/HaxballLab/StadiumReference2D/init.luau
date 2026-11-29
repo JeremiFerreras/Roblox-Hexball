@@ -163,9 +163,16 @@ Profile.PhysicsBaseline = {
 -- long way still to go, the two nearest beaten defenders get a small acceleration boost, applied
 -- only along the direction to the carrier. Every factor is a smooth 0..1 weight multiplied
 -- together, so the assist fades in and out instead of switching on, and it needs no replicated state.
--- Tuned with a pure-pursuit model: at maxBoost 0.16 the terminal speed goes 2.40 -> 2.78 at most,
--- it converts roughly 37-53 unit gaps into a contest on a long run, and leaves clear
--- breakaways (gap >= ~100) and short runs untouched.
+--
+-- It is a catch-up, not a gift, so it rewards the attacker and demands effort from the defender:
+--  * The better the break (a bigger gap from a great pass, dribble or a badly positioned marker), the
+--    LESS help: the chase-gap weight falls continuously from fadeStart to fadeEnd, so a clearly won
+--    breakaway gets none and a narrow one gets the most.
+--  * The defender must already be running at the carrier (chaseSpeed). One who reacted late, is
+--    still turning or is moving the wrong way gets nothing, exactly as if the assist did not exist.
+--  * Nothing helps a loose ball, a short run, or a carrier who is not running at goal.
+-- Tuned with a pure-pursuit model: at maxBoost 0.16 the terminal speed goes 2.40 -> 2.78 at most and,
+-- on a long run, a defender who commits at once can still contest gaps up to about 40-60 units.
 Profile.BreakawayAssist = {
     -- Red scores in the right goal, so it attacks towards +x; blue towards -x.
     attackDirection = { [Profile.Goals.scoringTeams.right] = 1, [Profile.Goals.scoringTeams.left] = -1 },
@@ -182,8 +189,10 @@ Profile.BreakawayAssist = {
     goalDistance = { start = 120, full = 220 },
     -- The carrier must really be running at goal (velocity towards goal, units per tick).
     runSpeed = { start = 0.5, full = 1.5 },
-    -- Chaser to carrier distance: no help once already in contact, none when the gap is hopeless.
-    chaseGap = { rampStart = 20, rampFull = 36, fadeStart = 80, fadeEnd = 120 },
+    -- Chaser to carrier distance: no help once already in contact; help shrinks as the gap grows.
+    chaseGap = { rampStart = 20, rampFull = 36, fadeStart = 45, fadeEnd = 115 },
+    -- Chaser's own speed towards the carrier (units per tick): about 0.3 s of real chasing is needed.
+    chaseSpeed = { start = 0.8, full = 1.6 },
 }
 
 Profile.Calibration = {
