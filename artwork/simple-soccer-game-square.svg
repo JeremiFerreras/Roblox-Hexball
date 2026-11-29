@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b332a"/><stop offset="1" stop-color="#10251e"/></linearGradient>
+<linearGradient id="pitch" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#789e68"/><stop offset="1" stop-color="#6f965f"/></linearGradient>
+<clipPath id="pitchClip"><rect x="0" y="0" width="916" height="540" rx="22"/></clipPath>
+</defs>
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g fill="none" stroke="#a8c98c" stroke-width="1.5" opacity=".12"><path d="M-80 250C180 70 410 100 590 260S850 470 1100 260"/><path d="M-100 300C170 120 410 150 575 310S850 520 1120 310"/><path d="M-80 990C180 780 390 770 560 860S830 1060 1100 850"/></g>
+<g fill="#d9e9c8" opacity=".5" font-family="DejaVu Sans,Arial,sans-serif" font-weight="700" letter-spacing="3"><circle cx="83" cy="74" r="12" fill="#c4dda8"/><text x="108" y="81" font-size="15">ARCADE FOOTBALL</text></g>
+<g font-family="DejaVu Sans,Arial,sans-serif" font-weight="900" letter-spacing="2"><text x="64" y="190" font-size="88" fill="#f2f3e7">SIMPLE</text><text x="62" y="294" font-size="104" fill="#b5d397">SOCCER GAME</text></g>
+<rect x="66" y="322" width="154" height="5" rx="2.5" fill="#b5d397" opacity=".9"/>
+<text x="245" y="329" fill="#d3e2c5" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="600" letter-spacing="2.4">4V4 · 2D FOOTBALL</text>
+<g transform="translate(54 365) rotate(-1.7 458 270)">
+<rect x="10" y="16" width="916" height="540" rx="22" fill="#0c2019" opacity=".17"/>
+<rect width="916" height="540" rx="22" fill="url(#pitch)"/>
+<g clip-path="url(#pitchClip)">
+<rect width="916" height="540" fill="#739a62"/>
+<g transform="rotate(-45 458 270)" opacity=".65" fill="#7fa66d"><rect x="-400" y="-400" width="1800" height="90"/><rect x="-400" y="-220" width="1800" height="90"/><rect x="-400" y="-40" width="1800" height="90"/><rect x="-400" y="140" width="1800" height="90"/><rect x="-400" y="320" width="1800" height="90"/><rect x="-400" y="500" width="1800" height="90"/><rect x="-400" y="680" width="1800" height="90"/></g>
+<g fill="none" stroke="#d5e6c2" stroke-width="3.2" opacity=".9"><rect x="12" y="12" width="892" height="516" rx="3"/><path d="M458 12V528"/><circle cx="458" cy="270" r="86"/><circle cx="458" cy="270" r="3.8" fill="#d5e6c2" stroke="none"/><path d="M12 164H86V376H12M904 164H830V376H904"/><path d="M12 215H42V325H12M904 215H874V325H904" opacity=".68"/></g>
+<g fill="none" stroke="#d5e6c2" stroke-width="2.2" opacity=".52"><path d="M-2 246H12M-2 270H12M-2 294H12M904 246H918M904 270H918M904 294H918"/></g>
+<g font-family="DejaVu Sans,Arial,sans-serif" font-size="22" font-weight="800" text-anchor="middle" dominant-baseline="central">
+<g transform="translate(220 146)"><circle r="25" fill="#355b9d" opacity=".16"/><circle r="22" fill="#5982dd" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">05</text></g>
+<g transform="translate(150 270)"><circle r="25" fill="#355b9d" opacity=".16"/><circle r="22" fill="#5982dd" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">06</text></g>
+<g transform="translate(220 402)"><circle r="25" fill="#355b9d" opacity=".16"/><circle r="22" fill="#5982dd" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">07</text></g>
+<g transform="translate(365 455)"><circle r="25" fill="#355b9d" opacity=".16"/><circle r="22" fill="#5982dd" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">08</text></g>
+<g transform="translate(700 146)"><circle r="25" fill="#8f4b45" opacity=".16"/><circle r="22" fill="#d96359" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">01</text></g>
+<g transform="translate(775 270)"><circle r="25" fill="#8f4b45" opacity=".16"/><circle r="22" fill="#d96359" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">02</text></g>
+<g transform="translate(700 402)"><circle r="25" fill="#8f4b45" opacity=".16"/><circle r="22" fill="#d96359" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">03</text></g>
+<g transform="translate(550 455)"><circle r="25" fill="#8f4b45" opacity=".16"/><circle r="22" fill="#d96359" stroke="#d5e6c2" stroke-width="2.3"/><text y="1" fill="#f5f5e9">04</text></g>
+</g>
+<path d="M438 270Q473 238 511 251" fill="none" stroke="#e7efd9" stroke-width="3" stroke-dasharray="3 10" stroke-linecap="round" opacity=".68"/>
+<g transform="translate(520 247)"><circle r="14" fill="#f2f3e8" stroke="#d3e4c7" stroke-width="2"/><path d="M0 -6L6 -2L4 5H-4L-6 -2Z" fill="#34483a"/><path d="M0 -13L-4 -10M11 -7L8 -4M8 9L4 6M-10 8L-7 4M-11 -7L-7 -4" stroke="#34483a" stroke-width="2.5" stroke-linecap="round"/></g>
+</g>
+<rect width="916" height="540" rx="22" fill="none" stroke="#c9dfb4" stroke-width="2" opacity=".68"/>
+</g>
+<g fill="#c8d9b8" font-family="DejaVu Sans,Arial,sans-serif" font-size="13" font-weight="600" letter-spacing="2.6" opacity=".56"><text x="66" y="984">SIMPLE SOCCER GAME</text><text x="958" y="984" text-anchor="end">2D MATCH</text></g>
+</svg>
