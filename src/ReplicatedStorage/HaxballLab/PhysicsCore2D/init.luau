@@ -48,6 +48,15 @@ function Core.newWorld(config)
 		"maxSubsteps must be an integer from 1 to 256"
 	)
 	assert(settings.solverMode == "adaptive" or settings.solverMode == "classicDiscrete", "unknown solverMode")
+	local assist = settings.breakawayAssist
+	if assist ~= nil then
+		assert(type(assist) == "table" and type(assist.attackDirection) == "table", "breakawayAssist needs attackDirection")
+		assert(finite(assist.goalLineX) and finite(assist.maxBoost) and assist.maxBoost >= 0, "invalid breakawayAssist")
+		for _, key in ipairs({ "carryGap", "lineMargin", "goalDistance", "runSpeed", "chaseGap" }) do
+			assert(type(assist[key]) == "table", "breakawayAssist." .. key .. " is required")
+		end
+		assert(finite(assist.secondChaserFactor), "breakawayAssist.secondChaserFactor is required")
+	end
 	return {
 		tick = 0,
 		config = settings,
@@ -238,8 +247,110 @@ local function collisionAllowed(a, b)
 	return bit32.band(a.collisionGroup, b.collisionMask) ~= 0 and bit32.band(b.collisionGroup, a.collisionMask) ~= 0
 end
 
+local function smoothstep(edge0, edge1, x)
+	if edge1 <= edge0 then
+		return x >= edge1 and 1 or 0
+	end
+	local t = math.clamp((x - edge0) / (edge1 - edge0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+-- Breakaway recovery assist. Pure function of the current disc positions and velocities: it keeps
+-- no state, so the server and the client prediction compute the same result from the same snapshot.
+-- Returns nil when inactive, otherwise { [chaserDisc] = { boost, x, y } } where (x, y) is the unit
+-- vector from the chaser to the ball carrier.
+local function computeBreakawayAssist(world)
+	local cfg = world.config.breakawayAssist
+	if not cfg or cfg.enabled == false then
+		return nil
+	end
+	local ball
+	for _, disc in ipairs(world.discs) do
+		if disc.enabled and disc.kind == "ball" then
+			ball = disc
+			break
+		end
+	end
+	if not ball then
+		return nil
+	end
+
+	local direction = cfg.attackDirection
+	local carrier, carrierGap = nil, math.huge
+	for _, disc in ipairs(world.discs) do
+		if disc.enabled and disc.kind == "player" and direction[disc.team] then
+			local dx, dy = ball.x - disc.x, ball.y - disc.y
+			local gap = math.sqrt(dx * dx + dy * dy) - disc.radius - ball.radius
+			if gap < carrierGap then
+				carrier, carrierGap = disc, gap
+			end
+		end
+	end
+	if not carrier then
+		return nil
+	end
+	local carry = 1 - smoothstep(cfg.carryGap.full, cfg.carryGap.zero, carrierGap)
+	if carry <= 0 then
+		return nil
+	end
+
+	local sign = direction[carrier.team]
+	local defenders, deepest = {}, -math.huge
+	for _, disc in ipairs(world.discs) do
+		if disc.enabled and disc.kind == "player" and direction[disc.team] and disc.team ~= carrier.team then
+			table.insert(defenders, disc)
+			deepest = math.max(deepest, disc.x * sign)
+		end
+	end
+	if #defenders == 0 then
+		return nil
+	end
+
+	local line = smoothstep(cfg.lineMargin.start, cfg.lineMargin.full, carrier.x * sign - deepest)
+	local goalDx = cfg.goalLineX * sign - carrier.x
+	local goalDy = carrier.y - (cfg.goalY or 0)
+	local goal = smoothstep(cfg.goalDistance.start, cfg.goalDistance.full, math.sqrt(goalDx * goalDx + goalDy * goalDy))
+	local run = smoothstep(cfg.runSpeed.start, cfg.runSpeed.full, carrier.vx * sign)
+	local common = carry * line * goal * run
+	if common <= 0 then
+		return nil
+	end
+
+	-- Keep only the nearest `chaserCount` beaten defenders (the last one or two in the chase).
+	local ranked = {}
+	for _, disc in ipairs(defenders) do
+		local dx, dy = carrier.x - disc.x, carrier.y - disc.y
+		table.insert(ranked, { disc = disc, distance = math.sqrt(dx * dx + dy * dy), dx = dx, dy = dy })
+	end
+	table.sort(ranked, function(a, b)
+		if a.distance ~= b.distance then
+			return a.distance < b.distance
+		end
+		return idKey(a.disc.id) < idKey(b.disc.id)
+	end)
+	local gapCfg = cfg.chaseGap
+	local result, any = {}, false
+	for rank = 1, math.min(cfg.chaserCount or 2, #ranked) do
+		local entry = ranked[rank]
+		if entry.distance > 1e-6 then
+			local gapWeight = smoothstep(gapCfg.rampStart, gapCfg.rampFull, entry.distance)
+				* (1 - smoothstep(gapCfg.fadeStart, gapCfg.fadeEnd, entry.distance))
+			local boost = cfg.maxBoost * common * gapWeight * (rank == 1 and 1 or cfg.secondChaserFactor)
+			if boost > 0 then
+				result[entry.disc] = { boost = boost, x = entry.dx / entry.distance, y = entry.dy / entry.distance }
+				any = true
+			end
+		end
+	end
+	return any and result or nil
+end
+Core.computeBreakawayAssist = computeBreakawayAssist
+
 local function applyInputAndKick(world, inputs, events)
 	local cfg = world.config
+	-- Evaluated once, before any velocity changes this tick, so the result is order independent.
+	local assist = computeBreakawayAssist(world)
+	world.lastBreakawayAssist = assist
 	for _, player in ipairs(world.discs) do
 		if player.enabled and player.kind == "player" then
 			local input = inputs[player.id] or inputs[idKey(player.id)] or {}
@@ -295,6 +406,16 @@ local function applyInputAndKick(world, inputs, events)
 			local accel = player.kickArmed and player.kickAcceleration or player.acceleration
 			player.vx += ix * accel
 			player.vy += iy * accel
+			local help = assist and assist[player]
+			if help then
+				-- Only effort spent towards the carrier is amplified: it is a catch-up, not a free sprint.
+				local along = ix * help.x + iy * help.y
+				if along > 0 then
+					local extra = accel * help.boost * along
+					player.vx += help.x * extra
+					player.vy += help.y * extra
+				end
+			end
 			if player.maxSpeed then
 				local speed = math.sqrt(player.vx * player.vx + player.vy * player.vy)
 				if speed > player.maxSpeed then

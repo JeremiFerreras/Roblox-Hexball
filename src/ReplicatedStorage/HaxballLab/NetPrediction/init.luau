@@ -15,7 +15,12 @@ function Prediction.new()
 end
 function Prediction:_world()
 	local p = Profile.PhysicsBaseline.active
-	local w = Core.newWorld({ useBounds = false, solverMode = "classicDiscrete" })
+	-- Same breakaway assist as the server world (LabServer.makeCoreState), otherwise predictions drift.
+	local w = Core.newWorld({
+		useBounds = false,
+		solverMode = "classicDiscrete",
+		breakawayAssist = Profile.BreakawayAssist,
+	})
 	Core.addDisc(w, {
 		id = "ball",
 		kind = "ball",

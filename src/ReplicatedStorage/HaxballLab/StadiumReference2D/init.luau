@@ -158,6 +158,34 @@ Profile.PhysicsBaseline = {
     },
 }
 
+-- Breakaway recovery assist (live match + client prediction only; the sealed showcase has its own
+-- private physics and never reads this). When the ball carrier runs past the LAST defender with a
+-- long way still to go, the two nearest beaten defenders get a small acceleration boost, applied
+-- only along the direction to the carrier. Every factor is a smooth 0..1 weight multiplied
+-- together, so the assist fades in and out instead of switching on, and it needs no replicated state.
+-- Tuned with a pure-pursuit model: at maxBoost 0.16 the terminal speed goes 2.40 -> 2.78 at most,
+-- it converts roughly 37-53 unit gaps into a contest on a long run, and leaves clear
+-- breakaways (gap >= ~100) and short runs untouched.
+Profile.BreakawayAssist = {
+    -- Red scores in the right goal, so it attacks towards +x; blue towards -x.
+    attackDirection = { [Profile.Goals.scoringTeams.right] = 1, [Profile.Goals.scoringTeams.left] = -1 },
+    goalLineX = Profile.Goals.rightX,
+    goalY = 0,
+    maxBoost = 0.16,       -- extra acceleration fraction for the nearest chaser at full weight
+    secondChaserFactor = 0.6, -- the second nearest chaser gets this share of the boost
+    chaserCount = 2,
+    -- Edge gap between the carrier and the ball: a loose ball is not a breakaway.
+    carryGap = { full = 25, zero = 55 },
+    -- How far the carrier is past the last defender (the offside-style line).
+    lineMargin = { start = 8, full = 40 },
+    -- Distance from the carrier to the goal he attacks: no help when the shot is already close.
+    goalDistance = { start = 120, full = 220 },
+    -- The carrier must really be running at goal (velocity towards goal, units per tick).
+    runSpeed = { start = 0.5, full = 1.5 },
+    -- Chaser to carrier distance: no help once already in contact, none when the gap is hopeless.
+    chaseGap = { rampStart = 20, rampFull = 36, fadeStart = 80, fadeEnd = 120 },
+}
+
 Profile.Calibration = {
     status = "IN_PROGRESS",
     reference = {

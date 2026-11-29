@@ -328,6 +328,8 @@ local function makeCoreState()
 		fieldHalfHeight = Physics2D.Config.fieldHalfHeight,
 		useBounds = false,
 		solverMode = "classicDiscrete",
+		-- Must match NetPrediction so the client forecasts the same chase the server simulates.
+		breakawayAssist = StadiumProfile2D.BreakawayAssist,
 	})
 	-- Preserve stadium order: ball, static posts, then eight player discs.
 	local ball = PhysicsCore2D.addDisc(world, {
