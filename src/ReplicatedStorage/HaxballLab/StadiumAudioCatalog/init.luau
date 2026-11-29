@@ -29,7 +29,36 @@ Catalog.Assets = {
         { 30.96, 32.97 }, { 33.22, 35.36 }, { 35.61, 37.74 }, { 37.99, 40.63 },
         { 40.88, 42.89 }, { 43.14, 45.40 }, { 45.65, 48.43 },
     } },
+    -- User-uploaded 45.035 s extracted stadium ambience (Roblox audio asset).
+    AmbientLoop7 = {
+        soundId = 89486278963713,
+        duration = 45.035,
+        regions = { { 0.000, 45.035 } },
+    },
 }
+
+-- The ambient cycle contains the six existing normal-bed regions plus Loop 7.
+-- Every entry is one independently selectable playback region.
+Catalog.AmbientPlaylist = {}
+for regionIndex in ipairs(Catalog.Assets.Normal.regions) do
+    table.insert(Catalog.AmbientPlaylist, {
+        key = "Normal",
+        regionIndex = regionIndex,
+    })
+end
+table.insert(Catalog.AmbientPlaylist, {
+    key = "AmbientLoop7",
+    regionIndex = 1,
+})
+
+function Catalog.GetAmbientSelection(selectionIndex)
+    local selection = Catalog.AmbientPlaylist[selectionIndex]
+    if not selection then return nil end
+    local asset = Catalog.Get(selection.key)
+    local region = asset and asset.regions[selection.regionIndex]
+    if not asset or not region then return nil end
+    return asset, region, selection.key, selection.regionIndex
+end
 
 function Catalog.Get(key)
     return Catalog.Assets[key]
@@ -50,6 +79,12 @@ function Catalog.Validate()
                 or region[2] > asset.duration + 0.02 then
                 table.insert(errors, string.format("%s region %d is invalid", key, index))
             end
+        end
+    end
+    for selectionIndex, selection in ipairs(Catalog.AmbientPlaylist) do
+        local asset = Catalog.Assets[selection.key]
+        if not asset or not asset.regions[selection.regionIndex] then
+            table.insert(errors, string.format("ambient selection %d is invalid", selectionIndex))
         end
     end
     return #errors == 0, errors

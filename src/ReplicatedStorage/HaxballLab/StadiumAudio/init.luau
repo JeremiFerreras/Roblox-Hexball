@@ -33,6 +33,14 @@ local function setStatus(layer, state, detail)
     end)
 end
 
+local function setAmbientStatus(key, state, detail)
+    pcall(function()
+        SoundService:SetAttribute("StadiumAudioLastAmbientKey", tostring(key or ""))
+        SoundService:SetAttribute("StadiumAudioLastAmbientState", tostring(state or ""))
+        SoundService:SetAttribute("StadiumAudioLastAmbientDetail", detail and tostring(detail) or "")
+    end)
+end
+
 function Audio.new()
     local self = setmetatable({}, Audio)
     self.enabled = true
@@ -45,6 +53,9 @@ function Audio.new()
     self.tweens = {}
     self.cueTokens = {}
     self.lastRegions = {}
+    self.lastAmbientSelection = nil
+    self.ambientUnavailable = {}
+    self.currentAmbientKey = nil
     self.lastEventAt = {}
     self.seenIds = {}
     self.seenQueue = {}
@@ -110,9 +121,41 @@ function Audio:_loadAmbient(sound, token)
     return sound.IsLoaded and token == self.ambientToken and self.ambientRunning
 end
 
+function Audio:_pickAmbient()
+    local candidates = {}
+    for selectionIndex, selection in ipairs(Catalog.AmbientPlaylist) do
+        if not self.ambientUnavailable[selection.key] then
+            table.insert(candidates, selectionIndex)
+        end
+    end
+    if #candidates == 0 then
+        setAmbientStatus("none", "unavailable", "all ambient assets failed to load")
+        return nil
+    end
+
+    local position = self.random:NextInteger(1, #candidates)
+    if #candidates > 1 and candidates[position] == self.lastAmbientSelection then
+        position = position % #candidates + 1
+    end
+    local selectionIndex = candidates[position]
+    self.lastAmbientSelection = selectionIndex
+    return Catalog.GetAmbientSelection(selectionIndex)
+end
+
+function Audio:_ambientLoadFailed(key, reason, token, slotIndex)
+    self.ambientUnavailable[key] = true
+    setAmbientStatus(key, "load_failed", reason)
+    warn(string.format("Stadium audio: ambient %s failed (%s); trying another bed", tostring(key), tostring(reason)))
+    task.delay(0.1, function()
+        if token == self.ambientToken and self.ambientRunning then
+            self:_ambientCycle(token, slotIndex)
+        end
+    end)
+end
+
 function Audio:_ambientCycle(token, slotIndex)
     if not self.enabled or not self.ambientRunning or token ~= self.ambientToken then return end
-    local asset, region = self:_region("Normal")
+    local asset, region, assetKey, regionIndex = self:_pickAmbient()
     if not asset then return end
     local sound = self.ambientSlots[slotIndex]
     local oldIndex = self.currentAmbient
@@ -123,19 +166,50 @@ function Audio:_ambientCycle(token, slotIndex)
     sound.PlaybackRegion = NumberRange.new(region[1], region[2])
     sound.Looped = false
     sound.Volume = 0
+    setAmbientStatus(assetKey, "loading", string.format(
+        "asset=%d region=%d %.3f-%.3f s",
+        asset.soundId, regionIndex, region[1], region[2]
+    ))
 
     task.spawn(function()
         if not self:_loadAmbient(sound, token) then
-            warn("Stadium audio: normal crowd asset did not load")
+            if token == self.ambientToken and self.ambientRunning then
+                self:_ambientLoadFailed(assetKey, "asset did not load within 10 seconds", token, slotIndex)
+            end
             return
         end
+
+        -- Roblox may report a decoded TimeLength that differs slightly from the source MP3.
+        -- Clamp the full-loop region to the actual loaded duration, then set it again post-load.
+        local actualEnd = math.min(region[2], sound.TimeLength)
+        if sound.TimeLength <= region[1] or actualEnd <= region[1] then
+            self:_ambientLoadFailed(
+                assetKey,
+                string.format("invalid loaded duration %.3f s for region %.3f-%.3f s", sound.TimeLength, region[1], region[2]),
+                token,
+                slotIndex
+            )
+            return
+        end
+        sound.PlaybackRegionsEnabled = true
+        sound.PlaybackRegion = NumberRange.new(region[1], actualEnd)
         sound:Play()
+        if not sound.IsPlaying then
+            self:_ambientLoadFailed(assetKey, "loaded sound did not enter playback", token, slotIndex)
+            return
+        end
+        self.ambientUnavailable[assetKey] = nil
         self.currentAmbient = slotIndex
+        self.currentAmbientKey = assetKey
+        setAmbientStatus(assetKey, "playing", string.format(
+            "asset=%d region=%d %.3f-%.3f s (loaded %.3f s)",
+            asset.soundId, regionIndex, region[1], actualEnd, sound.TimeLength
+        ))
         self:_tween(sound, self.ambientVolume, FADE)
         if oldSound and oldSound ~= sound and oldSound.IsPlaying then
             self:_tween(oldSound, 0, FADE, function() oldSound:Stop() end)
         end
-        task.delay(math.max(1, region[2] - region[1] - FADE), function()
+        task.delay(math.max(1, actualEnd - region[1] - FADE), function()
             if token == self.ambientToken and self.ambientRunning then
                 self:_ambientCycle(token, slotIndex == 1 and 2 or 1)
             end
@@ -154,6 +228,9 @@ function Audio:StartAmbient(volume)
     self.ambientRunning = true
     self.ambientToken += 1
     self.currentAmbient = nil
+    self.currentAmbientKey = nil
+    self.lastAmbientSelection = nil
+    self.ambientUnavailable = {}
     self:_ambientCycle(self.ambientToken, 1)
     return true
 end
@@ -180,6 +257,7 @@ function Audio:StopAmbient(seconds)
     self.ambientToken += 1
     self.ambientRunning = false
     self.currentAmbient = nil
+    self.currentAmbientKey = nil
     self.intensityToken += 1
     for _, sound in ipairs(self.ambientSlots) do
         if sound.IsPlaying then

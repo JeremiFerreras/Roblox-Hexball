@@ -18,13 +18,35 @@ local function hasKind(events, expected)
 end
 
 local valid, errors = Catalog.Validate()
-check("six uploaded assets and all playback regions are valid", valid)
+check("seven uploaded assets and all playback regions are valid", valid)
 local assets = 0
 for key, asset in pairs(Catalog.Assets) do
     assets += 1
     check(key .. " has a valid ID and at least one region", asset.soundId > 0 and #asset.regions > 0)
 end
-check("catalog has exactly six assets", assets == 6)
+check("catalog has exactly seven assets", assets == 7)
+
+local ambientSelections = 0
+local normalAmbientSelections = 0
+local loop7Asset, loop7Region
+for selectionIndex = 1, #Catalog.AmbientPlaylist do
+    local asset, region, key, regionIndex = Catalog.GetAmbientSelection(selectionIndex)
+    ambientSelections += 1
+    check(string.format("ambient selection %d resolves to a valid asset region", selectionIndex),
+        asset ~= nil and region ~= nil and region[2] > region[1])
+    if key == "Normal" then
+        normalAmbientSelections += 1
+    elseif key == "AmbientLoop7" then
+        loop7Asset, loop7Region = asset, region
+        check("Loop 7 is selected as its full uploaded clip", regionIndex == 1 and region[1] == 0 and math.abs(region[2] - 45.035) < 0.001)
+    end
+end
+check("ambient playlist contains six existing beds plus Loop 7",
+    ambientSelections == 7 and normalAmbientSelections == 6)
+check("Loop 7 catalog uses the supplied Roblox audio ID",
+    loop7Asset ~= nil and loop7Asset.soundId == 89486278963713)
+check("Loop 7 is catalogued at the measured 45.035-second MP3 duration",
+    loop7Asset ~= nil and math.abs(loop7Asset.duration - 45.035) < 0.001 and loop7Region ~= nil)
 
 local classifier = MatchAudioEvents.new(Profile)
 local initial = classifier:Step({ x = 250, y = 0, vx = 5.1, vy = 0 }, "playing", 1)

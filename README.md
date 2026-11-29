@@ -50,14 +50,35 @@ Open the generated Simple-Soccer-Game-4v4.rbxlx artifact in Roblox Studio using 
 
 ## Dynamic stadium audio
 
-The soundtrack is client-rendered from six uploaded audio assets. The server remains authoritative for match outcomes and sends compact StadiumEvent messages; clients never send audio or gameplay decisions back to the server.
+The soundtrack is client-rendered from seven uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713). The server remains authoritative for match outcomes and sends compact StadiumEvent messages; clients never send audio or gameplay decisions back to the server.
 
-- StadiumAudioCatalog stores asset IDs and curated playback regions in seconds.
-- StadiumAudio loops through different normal crowd beds with a two-track crossfade and plays reactions, transitions and whistle-like cues on separate capped channels.
+- StadiumAudioCatalog stores asset IDs and curated playback regions in seconds. Its ambient playlist contains exactly seven choices: six regions from the original normal-crowd upload plus the full 45.035-second Stadium Ambient Loop 7.
+- StadiumAudio randomly rotates through those seven ambience choices on two SoundService tracks with a 2.2-second crossfade. It avoids selecting the same playlist entry twice in a row, clamps each region to the loaded Sound.TimeLength, and falls back to another available ambient asset if one fails to load.
 - MatchAudioEvents emits conservative context events (fastBreak, dangerousAttack, nearMiss, sustainedPressure) from authoritative ball position and velocity. Confirmed goalScored, kickoffReset, kickoffComplete and matchFinished events come from match rules.
 - CrowdChantDirector is an extension point for verified chant recordings. No clip in the current six-asset set is registered as a chant: generic crowd reactions are deliberately not mislabeled as organized chanting.
 
 Playback uses Sound.PlaybackRegionsEnabled and Sound.PlaybackRegion, so each curated region is played from its uploaded ID without a separate asset for every moment. The client applies fades, event cooldowns and region variation to avoid abrupt changes or repetitive crowd bursts.
+
+### Verified event-to-sound dispatch
+
+All playback is performed locally by `StadiumAudio` after the client receives the server's `StadiumEvent`. `matchSync` starts the continuous ambience; match events below map to the actual runtime branches in `StadiumAudio:HandleEvent`.
+
+| Server event | SoundService channel | Catalog asset / behavior |
+|---|---|---|
+| `matchSync` | `StadiumCrowd_A/B` | Randomly selects one of six `Normal` regions or `AmbientLoop7`; crossfades continuously |
+| `kickoffReset` | `StadiumTransition` | `Falling` region |
+| `kickoffComplete` | `StadiumWhistleCandidate` | `Whistles` region |
+| `kickoffTimeout` | `StadiumWhistleCandidate` + `StadiumTransition` | `Whistles` + `Rising` |
+| `goalScored` | `StadiumGoalReaction` + `StadiumTransition` | `Sustained` + `Rising`; falls back to `ShortReaction` on the shot channel if the goal cue cannot be queued |
+| `shotOnTarget` | `StadiumShotReaction` | `ShortReaction` |
+| `shotAttempt` | `StadiumTransition` | `Rising` |
+| `fastBreak` | `StadiumTransition` + `StadiumCrowdReaction` | `Rising` + `ShortReaction` |
+| `dangerousAttack` / `boxThreat` | `StadiumTransition` | `Rising` |
+| `nearMiss` | `StadiumShotReaction` | `ShortReaction` |
+| `sustainedPressure` | `StadiumCrowdReaction` | `Sustained` |
+| `matchFinished` | `StadiumGoalReaction` | `Sustained` |
+
+`CrowdChantDirector` remains an unconfigured extension point, so it does not play any chant. Ambient Loop 7 is background ambience only; no goal or match event directly fires it.
 
 The whistle asset is treated as a set of whistle-like candidates, not certified referee-only recordings. Crowd reactions and sustained swells are contextual crowd sounds, not goal-specific recordings.
 
