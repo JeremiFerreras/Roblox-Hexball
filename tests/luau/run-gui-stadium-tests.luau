@@ -495,19 +495,23 @@ end
 check("the same showcase physics kick is not emitted twice",
     not sameKickRepeated)
 
-local touchPlayIndex, firstReplayTouch = nil, nil
+local touchPlayIndex, expectedShowcaseTouch = nil, nil
 for index in ipairs(Plays) do
     local replay = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, index)
+    local lastEmittedTick = -math.huge
     for _, impact in ipairs(replay.ballImpacts or {}) do
-        if impact.impactType == "touch" then
-            touchPlayIndex, firstReplayTouch = index, impact
-            break
+        if impact.tick - lastEmittedTick >= 8 then
+            if impact.impactType == "touch" then
+                touchPlayIndex, expectedShowcaseTouch = index, impact
+                break
+            end
+            lastEmittedTick = impact.tick
         end
     end
     if touchPlayIndex then break end
 end
-check("at least one showcase replay records a genuine player-ball touch",
-    touchPlayIndex ~= nil and firstReplayTouch ~= nil)
+check("showcase replay contains a touch eligible after the 8-tick audio cooldown",
+    touchPlayIndex ~= nil and expectedShowcaseTouch ~= nil)
 
 local touchShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
 if touchPlayIndex then touchShow:select(touchPlayIndex) end
@@ -523,8 +527,8 @@ for _ = 1, 60 * 12 do
     if showcaseTouch then break end
 end
 check("menu showcase emits audio metadata for an actual dribble/contact touch",
-    showcaseTouch ~= nil and firstReplayTouch ~= nil
-    and showcaseTouch.tick == firstReplayTouch.tick)
+    showcaseTouch ~= nil and expectedShowcaseTouch ~= nil
+    and showcaseTouch.tick == expectedShowcaseTouch.tick)
 
 local mirroredIndex = nil
 for index, play in ipairs(Plays) do
