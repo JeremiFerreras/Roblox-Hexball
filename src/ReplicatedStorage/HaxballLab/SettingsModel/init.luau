@@ -13,6 +13,12 @@ SettingsModel.Categories = {
 	{ id = "crowd", label = "Hinchada" },
 }
 SettingsModel.DefaultVolume = 1
+SettingsModel.TeamPreferences = {
+	{ id = "redBlue", label = "Rojo–azul" },
+	{ id = "blackWhite", label = "Negro–blanco" },
+	{ id = "both", label = "Me da igual" },
+}
+SettingsModel.DefaultTeamPreference = "both"
 SettingsModel.SliderStep = 0.05
 
 -- Redeemable codes (case-insensitive). Only a test code exists for now.
@@ -70,7 +76,7 @@ function SettingsModel.redeem(text)
 end
 
 function SettingsModel.new()
-	local self = setmetatable({ values = {}, listeners = {} }, SettingsModel)
+	local self = setmetatable({ values = {}, listeners = {}, teamPreference = SettingsModel.DefaultTeamPreference }, SettingsModel)
 	self.values[SettingsModel.Master.id] = SettingsModel.DefaultVolume
 	for _, category in ipairs(SettingsModel.Categories) do
 		self.values[category.id] = SettingsModel.DefaultVolume
@@ -80,6 +86,20 @@ end
 
 function SettingsModel:get(id)
 	return self.values[id]
+end
+
+function SettingsModel:getTeamPreference()
+	return self.teamPreference
+end
+
+function SettingsModel:setTeamPreference(value)
+	for _, option in ipairs(SettingsModel.TeamPreferences) do
+		if option.id == value then
+			self.teamPreference = value
+			return true
+		end
+	end
+	return false
 end
 
 -- Returns true when the value changed. Unknown ids are rejected.

@@ -652,6 +652,10 @@ setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
+GuiStadiumScene.applyTeamTheme(stadiumScene, lab:GetAttribute("TeamColorTheme"))
+lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(function()
+	GuiStadiumScene.applyTeamTheme(stadiumScene, lab:GetAttribute("TeamColorTheme"))
+end)
 local visualOk, visualError = pcall(function()
     stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
 end)
@@ -678,8 +682,11 @@ else
         onBallImpact = function(impact)
             stadiumAudio:PlayBallImpact(impact)
         end,
-        onJoin = function(team)
-            controlRemote:FireServer("join", team)
+        getTeamPreference = function()
+            return settingsModel:getTeamPreference()
+        end,
+        onJoin = function(team, preference)
+            controlRemote:FireServer("join", team, preference)
         end,
     })
     firstRenderReady = true

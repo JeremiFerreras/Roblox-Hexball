@@ -342,6 +342,43 @@ local function makeSection(self, title, order, bodyHeight, build)
 	return container
 end
 
+function SettingsPanel:_buildTeamPreference(body)
+	local prompt = text(body, "Prompt", "¿Qué colores prefieres para el partido?", 15, Palette.muted, Enum.Font.GothamMedium)
+	prompt.Position = UDim2.new(0, 16, 0, 0)
+	prompt.Size = UDim2.new(1, -32, 0, 36)
+	for index, option in ipairs(Model.TeamPreferences) do
+		local choice = create("TextButton", body, {
+			Name = "Preference_" .. option.id,
+			Position = UDim2.fromOffset(12, 38 + (index - 1) * 36),
+			Size = UDim2.new(1, -24, 0, 32),
+			BackgroundColor3 = self.model:getTeamPreference() == option.id and Palette.button or THEME.section,
+			BackgroundTransparency = self.model:getTeamPreference() == option.id and 0 or 0.22,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = option.label,
+			TextColor3 = self.model:getTeamPreference() == option.id and Palette.buttonText or Palette.text,
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+		})
+		round(choice, 9)
+		local scale = create("UIScale", choice, { Scale = 1 })
+		hoverable(choice, 1.025)
+		choice.Activated:Connect(function()
+			self.model:setTeamPreference(option.id)
+			for _, entry in ipairs(self.preferenceButtons) do
+				local active = entry.id == option.id
+				tween(entry.button, 0.18, {
+					BackgroundColor3 = active and Palette.button or THEME.section,
+					BackgroundTransparency = active and 0 or 0.22,
+					TextColor3 = active and Palette.buttonText or Palette.text,
+				}, Enum.EasingStyle.Quint)
+				tween(entry.scale, 0.18, { Scale = active and 1.025 or 1 }, Enum.EasingStyle.Back)
+			end
+		end)
+		self.preferenceButtons[index] = { id = option.id, button = choice, scale = scale }
+	end
+end
+
 function SettingsPanel:_buildSounds(body)
 	makeSlider(self, body, Model.Master.id, Model.Master.label, 1)
 	-- A 1px line centred in a 14px spacer separates the master slider from the categories.
@@ -364,6 +401,7 @@ function SettingsPanel:_buildSounds(body)
 		makeSlider(self, body, category.id, category.label, 2 + index)
 	end
 end
+SettingsPanel.TeamPreferenceBodyHeight = 38 + #Model.TeamPreferences * 36 + 8
 SettingsPanel.SoundsBodyHeight = ROW_HEIGHT + 14 + #Model.Categories * ROW_HEIGHT + 10
 
 function SettingsPanel:_buildCodes(footer)
@@ -449,6 +487,7 @@ end
 function SettingsPanel.new(options)
 	local self = setmetatable({
 		model = options.model or Model.new(),
+		preferenceButtons = {},
 		isOpen = false,
 		listeners = {},
 		connections = {},
@@ -548,7 +587,10 @@ function SettingsPanel.new(options)
 		PaddingLeft = UDim.new(0, 14),
 		PaddingRight = UDim.new(0, 18),
 	})
-	makeSection(self, "Sonidos", 1, SettingsPanel.SoundsBodyHeight, function(body)
+	makeSection(self, "Colores del partido", 1, SettingsPanel.TeamPreferenceBodyHeight, function(body)
+		self:_buildTeamPreference(body)
+	end)
+	makeSection(self, "Sonidos", 2, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
 	end)
 

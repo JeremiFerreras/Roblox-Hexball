@@ -35,10 +35,18 @@ local Palette = {
 }
 MainMenu.Palette = Palette
 
-local TEAMS = {
-	red = { name = "ROJO", color = Palette.red, hover = Palette.redHover },
-	blue = { name = "AZUL", color = Palette.blue, hover = Palette.blueHover },
+local TEAM_THEMES = {
+	redBlue = {
+		red = { name = "ROJO", color = Palette.red, hover = Palette.redHover },
+		blue = { name = "AZUL", color = Palette.blue, hover = Palette.blueHover },
+	},
+	blackWhite = {
+		red = { name = "NEGRO", color = rgb(35, 39, 38), hover = rgb(57, 62, 61) },
+		blue = { name = "BLANCO", color = rgb(232, 237, 225), hover = rgb(250, 252, 246) },
+	},
 }
+local TEAMS = TEAM_THEMES.redBlue
+local activeTheme = "redBlue"
 
 local function create(className, parent, properties)
 	local object = Instance.new(className)
@@ -270,6 +278,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 		pips[index] = pip
 	end
 
+	local teamName = card:FindFirstChild("TeamName")
 	local action = label(card, "TeamAction", "UNIRME", 0.5, 0.875, 0.7, 0.12, Palette.buttonText, 22)
 	action.BackgroundTransparency = 0
 	action.BackgroundColor3 = Palette.button
@@ -280,7 +289,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 	card.Activated:Connect(function()
 		self:chooseTeam(team)
 	end)
-	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0 }
+	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName }
 end
 
 function MainMenu:_buildTeams()
@@ -293,6 +302,7 @@ function MainMenu:_buildTeams()
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)
+	self.themeHint = label(page, "TeamThemeHint", "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
 	self.status = label(page, "TeamStatus", "", 0.5, 0.82, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
 	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.9, 0.18, 0.075, {
@@ -391,6 +401,11 @@ function MainMenu.new(options)
 	local function refreshRoster()
 		self:setRoster(options.lab:GetAttribute("RosterRed"), options.lab:GetAttribute("RosterBlue"))
 	end
+	local function refreshTheme()
+		self:setTheme(options.lab:GetAttribute("TeamColorTheme"))
+	end
+	table.insert(self.connections, options.lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(refreshTheme))
+	refreshTheme()
 	for _, attribute in ipairs({ "RosterRed", "RosterBlue" }) do
 		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
 	end
@@ -430,6 +445,20 @@ function MainMenu:_refreshCards()
 		end
 	end
 	self.backButton.Visible = self.pendingTeam == nil
+end
+
+function MainMenu:setTheme(theme)
+	local chosen = TEAM_THEMES[theme] and theme or "redBlue"
+	activeTheme = chosen
+	TEAMS = TEAM_THEMES[chosen]
+	for team, entry in pairs(self.cards or {}) do
+		local style = TEAMS[team]
+		entry.teamName.Text = style.name
+		entry.card.BackgroundColor3 = style.color
+	end
+	if self.themeHint then
+		self.themeHint.Text = chosen == "blackWhite" and "EL EQUIPO ELIGIÓ NEGRO Y BLANCO" or "EL EQUIPO ELIGIÓ ROJO Y AZUL"
+	end
 end
 
 function MainMenu:setRoster(red, blue)
@@ -479,7 +508,7 @@ function MainMenu:chooseTeam(team)
 	self.pendingSince = now
 	self.status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
 	self:_refreshCards()
-	self.options.onJoin(team)
+	self.options.onJoin(team, self.options.getTeamPreference and self.options.getTeamPreference() or "both")
 	return true
 end
 
@@ -530,7 +559,7 @@ function MainMenu:update(dt)
 		self.shownPlay = info.index
 		self.playTitle.Text = info.title
 		self.playCaption.Text = info.caption
-		self.goalBanner.BackgroundColor3 = TEAMS[info.team].color
+		self.goalBanner.BackgroundColor3 = TEAM_THEMES[activeTheme][info.team].color
 		for index, dot in ipairs(self.dots) do
 			dot.BackgroundTransparency = index == info.index and 0 or 0.7
 		end

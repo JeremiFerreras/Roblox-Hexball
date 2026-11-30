@@ -58,6 +58,18 @@ Scene.Palette = {
     debug = { 255, 220, 70 },
 }
 
+function Scene.applyTeamTheme(scene: SceneData, theme: string)
+	assert(scene and scene.palette, "scene palette is required")
+	if theme == "blackWhite" then
+		scene.palette.red = { 35, 39, 38 }
+		scene.palette.blue = { 232, 237, 225 }
+	else
+		scene.palette.red = { 217, 99, 89 }
+		scene.palette.blue = { 89, 130, 221 }
+	end
+	return scene
+end
+
 local function finite(value: any): boolean
     return type(value) == "number" and value == value and math.abs(value) < 1e12
 end

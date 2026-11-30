@@ -47,6 +47,7 @@ local lastCoreKickInputs = {}
 local touchingCoreBall = {}
 local playerUserSlots = {}
 local slotUserIds = {}
+local teamPreferences = {}
 -- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
 local participants = {}
 local lastKick = false
@@ -223,6 +224,20 @@ local function publishRoster()
 end
 publishRoster()
 
+local function publishTeamTheme()
+	local redBlue, blackWhite = 0, 0
+	for _, userId in pairs(slotUserIds) do
+		local preference = teamPreferences[userId]
+		if preference == "redBlue" then redBlue += 1
+		elseif preference == "blackWhite" then blackWhite += 1 end
+	end
+	local theme
+	if redBlue > blackWhite then theme = "redBlue"
+	elseif blackWhite > redBlue then theme = "blackWhite"
+	else theme = math.random(1, 2) == 1 and "redBlue" or "blackWhite" end
+	lab:SetAttribute("TeamColorTheme", theme)
+end
+
 local function assignMatchSlot(player, preferredTeam)
 	local existing = playerUserSlots[player.UserId]
 	if existing then
@@ -252,6 +267,7 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
 	controlRequests[player.UserId] = nil
+	teamPreferences[player.UserId] = nil
 	participants[player.UserId] = nil
 	local slot = playerUserSlots[player.UserId]
 	if slot then
@@ -259,6 +275,7 @@ Players.PlayerRemoving:Connect(function(player)
 		playerUserSlots[player.UserId] = nil
 		slotUserIds[slot] = nil
 		publishRoster()
+		publishTeamTheme()
 		currentInputs[slot] = { x = 0, y = 0, kick = false }
 		lastCoreKickInputs[slot] = nil
 		touchingCoreBall[slot] = nil
@@ -680,22 +697,27 @@ local function snapshot()
 		historySamples = historyCount,
 	}
 end
-controlRemote.OnServerEvent:Connect(function(player, kind, nonce)
+controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 	local previous = controlRequests[player.UserId] or -100
 	if state.tick - previous < 15 then
 		return
 	end
 	if kind == "join" then
 		-- The second argument is the side picked in the menu; anything else is rejected.
-		if nonce ~= nil and nonce ~= "red" and nonce ~= "blue" then
+		if (nonce ~= nil and nonce ~= "red" and nonce ~= "blue")
+			or (preference ~= "redBlue" and preference ~= "blackWhite" and preference ~= "both")
+		then
 			return
 		end
 		controlRequests[player.UserId] = state.tick
+		teamPreferences[player.UserId] = preference
 		local slot = assignMatchSlot(player, nonce)
 		if not slot then
+			teamPreferences[player.UserId] = nil
 			controlRemote:FireClient(player, "full")
 			return
 		end
+		publishTeamTheme()
 		local s = snapshot()
 		s.resync = true
 		snapshotRemote:FireClient(player, s)
