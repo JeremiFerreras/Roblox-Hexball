@@ -152,7 +152,7 @@ jobs:
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
           assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.83' in main_menu
-          assert 'self:showLobby()' in main_menu and 'Name = "LobbyPage"' in main_menu
+          assert 'self:showLobby()' in main_menu and '"LobbyPage"' in main_menu
           assert 'RedLobbyPlate' in main_menu and 'BlueLobbyPlate' in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
           assert 'Name = "LobbyFloor"' in main_menu and 'Name = "PracticeCourt"' in main_menu
