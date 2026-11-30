@@ -378,6 +378,24 @@ mountedRenderer:render({
     players = { [1] = { id = 1, x = 0, y = 0, radius = 15, team = "red", label = "01" } },
     ball = { x = 10, y = 4, radius = 10, visible = true },
 }, { x = 0, y = 0 })
+Scene.applyTeamTheme(scene, "blackWhite")
+mountedRenderer:refreshTeamTheme()
+check("global black-white theme recolours the red side charcoal",
+    mountedRenderer.playerTokens[1].frame.BackgroundColor3.R == 35
+    and mountedRenderer.goalZoneFrames[1].frame.BackgroundColor3.R == 35)
+check("global black-white theme recolours the blue side white",
+    mountedRenderer.playerTokens[5].frame.BackgroundColor3.R == 232
+    and mountedRenderer.goalZoneFrames[2].frame.BackgroundColor3.R == 232)
+local blackGoalLine, whiteGoalLine
+for _, entry in ipairs(mountedRenderer.lineFrames) do
+    if entry.source.id == "goal-mouth-left" then blackGoalLine = entry.frame end
+    if entry.source.id == "goal-mouth-right" then whiteGoalLine = entry.frame end
+end
+check("goal mouth lines use the matching global team colours",
+    blackGoalLine ~= nil and blackGoalLine.BackgroundColor3.R == 35
+    and whiteGoalLine ~= nil and whiteGoalLine.BackgroundColor3.R == 232)
+Scene.applyTeamTheme(scene, "redBlue")
+mountedRenderer:refreshTeamTheme()
 check("mounted menu renderer uses the same stadium geometry", mountedRenderer.grass ~= nil
     and mountedRenderer.ballToken.Visible)
 mountedRenderer:destroy()

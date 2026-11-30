@@ -152,7 +152,7 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	item.MouseButton1Up:Connect(function()
 		animate(1.05, colors.hover)
 	end)
-	return item
+	return item, colors
 end
 
 function MainMenu:_buildHome()
@@ -253,7 +253,7 @@ end
 
 function MainMenu:_buildTeamCard(page, team, x)
 	local style = TEAMS[team]
-	local card = button(page, team == "red" and "RedTeam" or "BlueTeam", "", x, 0.52, 0.29, 0.52, {
+	local card, colorState = button(page, team == "red" and "RedTeam" or "BlueTeam", "", x, 0.52, 0.29, 0.52, {
 		idle = style.color,
 		hover = style.hover,
 	}, Palette.text, 10)
@@ -289,7 +289,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 	card.Activated:Connect(function()
 		self:chooseTeam(team)
 	end)
-	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName }
+	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName, disc = disc, colorState = colorState }
 end
 
 function MainMenu:_buildTeams()
@@ -455,6 +455,19 @@ function MainMenu:setTheme(theme)
 		local style = TEAMS[team]
 		entry.teamName.Text = style.name
 		entry.card.BackgroundColor3 = style.color
+		entry.disc.BackgroundColor3 = style.hover
+		entry.colorState.idle = style.color
+		entry.colorState.hover = style.hover
+		entry.colorState.pressed = style.color
+	end
+	if self.goalBanner then
+		self.goalBanner.BackgroundColor3 = TEAMS.red.color
+	end
+	if self.renderer and self.renderer.refreshTeamTheme then
+		self.renderer:refreshTeamTheme()
+	end
+	if self.cards then
+		self:_refreshCards()
 	end
 	if self.themeHint then
 		self.themeHint.Text = chosen == "blackWhite" and "EL EQUIPO ELIGIÓ NEGRO Y BLANCO" or "EL EQUIPO ELIGIÓ ROJO Y AZUL"

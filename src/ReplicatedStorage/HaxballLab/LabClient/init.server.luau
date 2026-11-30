@@ -418,6 +418,14 @@ matchHud.IgnoreGuiInset = true
 matchHud.DisplayOrder = 20
 matchHud.Parent = player:WaitForChild("PlayerGui")
 matchHud.Enabled = false
+local currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
+local function teamName(team)
+    if currentTeamTheme == "blackWhite" then
+        return team == "red" and "NEGRO" or "BLANCO"
+    end
+    return team == "red" and "ROJO" or "AZUL"
+end
+local updateTeamThemeLabels
 local hudPanel = Instance.new("Frame")
 hudPanel.Name = "ScorePanel"
 hudPanel.AnchorPoint = Vector2.new(0.5, 0)
@@ -465,9 +473,9 @@ local function makeHudLabel(name, text, position, size, color, textSize, font)
     item.Parent = hudPanel
     return item
 end
-local redScoreLabel = makeHudLabel("RedScore", "ROJO  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(213, 139, 128), 19)
+local redScoreLabel = makeHudLabel("RedScore", teamName("red") .. "  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(198, 205, 197) or Color3.fromRGB(213, 139, 128), 19)
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
-local blueScoreLabel = makeHudLabel("BlueScore", "0  AZUL", UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(143, 172, 210), 19)
+local blueScoreLabel = makeHudLabel("BlueScore", "0  " .. teamName("blue"), UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(245, 247, 240) or Color3.fromRGB(143, 172, 210), 19)
 -- Match clock: a highlighted pill under the scoreboard ("2:15 / 4:30", "GOL DE ORO 0:42").
 local clockPill = Instance.new("Frame")
 clockPill.Name = "MatchClock"
@@ -652,8 +660,6 @@ setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
-local currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
-local updateTeamThemeLabels
 local function applyTeamTheme()
     currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
     GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
@@ -775,12 +781,6 @@ local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
 local shownTheme = nil
-local function teamName(team)
-    if currentTeamTheme == "blackWhite" then
-        return team == "red" and "NEGRO" or "BLANCO"
-    end
-    return team == "red" and "ROJO" or "AZUL"
-end
 updateTeamThemeLabels = function()
     redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
     blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
@@ -1048,16 +1048,18 @@ RunService.RenderStepped:Connect(function(dt)
 		local lastTouchLine = latest.lastTouch
 				and string.format(
 					"Last: %s #%d (%s)",
-					string.upper(latest.lastTouch.team),
+					teamName(latest.lastTouch.team),
 					latest.lastTouch.playerId,
 					latest.lastTouch.kind
 				)
 			or "Last: -"
 		local p2Line = (latest.players and #latest.players > 0)
 				and string.format(
-					"Roster: %d | RED %d / BLUE %d | %s",
+					"Roster: %d | %s %d / %s %d | %s",
 					latest.playerCount,
+					teamName("red"),
 					latest.redCount,
+					teamName("blue"),
 					latest.blueCount,
 					lastTouchLine
 				)
@@ -1110,7 +1112,7 @@ RunService.RenderStepped:Connect(function(dt)
 				m.maxCollisionSubsteps,
 				m.regressionRan and string.format("%d/%d", m.regressionPassed, m.regressionTotal) or "pendiente"
 			)
-		local matchLine = string.format("Score RED %d - %d BLUE | %s", latest.score.red, latest.score.blue, matchStatus)
+		local matchLine = string.format("Score %s %d - %d %s | %s", teamName("red"), latest.score.red, latest.score.blue, teamName("blue"), matchStatus)
 		diagnostics.label.Text = string.format(
 			"Simple Soccer | WASD move | X kick\nTick: %d | t=%.2f s | %s\n%s\nKicks: %d attempts / %d accepted (last %d)\nP1: (%.2f, %.2f) speed %.2f\n%s\n%s\n%s\n%s\n%s | samples %d",
 			latest.tick,
