@@ -24,6 +24,8 @@ local Palette = {
 	button = rgb(226, 238, 199),
 	buttonHover = rgb(241, 248, 223),
 	buttonPressed = rgb(205, 221, 176),
+	lobby = rgb(157, 182, 139),
+	lobbyHover = rgb(173, 195, 157),
 	buttonText = rgb(43, 68, 45),
 	quiet = rgb(93, 124, 88),
 	quietHover = rgb(108, 141, 100),
@@ -189,9 +191,18 @@ function MainMenu:_buildHome()
 		self:showTeams()
 	end)
 
-	-- Settings sits where the "choose a team" hint used to be.
+	self.lobbyButton = button(panel, "LobbyButton", "LOBBY", 0.5, 0.70, 0.74, 0.082, {
+		idle = Palette.lobby,
+		hover = Palette.lobbyHover,
+		pressed = Palette.quiet,
+	}, Palette.buttonText, 21)
+	self.lobbyButton.Activated:Connect(function()
+		self:showLobby()
+	end)
+
+	-- Settings remains the quietest option and sits below the lobby entry.
 	if self.options.settings then
-		self.options.settings:menuButton(panel, 0.5, 0.69, 0.74, 0.075)
+		self.options.settings:menuButton(panel, 0.5, 0.83, 0.74, 0.068)
 	end
 	label(panel, "Footer", "SIMPLE SOCCER GAME  ·  4V4", 0.5, 0.94, 0.82, 0.03, Palette.muted, 11,
 		Enum.Font.GothamMedium)
@@ -249,6 +260,43 @@ function MainMenu:_buildHome()
 			end
 		end)
 		self.dots[index] = dot
+	end
+end
+
+function MainMenu:_buildLobby()
+	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(46, 73, 51), 0)
+	page.Visible = false
+	self.lobbyPage = page
+	local centerLine = frame(page, "CenterLine", 0.5, 0.54, 0.003, 0.56, Palette.line, 0.76)
+	centerLine.ZIndex = 1
+	local centerCircle = frame(page, "CenterCircle", 0.5, 0.54, 0.16, 0.29, Palette.line, 1)
+	centerCircle.BackgroundTransparency = 1
+	create("UIAspectRatioConstraint", centerCircle, { AspectRatio = 1 })
+	outline(centerCircle, Palette.line, 0.76, 2)
+	label(page, "LobbyTitle", "LOBBY", 0.5, 0.16, 0.68, 0.1, Palette.text, 44, Enum.Font.GothamBlack)
+	label(page, "LobbySubtitle", "ÚNETE A LA PARTIDA", 0.5, 0.245, 0.72, 0.05, Palette.muted, 16,
+		Enum.Font.GothamMedium)
+	self.lobbyCards = {}
+	for _, team in ipairs({ "red", "blue" }) do
+		local style = TEAMS[team]
+		local x = team == "red" and 0.27 or 0.73
+		local card, colorState = button(page, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.55,
+			0.34, 0.40, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
+		local stroke = outline(card, style.ink, 0.62, 2)
+		local teamName = label(card, "TeamName", style.name, 0.5, 0.39, 0.88, 0.24, style.ink, 42,
+			Enum.Font.GothamBlack)
+		local count = label(card, "TeamCount", "0 / 4", 0.5, 0.65, 0.8, 0.12, style.ink, 22)
+		local action = label(card, "TeamAction", "UNIRME", 0.5, 0.84, 0.62, 0.15, style.ink, 18)
+		self.lobbyCards[team] = { card = card, colorState = colorState, stroke = stroke, teamName = teamName,
+			count = count, action = action, players = 0 }
+		card.Activated:Connect(function()
+			self:chooseTeam(team)
+		end)
+	end
+	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.89, 0.65, 0.05, Palette.text, 16)
+	if self.options.settings then
+		local inset = game:GetService("GuiService"):GetGuiInset()
+		self.options.settings:gameButton(page, UDim2.fromOffset(112, math.max(4, math.floor((inset.Y - 44) / 2))))
 	end
 end
 
@@ -377,6 +425,7 @@ function MainMenu.new(options)
 
 	self:_buildHome()
 	self:_buildTeams()
+	self:_buildLobby()
 	self:_applyOrientation()
 
 	local built, failure = pcall(function()
@@ -456,6 +505,25 @@ function MainMenu:_refreshCards()
 		end
 	end
 	self.backButton.Visible = self.pendingTeam == nil
+	for team, entry in pairs(self.lobbyCards or {}) do
+		local style = TEAMS[team]
+		local full = entry.players >= 4
+		entry.count.Text = tostring(entry.players) .. " / 4"
+		entry.card.Active = not full and self.pendingTeam == nil
+		entry.card.BackgroundColor3 = full and Palette.disabled or style.color
+		entry.teamName.Text = style.name
+		entry.teamName.TextColor3 = full and Palette.text or style.ink
+		entry.count.TextColor3 = full and Palette.text or style.ink
+		entry.action.TextColor3 = full and Palette.text or style.ink
+		entry.action.Text = self.pendingTeam == team and "ENTRANDO..." or (full and "LLENO" or "UNIRME")
+		entry.stroke.Color = full and Palette.text or style.ink
+		entry.colorState.idle = style.color
+		entry.colorState.hover = style.hover
+		entry.colorState.pressed = style.color
+	end
+	if self.lobbyStatus then
+		self.lobbyStatus.Text = self.pendingTeam and "RESERVANDO TU PLAZA..." or ""
+	end
 end
 
 -- The banner wears the colour of the side that scores in the demo on screen.
@@ -475,6 +543,13 @@ function MainMenu:setTheme(theme)
 		entry.teamName.Text = style.name
 		entry.card.BackgroundColor3 = style.color
 		entry.disc.BackgroundColor3 = style.hover
+		entry.colorState.idle = style.color
+		entry.colorState.hover = style.hover
+		entry.colorState.pressed = style.color
+	end
+	for team, entry in pairs(self.lobbyCards or {}) do
+		local style = TEAMS[team]
+		entry.card.BackgroundColor3 = style.color
 		entry.colorState.idle = style.color
 		entry.colorState.hover = style.hover
 		entry.colorState.pressed = style.color
@@ -500,8 +575,25 @@ function MainMenu:setTheme(theme)
 end
 
 function MainMenu:setRoster(red, blue)
-	self.cards.red.players = type(red) == "number" and red or 0
-	self.cards.blue.players = type(blue) == "number" and blue or 0
+	red = type(red) == "number" and red or 0
+	blue = type(blue) == "number" and blue or 0
+	self.cards.red.players, self.cards.blue.players = red, blue
+	for _, team in ipairs({ "red", "blue" }) do
+		if self.lobbyCards then self.lobbyCards[team].players = team == "red" and red or blue end
+	end
+	self:_refreshCards()
+end
+
+function MainMenu:showLobby()
+	if self.closed or self.page == "lobby" or self.pendingTeam then return end
+	self.page = "lobby"
+	self.pageChangedAt = os.clock()
+	if self.renderer then self.renderer:destroy(); self.renderer = nil end
+	self.show = nil
+	self.lobbyPage.Visible = true
+	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
+	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	self:_refreshCards()
 end
 
@@ -511,8 +603,15 @@ function MainMenu:showTeams()
 	end
 	self.page = "teams"
 	self.pageChangedAt = os.clock()
+	-- The showcase is a home-menu preview. Release its simulation and GUI before opening the lobby.
+	if self.renderer then
+		self.renderer:destroy()
+		self.renderer = nil
+	end
+	self.show = nil
 	self.status.Text = ""
 	self.teams.Visible = true
+	self.lobbyPage.Visible = false
 	self.teams.Position = UDim2.fromScale(1.5, 0.5)
 	tween(self.home, 0.5, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	tween(self.teams, 0.5, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
@@ -527,7 +626,7 @@ function MainMenu:showTeams()
 end
 
 function MainMenu:showHome()
-	if self.page == "home" or self.pendingTeam or self.closed then
+	if self.page == "home" or self.pendingTeam or self.closed or self.page == "lobby" then
 		return
 	end
 	self.page = "home"
@@ -537,14 +636,15 @@ function MainMenu:showHome()
 end
 
 function MainMenu:chooseTeam(team)
-	local entry = self.cards[team]
+	local entry = self.page == "lobby" and self.lobbyCards[team] or self.cards[team]
 	local now = os.clock()
-	if self.closed or self.page ~= "teams" or self.pendingTeam or entry.players >= 4 or now < self.retryAt then
+	if self.closed or (self.page ~= "teams" and self.page ~= "lobby") or self.pendingTeam or entry.players >= 4 or now < self.retryAt then
 		return false
 	end
 	self.pendingTeam = team
 	self.pendingSince = now
-	self.status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
+	local status = self.page == "lobby" and self.lobbyStatus or self.status
+	status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
 	self:_refreshCards()
 	self.options.onJoin(team, self.options.getTeamPreference and self.options.getTeamPreference() or "both")
 	return true
@@ -555,10 +655,12 @@ function MainMenu:_cancelJoin(message)
 	self.retryAt = os.clock() + RETRY_COOLDOWN
 	self.status.Text = message
 	self:_refreshCards()
+	if self.page == "lobby" and self.lobbyStatus then self.lobbyStatus.Text = message end
 end
 
 function MainMenu:onJoined()
-	self.status.Text = "Entrando a la cancha..."
+	local status = self.page == "lobby" and self.lobbyStatus or self.status
+	status.Text = "Entrando a la cancha..."
 end
 
 function MainMenu:onFull()

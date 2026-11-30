@@ -40,6 +40,11 @@ function Match.attach(state, options)
 	self.scoreLimit = duration(options.scoreLimit, 0)
 	-- Optional time limit, golden goal, mercy rule and auto-restart (MatchTiming.config). Off by default.
 	self.endRules = options.endRules
+	self.playerBounces = {}
+	for slot, player in ipairs(state.players) do
+		self.playerBounces[slot] = player.bCoef
+	end
+	self.intermissionActive = false
 	self.overtime = false
 	self.finishedTicks = 0
 	assert(self.goalPauseTicks > 0 and self.kickoffTicks > 0 and self.kickoffWaitTicks > 0,
@@ -52,6 +57,17 @@ function Match.attach(state, options)
 		self.round = 1
 	end
 	return self
+end
+function Match:_setIntermission(active)
+	if self.intermissionActive == active then
+		return
+	end
+	self.intermissionActive = active
+	self.state.ball.enabled = not active
+	for slot, player in ipairs(self.state.players) do
+		player.bCoef = active and math.min(self.playerBounces[slot] or 0, 0.38)
+			or self.playerBounces[slot]
+	end
 end
 function Match:_masks()
 	for slot, p in ipairs(self.state.players) do
@@ -103,12 +119,13 @@ end
 -- Ends the match now. winner == nil is a draw.
 function Match:_finish(winner, reason, event)
 	local m = self.match
-	m.phase, m.remainingTicks, m.kickoffTeam = "finished", 0, nil
+	m.phase, m.remainingTicks, m.kickoffTeam = "finished", self.endRules and self.endRules.restartTicks or 0, nil
 	m.winner = winner
 	m.endReason = reason
 	m.lastTouch = nil
 	self.finishedTicks = 0
 	stop(self.state)
+	self:_setIntermission(true)
 	event("matchFinished", { winner = winner, reason = reason, draw = winner == nil })
 end
 function Match:_verdict()
@@ -127,6 +144,7 @@ end
 function Match:restart(team)
 	team = team or self.startingTeam
 	assert(team == "red" or team == "blue", "invalid starting team")
+	self:_setIntermission(false)
 	self.overtime = false
 	self.finishedTicks = 0
 	self.match.endReason = nil
@@ -157,7 +175,10 @@ function Match:step(rawInputs)
 			self.needsKickRelease[slot] = false
 		end
 		local input = { x = raw.x or 0, y = raw.y or 0, kick = kick and not self.needsKickRelease[slot] }
-		if locked then
+		if phase == "finished" then
+			-- The ball is absent during intermission, but the players can still move and collide.
+			input.kick = false
+		elseif locked then
 			input = { x = 0, y = 0, kick = false }
 		else
 			input = Rules.filterKickoffInput(m, p.team, input)
@@ -174,12 +195,19 @@ function Match:step(rawInputs)
 		table.insert(result.ruleEvents, data)
 	end
 	if locked then
-		-- A pause must freeze positions as well as inputs: no collision corrections.
-		stop(s)
-		s.coreWorld.tick += 1
-		s.coreWorld.events = {}
-		s.coreWorld.motionSegments = {}
-		s.coreWorld.lastSubsteps = 0
+		if phase == "finished" and self.endRules and self.endRules.restartTicks > 0 then
+			-- Players return to the lobby while the next match's intermission runs.
+			self:_setIntermission(true)
+			local _, lobbyEvents, lobbySubsteps = Core.stepWorld(s.coreWorld, inputs)
+			result.physicsEvents, result.substeps = lobbyEvents, lobbySubsteps
+		else
+			-- Goal and kickoff pauses freeze positions; intermission deliberately does not.
+			stop(s)
+			s.coreWorld.tick += 1
+			s.coreWorld.events = {}
+			s.coreWorld.motionSegments = {}
+			s.coreWorld.lastSubsteps = 0
+		end
 		if phase == "goalPause" and Rules.advancePause(m) then
 			local verdict = self:_verdict()
 			if self.scoreLimit > 0 and (s.score.red >= self.scoreLimit or s.score.blue >= self.scoreLimit) then
@@ -194,8 +222,8 @@ function Match:step(rawInputs)
 				event("kickoffReset", { teamToKick = team, lockTicks = m.remainingTicks, round = self.round })
 			end
 		elseif phase == "finished" and self.endRules and self.endRules.restartTicks > 0 then
-			-- The result stays up for a while, then a fresh 0-0 match starts (kickoff alternates).
 			self.finishedTicks += 1
+			m.remainingTicks = math.max(0, self.endRules.restartTicks - self.finishedTicks)
 			if self.finishedTicks >= self.endRules.restartTicks then
 				self.startingTeam = self.startingTeam == "red" and "blue" or "red"
 				self:restart(self.startingTeam)

@@ -161,6 +161,7 @@ do
 	local cfg = MatchTiming.config(Profile.MatchRules)
 	local LIMIT, OVERTIME = 240 * 60, 40 * 60
 	check("timing: limit is 4:00 and overtime is 40 seconds", cfg.timeLimitTicks == LIMIT and cfg.overtimeTicks == OVERTIME)
+	check("timing: the lobby intermission lasts 20 seconds", cfg.restartTicks == 20 * 60)
 	check("timing: mercy lead is five goals", cfg.mercyLead == 5 and Profile.MatchRules.mercyLead == 5)
 	local function verdict(red, blue, elapsed)
 		return MatchTiming.evaluate({ red = red, blue = blue }, elapsed, cfg)

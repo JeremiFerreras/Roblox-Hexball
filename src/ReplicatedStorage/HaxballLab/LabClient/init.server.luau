@@ -450,6 +450,86 @@ do
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, top))
 end
+local lobbyGui = Instance.new("ScreenGui")
+lobbyGui.Name = "SimpleSoccerLobby"
+lobbyGui.ResetOnSpawn = false
+lobbyGui.IgnoreGuiInset = true
+lobbyGui.DisplayOrder = 25
+lobbyGui.Enabled = false
+lobbyGui.Parent = player:WaitForChild("PlayerGui")
+local lobbyHeader = Instance.new("Frame")
+lobbyHeader.Name = "IntermissionHeader"
+lobbyHeader.AnchorPoint = Vector2.new(0.5, 0)
+lobbyHeader.Position = UDim2.new(0.5, 0, 0, 14)
+lobbyHeader.Size = UDim2.fromOffset(420, 54)
+lobbyHeader.BackgroundColor3 = Color3.fromRGB(36, 57, 43)
+lobbyHeader.BackgroundTransparency = 0.08
+lobbyHeader.BorderSizePixel = 0
+lobbyHeader.Parent = lobbyGui
+Instance.new("UICorner", lobbyHeader).CornerRadius = UDim.new(0, 12)
+local lobbyHeaderStroke = Instance.new("UIStroke", lobbyHeader)
+lobbyHeaderStroke.Color = Color3.fromRGB(199, 235, 187)
+lobbyHeaderStroke.Transparency = 0.45
+local lobbyTitle = Instance.new("TextLabel")
+lobbyTitle.Name = "LobbyTitle"
+lobbyTitle.Size = UDim2.new(1, -22, 1, 0)
+lobbyTitle.Position = UDim2.fromOffset(11, 0)
+lobbyTitle.BackgroundTransparency = 1
+lobbyTitle.Font = Enum.Font.GothamBlack
+lobbyTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
+lobbyTitle.TextSize = 19
+lobbyTitle.Text = "LOBBY · SIGUIENTE PARTIDO"
+lobbyTitle.Parent = lobbyHeader
+local lobbyPlaques = {}
+local lobbyScales = {}
+local function addLobbyScale(parent)
+    local scale = Instance.new("UIScale")
+    scale.Parent = parent
+    table.insert(lobbyScales, scale)
+end
+addLobbyScale(lobbyHeader)
+local function makeLobbyPlaque(team, x)
+    local plaque = Instance.new("Frame")
+    plaque.Name = team == "red" and "RedLobbyPlaque" or "BlueLobbyPlaque"
+    plaque.AnchorPoint = Vector2.new(0.5, 0)
+    plaque.Position = UDim2.new(x, 0, 0, 82)
+    plaque.Size = UDim2.fromOffset(230, 58)
+    plaque.BorderSizePixel = 0
+    plaque.BackgroundColor3 = Color3.fromRGB(170, 88, 77)
+    plaque.Parent = lobbyGui
+    Instance.new("UICorner", plaque).CornerRadius = UDim.new(0, 14)
+    local stroke = Instance.new("UIStroke", plaque)
+    stroke.Color = Color3.fromRGB(244, 247, 232)
+    stroke.Transparency = 0.55
+    local title = Instance.new("TextLabel")
+    title.Name = "TeamName"
+    title.Size = UDim2.fromScale(1, 1)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBlack
+    title.TextColor3 = Color3.fromRGB(244, 247, 232)
+    title.TextSize = 23
+    title.Text = team == "red" and "ROJO" or "AZUL"
+    title.Parent = plaque
+    lobbyPlaques[team] = { frame = plaque, label = title }
+    addLobbyScale(plaque)
+end
+makeLobbyPlaque("red", 0.22)
+makeLobbyPlaque("blue", 0.78)
+do
+    local guiInset = game:GetService("GuiService"):GetGuiInset()
+    settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, math.max(4, math.floor((guiInset.Y - 44) / 2))))
+end
+local lobbyModeVisible = false
+local shownLobbyTheme = nil
+local function updateLobbyScale()
+    local width = lobbyGui.AbsoluteSize.X
+    local scale = width > 0 and math.clamp(width / 760, 0.55, 1) or 1
+    for _, item in ipairs(lobbyScales) do
+        item.Scale = scale
+    end
+end
+lobbyGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateLobbyScale)
+updateLobbyScale()
 local hudCorner = Instance.new("UICorner")
 hudCorner.CornerRadius = UDim.new(0, 10)
 hudCorner.Parent = hudPanel
@@ -964,7 +1044,7 @@ RunService.RenderStepped:Connect(function(dt)
 					x = px,
 					y = py,
 					radius = disc.radius or 15,
-					label = string.format("%02d", slot),
+					label = latest.matchPhase == "finished" and "" or string.format("%02d", slot),
 					visible = true,
 				}
 			end
@@ -1007,7 +1087,9 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Follow our own disc; spectators (and a full lobby) follow the ball instead of slot 1.
 	local target = ownSlot and playerActors[ownSlot]
-	if not target then
+	if latest.matchPhase == "finished" then
+		target = { x = 0, y = 0 }
+	elseif not target then
 		target = latest.coreMode and ballPose or poses.player
 	end
 	if not cameraFocus then
@@ -1017,6 +1099,38 @@ RunService.RenderStepped:Connect(function(dt)
 		cameraFocus.x += (target.x - cameraFocus.x) * blend
 		cameraFocus.y += (target.y - cameraFocus.y) * blend
 	end
+	local lobbyActive = latest.matchPhase == "finished"
+	if lobbyActive ~= lobbyModeVisible then
+		lobbyModeVisible = lobbyActive
+		lobbyGui.Enabled = lobbyActive
+		matchHud.Enabled = not lobbyActive
+		if stadiumRenderer then
+			stadiumRenderer.fitWholePitch = lobbyActive
+			if stadiumRenderer.setLobbyMode then
+				stadiumRenderer:setLobbyMode(lobbyActive)
+			end
+		end
+		if lobbyActive then
+			cameraFocus = { x = 0, y = 0 }
+		end
+	end
+	if lobbyActive then
+		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
+		lobbyTitle.Text = string.format("INTERMEDIO · SIGUIENTE PARTIDO EN %02d", seconds)
+		if shownLobbyTheme ~= currentTeamTheme then
+			shownLobbyTheme = currentTeamTheme
+			for team, entry in pairs(lobbyPlaques) do
+				local style = currentTeamTheme == "blackWhite"
+					and (team == "red" and { name = "NEGRO", fill = Color3.fromRGB(35, 39, 38), text = Color3.fromRGB(244, 247, 232) }
+						or { name = "BLANCO", fill = Color3.fromRGB(232, 237, 225), text = Color3.fromRGB(35, 39, 38) })
+					or (team == "red" and { name = "ROJO", fill = Color3.fromRGB(170, 88, 77), text = Color3.fromRGB(244, 247, 232) }
+						or { name = "AZUL", fill = Color3.fromRGB(76, 109, 163), text = Color3.fromRGB(244, 247, 232) })
+				entry.frame.BackgroundColor3 = style.fill
+				entry.label.TextColor3 = style.text
+				entry.label.Text = style.name
+			end
+		end
+	end
 	if stadiumRenderer then
         local rendered = stadiumRenderer:render({
             players = playerActors,
@@ -1024,7 +1138,7 @@ RunService.RenderStepped:Connect(function(dt)
                 x = ballPose.x,
                 y = ballPose.y,
                 radius = latest.ball.radius or 10,
-                visible = not latest.pairMode,
+                visible = not lobbyActive and not latest.pairMode,
             },
             debugLines = debugLines,
         }, cameraFocus)

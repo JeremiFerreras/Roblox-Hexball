@@ -123,6 +123,9 @@ jobs:
           menu = Path("src/ReplicatedStorage/HaxballLab/MenuPreview/init.luau").read_text()
           boot = Path("src/ReplicatedFirst/SimpleSoccerBoot/init.client.luau").read_text()
           main_menu = Path("src/ReplicatedStorage/HaxballLab/MainMenu/init.luau").read_text()
+          match = Path("src/ServerScriptService/HaxballLab/LocalMatch2D/init.luau").read_text()
+          profile_rules = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
+          renderer = Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
           assert "local studsPerUnit = StadiumProfile2D.Presentation.studsPerUnit" in client
           assert "SCALE\n)" not in client, "undefined legacy SCALE format argument remains"
           for remote in ("snapshotRemote.OnClientEvent:Connect", "stateStream.OnClientEvent:Connect", "controlRemote.OnClientEvent:Connect"):
@@ -148,6 +151,14 @@ jobs:
           assert 'controlRemote:FireServer("join", team, preference)' in client and 'assignMatchSlot(player, nonce)' in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
+          assert 'Name = "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.83' in main_menu
+          assert 'self:showLobby()' in main_menu and 'Name = "LobbyPage"' in main_menu
+          assert 'RedLobbyPlate' in main_menu and 'BlueLobbyPlate' in main_menu
+          assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
+          assert "restartSeconds = 20" in profile_rules and "self.endRules.restartTicks - self.finishedTicks" in match
+          assert "Core.stepWorld(s.coreWorld, inputs)" in match and "state.ball.enabled = not active" in match
+          assert "player.bCoef = active" in match and "setLobbyMode" in renderer
+          assert 'Name = "SimpleSoccerLobby"' in client and 'label = latest.matchPhase == "finished" and ""' in client
           assert "Core.stepWorld(world, inputs)" in menu and "TICK_RATE = 60" in menu
           audio = Path("src/ReplicatedStorage/HaxballLab/StadiumAudio/init.luau").read_text()
           audio_catalog = Path("src/ReplicatedStorage/HaxballLab/StadiumAudioCatalog/init.luau").read_text()

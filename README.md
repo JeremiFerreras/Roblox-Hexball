@@ -13,7 +13,8 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 - **Server authority:** fixed-tick simulation, player allocation, collision/rule processing, goals, score and state publication.
 - **Client prediction:** local input prediction and snapshot reconciliation remain separate from match authority.
 - **GUI presentation:** a 2D ScreenGui pitch with reusable circular player tokens, ball, lines, goals, posts and a compact scoreboard.
-- **Main menu:** a soft pitch-green title panel with the Jugar button and, beside it, a live showcase of bot plays.
+- **Main menu:** a soft pitch-green title panel with **Jugar**, **Lobby** and **Configuración** in that order, beside a live showcase of bot plays. Opening either entry releases the showcase renderer and its local simulation.
+- **Lobby entry:** Lobby opens a small pitch-room view with red/blue or black/white team plaques, current 4v4 capacity and join buttons. Joining enters the one active match immediately when a slot is available. The separate Jugar entry keeps its team-selection flow.
 - **Team selection:** Jugar slides into a page with Rojo and Azul cards showing how many of the four places are taken. The server honours the chosen side and rejects it when full.
 - **Showcase:** six moves (tiki-taka, one-two, build-up goal, wall self-pass, wing cross and counterattack). `ShowcasePlays` only describes intentions (who passes where, off-ball runs, defender behaviour); `MenuPreview` turns them into movement and kick inputs and simulates them at a fixed 60 Hz on their own sealed physics (below). Only rendering is interpolated between physics ticks.
 - **Sealed showcase physics:** `ShowcasePhysics` holds a private copy of the physics core (`Core`), stadium parameters (`Profile`) and collision geometry (`Reference`). You can change `PhysicsCore2D`, `StadiumReference2D` or `ClassicReference230` for the match and the demos keep playing exactly as before. `python tools/showcase_seal.py` (also run by CI) fails if a sealed file is edited.
@@ -24,7 +25,7 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 
 ### Match length and ending
 
-`Profile.MatchRules` (seconds): 4:00 of ball-in-play time, golden goal for 40 s if tied, a 5-goal lead wins at once, and the result stays up 10 s before a new match starts (kickoff alternates). The decision logic is the pure `MatchTiming` module (server: `LocalMatch2D` via `MatchRules2D.evaluateEnd`; HUD: clock pill under the scoreboard), covered by the plain-Luau tests. The clock only runs once the kickoff has been taken. Each goal is tinted with the colour of the team that defends it (posts, a line across the mouth, a faint net floor): attack the other team's colour.
+`Profile.MatchRules` (seconds): 4:00 of ball-in-play time, golden goal for 40 s if tied, a 5-goal lead wins at once, then both teams return to the lobby for a 20 s intermission before the next match (kickoff alternates). During intermission the ball is disabled, player discs keep moving and colliding with reduced bounce, their profile headshots remain visible, and shirt numbers are hidden. The decision logic is the pure `MatchTiming` module (server: `LocalMatch2D` via `MatchRules2D.evaluateEnd`; HUD: clock pill under the scoreboard), covered by the plain-Luau tests. The clock only runs once the kickoff has been taken. Each goal is tinted with the colour of the team that defends it (posts, a line across the mouth, a faint net floor): attack the other team's colour.
 
 ### Settings window
 

@@ -278,6 +278,27 @@ function Renderer:refreshTeamTheme()
     end
 end
 
+-- Intermission keeps only moving player discs on screen: no pitch, ball, or match numbers.
+function Renderer:setLobbyMode(enabled)
+    enabled = enabled == true
+    if self.lobbyMode == enabled then
+        return
+    end
+    self.lobbyMode = enabled
+    self.world.Visible = not enabled
+    self.root.BackgroundColor3 = enabled
+        and self.ui.color(34, 48, 39)
+        or colorFrom(self.ui, self.scene.palette, "outerGrass")
+    if enabled and self.ballToken then
+        self.ballToken.Visible = false
+    end
+    if enabled then
+        for _, line in ipairs(self.debugLines) do
+            line.Visible = false
+        end
+    end
+end
+
 -- World-space layout: logical (x, y) maps to (x * scale, -y * scale) relative to the
 -- World container. It only depends on the zoom, so it is rebuilt when the scale
 -- changes (window resize) and never while the camera merely moves.

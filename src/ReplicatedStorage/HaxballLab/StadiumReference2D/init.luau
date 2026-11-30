@@ -46,7 +46,7 @@ Profile.MatchRules = {
     timeLimitSeconds = 240, -- 4:00 of ball-in-play time
     overtimeSeconds = 40,   -- tied at the limit: 40-second golden goal, then a draw
     mercyLead = 5,          -- a lead of 5 goals or more (5-0) wins at once
-    restartSeconds = 10,    -- result stays on screen, then a new match starts
+    restartSeconds = 20,    -- players return to the lobby for a 20-second intermission
 }
 
 Profile.CollisionGroups = {
