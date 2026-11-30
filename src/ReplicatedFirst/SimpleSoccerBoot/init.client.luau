@@ -79,7 +79,6 @@ local progressTrack = Instance.new("Frame")
 progressTrack.Name = "ProgressTrack"
 progressTrack.AnchorPoint = Vector2.new(0.5, 0)
 progressTrack.Position = UDim2.fromScale(0.5, 0.6)
-progressTrack.Size = UDim2.fromScale(0.34, 0)
 progressTrack.Size = UDim2.new(0.34, 0, 0, 5)
 progressTrack.BackgroundColor3 = palette.track
 progressTrack.BorderSizePixel = 0

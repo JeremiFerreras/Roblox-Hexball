@@ -118,10 +118,12 @@
     "ReplicatedStorage/HaxballLab/Remotes/InputStream",
     "ReplicatedStorage/HaxballLab/Remotes/StateStream",
     "ReplicatedStorage/HaxballLab/Remotes/Control",
-    "ReplicatedStorage/HaxballLab/Remotes/StadiumEvent"
+    "ReplicatedStorage/HaxballLab/Remotes/StadiumEvent",
+    "ReplicatedStorage/HaxballLab/Remotes/StadiumCue"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

@@ -19,12 +19,12 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 - **Sealed showcase physics:** `ShowcasePhysics` holds a private copy of the physics core (`Core`), stadium parameters (`Profile`) and collision geometry (`Reference`). You can change `PhysicsCore2D`, `StadiumReference2D` or `ClassicReference230` for the match and the demos keep playing exactly as before. `python tools/showcase_seal.py` (also run by CI) fails if a sealed file is edited.
 - **Editing plays:** the parameters of each play are tuned together. After changing them, run the tests: each play must end in a goal without an unplanned touch.
 - **Breakaway recovery assist (live match only):** when the ball carrier runs past the *last* defender while still far from goal (`Profile.BreakawayAssist`), the one or two nearest beaten defenders get up to +16% acceleration, applied only along the direction towards the carrier. It is a catch-up that rewards the attacker and demands effort from the defender: the help shrinks continuously as the gap grows (a great pass or dribble earns less help, a clear breakaway none), and a defender who reacts late, is still turning or runs the wrong way gets nothing because he must already be moving towards the carrier. It also requires the carrier to be on the ball and running at goal, and fades out as the shot gets close. It is a pure function of disc positions and velocities (no replicated state), computed by `PhysicsCore2D` and enabled identically in `LabServer` and `NetPrediction`. The sealed showcase never uses it.
+- **Moving the demos to new physics (optional):** copy the live sources over the three sealed `init.luau` files, run `python tools/showcase_seal.py --reseal` and then the tests; plays that no longer score need to be retuned.
+- **Loading screen:** a short ReplicatedFirst loader in the menu palette that closes as soon as the menu is ready.
+
 ### Mobile / touch
 
 On touch-only devices (`TouchEnabled` and no keyboard) `TouchInput` adds a floating thumbstick (left 55% of the screen) and a large kick button (bottom right, inside the device safe area). The stick is quantized to the same 8 directions as the keyboard (deadzone + hysteresis, so the wire format and prediction are unchanged); keyboard/gamepad and touch are merged. The default Roblox touch controls are disabled, the match forces landscape, and the scoreboard shrinks on narrow screens. The direction math is covered by the plain-Luau tests; try the GUI in Studio's device emulator.
-
-- **Moving the demos to new physics (optional):** copy the live sources over the three sealed `init.luau` files, run `python tools/showcase_seal.py --reseal` and then the tests; plays that no longer score need to be retuned.
-- **Loading screen:** a short ReplicatedFirst loader in the menu palette that closes as soon as the menu is ready.
 
 ## Startup and connection
 
@@ -44,6 +44,12 @@ Diagnostics are opt-in through the `EnableSimpleSoccerDiagnostics` attribute on 
 
 The loader does not claim a fabricated CPU percentage. It reports which local components are being prepared; performance measurements can be collected separately with Roblox profiling tools.
 
+## Network traffic
+
+- Live match traffic (30 Hz state stream, reliable snapshots and stadium audio) is sent only to players who hold a slot. Players in the menu watch the local showcase and receive nothing. With nobody on the pitch the server rewinds the match once and stops simulating it.
+- Ball sounds travel as two values (kick or touch, ball speed) on the `StadiumCue` UnreliableRemoteEvent: a lost cue is simply not heard and never delays match events.
+- The server builds a full snapshot only when a state packet is due. Latency probes, the event log, laboratory counters and the debug panel exist only with diagnostics enabled; with diagnostics the server broadcasts to everyone, as before.
+
 ## Offline verification
 
 GitHub Actions uses the pinned Luau CLI to analyze the pure geometry module, verify remote-listener order and 4v4 wire invariants, then run headless scene, GUI-adapter and network-codec tests. A second workflow reconstructs an editable Roblox Studio .rbxlx place and uploads it as a build artifact.
@@ -57,7 +63,7 @@ Open the generated Simple-Soccer-Game-4v4.rbxlx artifact in Roblox Studio using 
 
 ## Dynamic stadium audio
 
-The soundtrack is client-rendered from eight uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713); the Soccer ball sound upload (asset ID 105073190508472) supplies ball-kick and player-ball contact impacts. The server remains authoritative for match outcomes and sends compact StadiumEvent messages; clients never send audio or gameplay decisions back to the server.
+The soundtrack is client-rendered from eight uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713); the Soccer ball sound upload (asset ID 105073190508472) supplies ball-kick and player-ball contact impacts. The server remains authoritative for match outcomes and sends compact StadiumEvent and StadiumCue messages to the players in the match; clients never send audio or gameplay decisions back to the server.
 
 - StadiumAudioCatalog stores asset IDs and curated playback regions in seconds. Its ambient playlist contains exactly seven choices: six regions from the original normal-crowd upload plus the full 45.035-second Stadium Ambient Loop 7.
 - StadiumAudio randomly rotates through those seven ambience choices on two SoundService tracks with a 2.2-second crossfade. It avoids selecting the same playlist entry twice in a row, clamps each region to the loaded Sound.TimeLength, and falls back to another available ambient asset if one fails to load.
@@ -82,16 +88,21 @@ The source MP3 is 8.594286 s long, stereo at 44.1 kHz. Seven isolated transient 
 
 These are acoustic descriptions, not labels such as “header”, “volley” or “bounce”: the source contains no annotations proving those categories.
 
-A match ballImpact is published only after PhysicsCore2D reports either an accepted kick or a real player-ball discContact. Pressing the kick button without reaching the ball remains silent. Kicks and contacts share an 8-tick server cooldown (133 ms at 60 Hz), so a kick and collision in the same tick cannot double-play. The client uses a dedicated SoccerBallImpact SoundService channel and prevents overlapping one-shots. Kicks choose among clips 1, 3, 4, 5 and 6; repeated dribble touches use the shorter, stronger clips 1, 5 and 6. Both paths avoid immediate clip repetition. Ball-touch volume is 0.25–0.34 and kick volume is 0.30–0.38, scaled by ball speed (up from the previous 0.078–0.100 setting). Touch clips are kept to roughly 0.18–0.28 seconds of channel occupancy; kick clips retain longer occupancy where their measured regions require it. The menu showcase uses the same playback controller, driven by actual kick and player-ball contact ticks recorded in its deterministic 60 Hz physics replay, not by guessed animation timing.
+A match ball sound is published only after PhysicsCore2D reports either an accepted kick or a real player-ball discContact. Pressing the kick button without reaching the ball remains silent. Because a player pushing the ball collides with it on almost every tick, `BallSoundGate` (shared by the server and the menu showcase) decides what is audible:
+
+- a kick, unless another kick sounded less than 8 ticks ago (133 ms at 60 Hz); a preceding touch never silences it, and on the client it cuts whatever is still playing (a touch, or the tail of an earlier kick);
+- a touch at least 8 ticks after the last ball sound that is a new contact (none from that player in the previous 6 ticks), a firm bounce (closing speed of 0.8 units per tick or more), or the next tap of a travelling dribble (ball speed 1.0 or more, at most one tap every 20 ticks).
+
+The client uses a dedicated SoccerBallImpact SoundService channel, preloads it, and never overlaps one-shots. Kicks choose among clips 1, 3, 4, 5 and 6; dribble touches use the shorter, stronger clips 1, 5 and 6. Both paths avoid immediate clip repetition. Ball-touch volume is 0.25–0.34 and kick volume is 0.30–0.38, scaled by ball speed. Touch clips are kept to roughly 0.18–0.28 seconds of channel occupancy; kick clips retain longer occupancy against touches where their measured regions require it. The menu showcase uses the same playback controller and gate, driven by the kick and contact ticks recorded in its deterministic 60 Hz physics replay, not by guessed animation timing.
 
 ### Verified event-to-sound dispatch
 
-All playback is performed locally by `StadiumAudio` after the client receives the server's `StadiumEvent`. `matchSync` starts the continuous ambience; match events below map to the actual runtime branches in `StadiumAudio:HandleEvent`.
+All playback is performed locally by `StadiumAudio` after the client receives the server's `StadiumEvent` (match events) or `StadiumCue` (ball sounds). `matchSync` starts the continuous ambience at a fixed resting volume; match events below map to the actual runtime branches in `StadiumAudio:HandleEvent`.
 
 | Server event | SoundService channel | Catalog asset / behavior |
 |---|---|---|
 | `matchSync` | `StadiumCrowd_A/B` | Randomly selects one of six `Normal` regions or `AmbientLoop7`; crossfades continuously |
-| `ballImpact` | `SoccerBallImpact` | One region from clips 1, 3, 4, 5 or 6; confirmed physics kicks only |
+| `StadiumCue` | `SoccerBallImpact` | One region from clips 1, 3, 4, 5 or 6 for kicks, 1, 5 or 6 for audible touches |
 | `kickoffReset` | `StadiumTransition` | `Falling` region |
 | `kickoffComplete` | `StadiumWhistleCandidate` | `Whistles` region |
 | `kickoffTimeout` | `StadiumWhistleCandidate` + `StadiumTransition` | `Whistles` + `Rising` |
@@ -104,6 +115,8 @@ All playback is performed locally by `StadiumAudio` after the client receives th
 | `sustainedPressure` | `StadiumCrowdReaction` | `Sustained` |
 | `matchFinished` | `StadiumGoalReaction` | `Sustained` |
 
+A crowd reaction holds the ambient volume for a few seconds; a smaller reaction cannot cut a bigger one short (goal and final whistle first, then the kickoff timeout, then ordinary play).
+
 `CrowdChantDirector` remains an unconfigured extension point, so it does not play any chant. Ambient Loop 7 is background ambience only; no goal or match event directly fires it.
 
 The whistle asset is treated as a set of whistle-like candidates, not certified referee-only recordings. Crowd reactions and sustained swells are contextual crowd sounds, not goal-specific recordings.
@@ -112,6 +125,6 @@ The whistle asset is treated as a set of whistle-like candidates, not certified 
 
 The match server publishes confirmed goal, kickoff and final-phase events, plus contextual shot-on-target, shot-attempt, box-threat, near-miss, fast-break and sustained-pressure cues. Shot classification is based on accepted ball-kick events and a projected ball path; it is a presentation hint, not a claim that a goal was scored.
 
-A goal has a dedicated priority audio channel so it cannot be silently blocked by an overlapping near-miss or crowd-reaction clip. Cue assets are preloaded before playback, the playback region is re-applied after loading, and SoundService attributes record the last event/cue state to help diagnose permission or load failures.
+A goal has a dedicated priority audio channel so it cannot be silently blocked by an overlapping near-miss or crowd-reaction clip. Cue assets are loaded before playback (immediately when already decoded), the playback region is re-applied after loading, and with diagnostics enabled SoundService attributes record the last event/cue state to help diagnose permission or load failures.
 
-Kickoff possession is restricted to the assigned team until it takes the first touch that moves the ball. If it does not do so within 420 playing ticks (7 seconds at the 60 Hz simulation rate), the server clears the kickoff restriction and permits the opponent to kick/take the ball. The countdown does not run during the goal pause or the pre-kickoff phase. The existing whistle-like and transition assets cover the timeout; no seventh upload is required.
+Kickoff possession is restricted to the assigned team until it takes the first touch that moves the ball. If it does not do so within 420 playing ticks (7 seconds at the 60 Hz simulation rate), the server clears the kickoff restriction and permits the opponent to kick/take the ball. If the assigned team has nobody on the pitch, the kickoff passes to the team that does. The countdown does not run during the goal pause or the pre-kickoff phase. The existing whistle-like and transition assets cover the timeout; no seventh upload is required.

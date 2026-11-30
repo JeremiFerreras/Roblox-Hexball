@@ -1,20 +1,20 @@
 {
   "attributes": {
-    "class": "Wire",
-    "referent": "444"
+    "class": "ModuleScript",
+    "referent": "6002"
   },
   "fields": [
     {
       "tag": "Properties",
       "attributes": {},
-      "text": "\n            ",
+      "text": "\n          ",
       "children": [
         {
           "tag": "string",
           "attributes": {
             "name": "Name"
           },
-          "text": "Wire",
+          "text": "BallSoundGate",
           "children": []
         },
         {
@@ -42,6 +42,21 @@
           "children": []
         },
         {
+          "tag": "ContentId",
+          "attributes": {
+            "name": "LinkedSource"
+          },
+          "text": "\n            ",
+          "children": [
+            {
+              "tag": "null",
+              "attributes": {},
+              "text": "\n            ",
+              "children": []
+            }
+          ]
+        },
+        {
           "tag": "bool",
           "attributes": {
             "name": "DefinesCapabilities"
@@ -50,12 +65,29 @@
           "children": []
         },
         {
+          "tag": "string",
+          "attributes": {
+            "name": "ScriptGuid"
+          },
+          "text": "{7A1E5C20-3B94-4D6E-8F2A-5C0D91B7E3A4}",
+          "children": []
+        },
+        {
           "tag": "BinaryString",
           "attributes": {
             "name": "SerializedOverrides"
           },
-          "text": "\n            ",
+          "text": "\n          ",
           "children": []
+        },
+        {
+          "tag": "string",
+          "attributes": {
+            "name": "Source"
+          },
+          "text": null,
+          "children": [],
+          "sourceFile": "init.luau"
         },
         {
           "tag": "int64",
@@ -63,22 +95,6 @@
             "name": "SourceAssetId"
           },
           "text": "-1",
-          "children": []
-        },
-        {
-          "tag": "Ref",
-          "attributes": {
-            "name": "SourceInstance"
-          },
-          "text": "443",
-          "children": []
-        },
-        {
-          "tag": "string",
-          "attributes": {
-            "name": "SourceName"
-          },
-          "text": "Output",
           "children": []
         },
         {
@@ -90,27 +106,11 @@
           "children": []
         },
         {
-          "tag": "Ref",
-          "attributes": {
-            "name": "TargetInstance"
-          },
-          "text": "null",
-          "children": []
-        },
-        {
-          "tag": "string",
-          "attributes": {
-            "name": "TargetName"
-          },
-          "text": "Input",
-          "children": []
-        },
-        {
           "tag": "UniqueId",
           "attributes": {
             "name": "UniqueId"
           },
-          "text": "3ddb84ffe3f0fbfc0b1a6c1200000a51",
+          "text": "7c1a52f4d9be4c1f9a6b0e2d00000a02",
           "children": []
         }
       ]

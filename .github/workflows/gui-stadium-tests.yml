@@ -26,7 +26,9 @@ on:
       - "src/ReplicatedStorage/HaxballLab/StadiumAudioCatalog/**"
       - "src/ReplicatedStorage/HaxballLab/StadiumAudio/**"
       - "src/ReplicatedStorage/HaxballLab/CrowdChantDirector/**"
-      - "src/ReplicatedStorage/HaxballLab/Remotes/StadiumEvent/**"
+      - "src/ReplicatedStorage/HaxballLab/Remotes/**"
+      - "src/ReplicatedStorage/HaxballLab/BallSoundGate/**"
+      - "src/ReplicatedStorage/HaxballLab/TouchInput/**"
       - "src/ServerScriptService/HaxballLab/MatchAudioEvents/**"
       - "src/ServerScriptService/HaxballLab/LocalMatch2D/**"
       - "src/ServerScriptService/HaxballLab/KickoffPossessionTimer/**"
@@ -149,7 +151,13 @@ jobs:
           assert "onBallImpact = function(impact)" in client and "stadiumAudio:PlayBallImpact(impact)" in client
           assert "info.ballImpacts" in main_menu and "self.onBallImpact" in main_menu
           assert "ballImpacts = ballImpacts" in menu and "impact.ballSpeed" in menu
-          assert "ObserveBallKick" in server and "ObserveBallContact" in server and "publishStadiumEvent(impactEvent.kind" in server
+          assert "publishAll(matchAudioEvents:ObserveBallKick" in server and "ObserveBallContact" in server
+          assert "ballSoundGate = BallSoundGate" in server and "ballSoundGate = require" in client
+          # Network budget: match traffic goes to participants; only diagnostics may broadcast.
+          assert server.count(":FireAllClients(") == 1, "broadcast outside sendToMatch"
+          assert "sendToMatch(stateStream" in server and "sendToMatch(snapshotRemote" in server
+          assert "sendToMatch(stadiumCueRemote" in server and "stadiumCueRemote.OnClientEvent:Connect" in client
+          assert "elseif showDiagnostics then" in client and "showDiagnostics and buildDiagnostics()" in client
           assert "PlayBallImpact" in audio and "BallTouchSelections" in audio
           assert "105073190508472" in audio_catalog
           assert "BallTouchSelections = { 1, 5, 6 }" in audio_catalog

@@ -33,6 +33,8 @@ local inputStream = requireRemote("InputStream", "UnreliableRemoteEvent")
 local stateStream = requireRemote("StateStream", "UnreliableRemoteEvent")
 local controlRemote = requireRemote("Control", "RemoteEvent")
 local stadiumEventRemote = requireRemote("StadiumEvent", "RemoteEvent")
+local stadiumCueRemote = requireRemote("StadiumCue", "UnreliableRemoteEvent")
+local processStadiumCue = nil
 local processStadiumEvent = nil
 local earlyStadiumEvents = {}
 local processSnapshot = nil
@@ -77,6 +79,12 @@ stadiumEventRemote.OnClientEvent:Connect(function(kind, payload)
         processStadiumEvent(kind, payload)
     else
         retainEarly(earlyStadiumEvents, { kind = kind, payload = payload }, 24)
+    end
+end)
+-- Ball sounds are only worth playing at the moment they happen, so nothing is buffered.
+stadiumCueRemote.OnClientEvent:Connect(function(isKick, ballSpeed)
+    if processStadiumCue then
+        processStadiumCue(isKick, ballSpeed)
     end
 end)
 
@@ -162,19 +170,29 @@ end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
 local StadiumAudio = require(lab:WaitForChild("StadiumAudio"))
 local CrowdChantDirector = require(lab:WaitForChild("CrowdChantDirector"))
-local stadiumAudio = StadiumAudio.new()
+-- Developer tooling (debug panel, probes and status attributes) exists only behind this flag.
+local showDiagnostics = lab:GetAttribute("EnableSimpleSoccerDiagnostics") == true
+local stadiumAudio = StadiumAudio.new({ diagnostics = showDiagnostics })
 local chantDirector = CrowdChantDirector.new(stadiumAudio)
 processStadiumEvent = function(kind, payload)
-    lab:SetAttribute("LastStadiumEventReceived", tostring(kind))
     local ok, failure = pcall(function()
         stadiumAudio:HandleEvent(kind, payload)
         chantDirector:HandleEvent(kind)
     end)
+    if showDiagnostics then
+        lab:SetAttribute("LastStadiumEventReceived", tostring(kind))
+        lab:SetAttribute("LastStadiumAudioError", not ok and tostring(failure) or nil)
+    end
     if not ok then
-        lab:SetAttribute("LastStadiumAudioError", tostring(failure))
         warn("Stadium audio event failed: " .. tostring(kind) .. " | " .. tostring(failure))
-    else
-        lab:SetAttribute("LastStadiumAudioError", nil)
+    end
+end
+processStadiumCue = function(isKick, ballSpeed)
+    local ok, failure = pcall(function()
+        stadiumAudio:PlayBallImpact({ impactType = isKick == true and "kick" or "touch", ballSpeed = ballSpeed })
+    end)
+    if not ok then
+        warn("Stadium ball audio failed: " .. tostring(failure))
     end
 end
 local stadiumRenderer = nil
@@ -182,25 +200,198 @@ local mainMenu = nil
 local matchHud = nil
 local firstRenderReady = false
 
-local showDiagnostics = lab:GetAttribute("EnableSimpleSoccerDiagnostics") == true
-local gui = Instance.new("ScreenGui")
-gui.Name = "SimpleSoccerDebug"
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 30
-gui.Parent = player:WaitForChild("PlayerGui")
-local label = Instance.new("TextLabel")
-label.Size = UDim2.fromOffset(500, 190)
-label.Position = UDim2.fromOffset(14, 14)
-label.BackgroundTransparency = 0.18
-label.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
-label.TextColor3 = Color3.new(1, 1, 1)
-label.Font = Enum.Font.Code
-label.TextSize = 14
-label.TextXAlignment = Enum.TextXAlignment.Left
-label.TextYAlignment = Enum.TextYAlignment.Top
-label.Text = "Simple Soccer diagnostics | opt-in"
-label.Visible = showDiagnostics
-label.Parent = gui
+local snapshotAge = 0
+local lastSentX, lastSentY, lastSentKick = 0, 0, false
+local syntheticInputDelayMs = 0
+local delayedInputQueue = {}
+
+-- The whole developer panel. Normal players never create these instances.
+local function buildDiagnostics()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SimpleSoccerDebug"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 30
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromOffset(500, 190)
+	label.Position = UDim2.fromOffset(14, 14)
+	label.BackgroundTransparency = 0.18
+	label.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Font = Enum.Font.Code
+	label.TextSize = 14
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextYAlignment = Enum.TextYAlignment.Top
+	label.Text = "Simple Soccer diagnostics | opt-in"
+	label.Parent = gui
+
+	local predictionLabel = Instance.new("TextLabel")
+	predictionLabel.Name = "NetworkPredictionDebug"
+	predictionLabel.Size = UDim2.fromOffset(370, 72)
+	predictionLabel.Position = UDim2.new(1, -384, 0, 14)
+	predictionLabel.BackgroundTransparency = 0.18
+	predictionLabel.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
+	predictionLabel.TextColor3 = Color3.fromRGB(255, 235, 150)
+	predictionLabel.Font = Enum.Font.Code
+	predictionLabel.TextSize = 13
+	predictionLabel.TextXAlignment = Enum.TextXAlignment.Left
+	predictionLabel.TextYAlignment = Enum.TextYAlignment.Top
+	predictionLabel.TextWrapped = true
+	predictionLabel.Text = "Predicción experimental | input delay 0 ms"
+	predictionLabel.Parent = gui
+	-- Client-local console: PlayerGui.SimpleSoccerDebug.NetworkDiagnostics:Invoke().
+	local networkDiagnostics = Instance.new("BindableFunction")
+	networkDiagnostics.Name = "NetworkDiagnostics"
+	networkDiagnostics.OnInvoke = function()
+		local report = networkMetrics:report()
+		report.presentation = presentation.status and table.clone(presentation.status) or nil
+		report.pendingInputs = #netInput.pending
+		report.authority = latest
+				and {
+					matchId = latest.matchId,
+					round = latest.round,
+					tick = latest.tick,
+					ownSlot = ownSlot,
+					ageMs = math.max(0, os.clock() - lastAuthorityAt) * 1000,
+				}
+			or nil
+		report.inputs = { sequence = netInput.seq, acknowledged = netInput.ack, mask = netInput.mask }
+		report.predictedTick = prediction.world and prediction.world.tick or nil
+		return report
+	end
+	networkDiagnostics.Parent = gui
+	local calibrationLabel = Instance.new("TextLabel")
+	calibrationLabel.Name = "StadiumCalibrationDebug"
+	calibrationLabel.Size = UDim2.fromOffset(760, 82)
+	calibrationLabel.Position = UDim2.fromOffset(14, 466)
+	calibrationLabel.BackgroundTransparency = 0.18
+	calibrationLabel.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
+	calibrationLabel.TextColor3 = Color3.fromRGB(190, 225, 255)
+	calibrationLabel.Font = Enum.Font.Code
+	calibrationLabel.TextSize = 12
+	calibrationLabel.TextXAlignment = Enum.TextXAlignment.Left
+	calibrationLabel.TextYAlignment = Enum.TextYAlignment.Top
+	calibrationLabel.TextWrapped = true
+	local bounds = StadiumProfile2D.Bounds
+	local goals = StadiumProfile2D.Goals
+	local studsPerUnit = StadiumProfile2D.Presentation.studsPerUnit
+	calibrationLabel.Text = string.format(
+		"CLASSIC | physics/presentation reference independent classic-game reference\nLogical %dx%d | goal opening %d | geometry %dP/%dS/%dV/%d posts\nVisual %.2f studs/unit | independent reference; official comparison pending",
+		bounds.spanWidth,
+		bounds.spanHeight,
+		goals.openingWidth,
+		#ClassicReference230.planes,
+		#ClassicReference230.segments,
+		#ClassicReference230.vertices,
+		#ClassicReference230.posts,
+		studsPerUnit
+	)
+	calibrationLabel.Parent = gui
+
+	local function makeButton(name, text, x, width, y)
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.Size = UDim2.fromOffset(width, 30)
+		button.Position = UDim2.fromOffset(x, y)
+		button.BackgroundColor3 = Color3.fromRGB(35, 55, 70)
+		button.TextColor3 = Color3.new(1, 1, 1)
+		button.Font = Enum.Font.GothamMedium
+		button.TextSize = 13
+		button.Text = text
+		button.Parent = gui
+		return button
+	end
+	local resetButton = makeButton("ResetScenario", "Reiniciar", 14, 92, 212)
+	local kickSetupButton = makeButton("KickScenario", "Preparar patada", 112, 122, 212)
+	local wallSetupButton = makeButton("WallScenario", "Probar pared", 240, 102, 212)
+	local recordButton = makeButton("RecordingToggle", "Pausar registro", 348, 120, 212)
+	local headOnButton = makeButton("PairHeadOn", "Choque frontal", 14, 132, 248)
+	local obliqueButton = makeButton("PairOblique", "Choque oblicuo", 152, 132, 248)
+	local overlapButton = makeButton("PairOverlap", "Centros coincidentes", 290, 178, 248)
+	local crowdOverlapButton = makeButton("CrowdOverlap", "Trío solapado", 14, 132, 284)
+	local crowdApproachButton = makeButton("CrowdApproach", "Dos al balón", 152, 132, 284)
+	local fastCrossingButton = makeButton("FastCrossing", "Cruce rápido", 290, 132, 284)
+	local fastBallButton = makeButton("FastBall", "Jugador-balón rápido", 14, 142, 320)
+	local speedRunButton = makeButton("SpeedRun", "Velocidad constante", 14, 152, 356)
+	local regressionButton = makeButton("RegressionSuite", "Ejecutar pruebas", 174, 160, 356)
+	local fastDiagonalButton = makeButton("FastDiagonal", "Diagonal rápida", 162, 132, 320)
+	local multiWallButton = makeButton("MultiWall", "Rebotes múltiples", 300, 160, 320)
+	local goalTestButton = makeButton("GoalTest", "Tiro a gol", 14, 120, 392)
+	local latencyButtons = {}
+	for index, delayMs in ipairs({ 0, 50, 100, 150, 200, 300, 500 }) do
+		latencyButtons[delayMs] = makeButton(
+			"InputDelay" .. delayMs,
+			delayMs == 0 and "Delay 0" or (tostring(delayMs) .. " ms"),
+			14 + (index - 1) * 70,
+			66,
+			428
+		)
+	end
+	resetButton.Activated:Connect(function()
+		commandRemote:FireServer("reset")
+	end)
+	kickSetupButton.Activated:Connect(function()
+		commandRemote:FireServer("setupKick")
+	end)
+	wallSetupButton.Activated:Connect(function()
+		commandRemote:FireServer("setupWall")
+	end)
+	recordButton.Activated:Connect(function()
+		commandRemote:FireServer("toggleRecording")
+	end)
+	headOnButton.Activated:Connect(function()
+		commandRemote:FireServer("setupPairHeadOn")
+	end)
+	obliqueButton.Activated:Connect(function()
+		commandRemote:FireServer("setupPairOblique")
+	end)
+	overlapButton.Activated:Connect(function()
+		commandRemote:FireServer("setupPairOverlap")
+	end)
+	crowdOverlapButton.Activated:Connect(function()
+		commandRemote:FireServer("setupCrowdOverlap")
+	end)
+	crowdApproachButton.Activated:Connect(function()
+		commandRemote:FireServer("setupCrowdApproach")
+	end)
+	fastCrossingButton.Activated:Connect(function()
+		commandRemote:FireServer("setupPairFastCrossing")
+	end)
+	fastBallButton.Activated:Connect(function()
+		commandRemote:FireServer("setupBallFastCrossing")
+	end)
+	speedRunButton.Activated:Connect(function()
+		commandRemote:FireServer("setupSpeedRun")
+	end)
+	regressionButton.Activated:Connect(function()
+		commandRemote:FireServer("runRegressionSuite")
+	end)
+	fastDiagonalButton.Activated:Connect(function()
+		commandRemote:FireServer("setupBallFastDiagonal")
+	end)
+	multiWallButton.Activated:Connect(function()
+		commandRemote:FireServer("setupMultiWall")
+	end)
+	goalTestButton.Activated:Connect(function()
+		commandRemote:FireServer("setupGoalTest")
+	end)
+
+	local function setSyntheticInputDelay(delayMs)
+		syntheticInputDelayMs = delayMs
+		table.clear(delayedInputQueue)
+		lastSentX, lastSentY, lastSentKick = nil, nil, nil
+		for value, button in pairs(latencyButtons) do
+			button.BackgroundColor3 = value == delayMs and Color3.fromRGB(130, 95, 30) or Color3.fromRGB(35, 55, 70)
+		end
+	end
+	for delayMs, button in pairs(latencyButtons) do
+		button.Activated:Connect(function()
+			setSyntheticInputDelay(delayMs)
+		end)
+	end
+	return { label = label, prediction = predictionLabel, record = recordButton }
+end
+local diagnostics = showDiagnostics and buildDiagnostics() or nil
 
 matchHud = Instance.new("ScreenGui")
 matchHud.Name = "SimpleSoccerHUD"
@@ -250,185 +441,14 @@ local function makeHudLabel(name, text, position, size, color, textSize, font)
     item.Parent = hudPanel
     return item
 end
-local redScoreLabel = makeHudLabel("RedScore", "RED  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(213, 139, 128), 19)
+local redScoreLabel = makeHudLabel("RedScore", "ROJO  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(213, 139, 128), 19)
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
-local blueScoreLabel = makeHudLabel("BlueScore", "0  BLUE", UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(143, 172, 210), 19)
+local blueScoreLabel = makeHudLabel("BlueScore", "0  AZUL", UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(143, 172, 210), 19)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
-local predictionLabel = Instance.new("TextLabel")
-predictionLabel.Name = "NetworkPredictionDebug"
-predictionLabel.Size = UDim2.fromOffset(370, 72)
-predictionLabel.Position = UDim2.new(1, -384, 0, 14)
-predictionLabel.BackgroundTransparency = 0.18
-predictionLabel.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
-predictionLabel.TextColor3 = Color3.fromRGB(255, 235, 150)
-predictionLabel.Font = Enum.Font.Code
-predictionLabel.TextSize = 13
-predictionLabel.TextXAlignment = Enum.TextXAlignment.Left
-predictionLabel.TextYAlignment = Enum.TextYAlignment.Top
-predictionLabel.TextWrapped = true
-predictionLabel.Text = "Predicción experimental | input delay 0 ms"
-predictionLabel.Visible = showDiagnostics
-predictionLabel.Parent = gui
--- Client-local console: PlayerGui.SimpleSoccerDebug.NetworkDiagnostics:Invoke().
-local networkDiagnostics = Instance.new("BindableFunction")
-networkDiagnostics.Name = "NetworkDiagnostics"
-networkDiagnostics.OnInvoke = function()
-	local report = networkMetrics:report()
-	report.presentation = presentation.status and table.clone(presentation.status) or nil
-	report.pendingInputs = #netInput.pending
-	report.authority = latest
-			and {
-				matchId = latest.matchId,
-				round = latest.round,
-				tick = latest.tick,
-				ownSlot = ownSlot,
-				ageMs = math.max(0, os.clock() - lastAuthorityAt) * 1000,
-			}
-		or nil
-	report.inputs = { sequence = netInput.seq, acknowledged = netInput.ack, mask = netInput.mask }
-	report.predictedTick = prediction.world and prediction.world.tick or nil
-	return report
-end
-networkDiagnostics.Parent = gui
-local calibrationLabel = Instance.new("TextLabel")
-calibrationLabel.Name = "StadiumCalibrationDebug"
-calibrationLabel.Size = UDim2.fromOffset(760, 82)
-calibrationLabel.Position = UDim2.fromOffset(14, 466)
-calibrationLabel.BackgroundTransparency = 0.18
-calibrationLabel.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
-calibrationLabel.TextColor3 = Color3.fromRGB(190, 225, 255)
-calibrationLabel.Font = Enum.Font.Code
-calibrationLabel.TextSize = 12
-calibrationLabel.TextXAlignment = Enum.TextXAlignment.Left
-calibrationLabel.TextYAlignment = Enum.TextYAlignment.Top
-calibrationLabel.TextWrapped = true
-local meta = StadiumProfile2D.Metadata
-local bounds = StadiumProfile2D.Bounds
-local playArea = StadiumProfile2D.PlayArea
-local goals = StadiumProfile2D.Goals
-local activePhysics = StadiumProfile2D.PhysicsBaseline.active
-local replayPhysics = StadiumProfile2D.PhysicsBaseline.replayCandidate
-local studsPerUnit = StadiumProfile2D.Presentation.studsPerUnit
-calibrationLabel.Text = string.format(
-	"CLASSIC | physics/presentation reference independent classic-game reference\nLogical %dx%d | goal opening %d | geometry %dP/%dS/%dV/%d posts\nVisual %.2f studs/unit | independent reference; official comparison pending",
-	bounds.spanWidth,
-	bounds.spanHeight,
-	goals.openingWidth,
-	#ClassicReference230.planes,
-	#ClassicReference230.segments,
-	#ClassicReference230.vertices,
-	#ClassicReference230.posts,
-	studsPerUnit
-)
-calibrationLabel.Visible = showDiagnostics
-calibrationLabel.Parent = gui
-
-local function makeButton(name, text, x, width, y)
-	local button = Instance.new("TextButton")
-	button.Name = name
-	button.Size = UDim2.fromOffset(width, 30)
-	button.Position = UDim2.fromOffset(x, y)
-	button.BackgroundColor3 = Color3.fromRGB(35, 55, 70)
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Font = Enum.Font.GothamMedium
-	button.TextSize = 13
-	button.Text = text
-	button.Visible = showDiagnostics
-	button.Parent = gui
-	return button
-end
-local resetButton = makeButton("ResetScenario", "Reiniciar", 14, 92, 212)
-local kickSetupButton = makeButton("KickScenario", "Preparar patada", 112, 122, 212)
-local wallSetupButton = makeButton("WallScenario", "Probar pared", 240, 102, 212)
-local recordButton = makeButton("RecordingToggle", "Pausar registro", 348, 120, 212)
-local headOnButton = makeButton("PairHeadOn", "Choque frontal", 14, 132, 248)
-local obliqueButton = makeButton("PairOblique", "Choque oblicuo", 152, 132, 248)
-local overlapButton = makeButton("PairOverlap", "Centros coincidentes", 290, 178, 248)
-local crowdOverlapButton = makeButton("CrowdOverlap", "Trío solapado", 14, 132, 284)
-local crowdApproachButton = makeButton("CrowdApproach", "Dos al balón", 152, 132, 284)
-local fastCrossingButton = makeButton("FastCrossing", "Cruce rápido", 290, 132, 284)
-local fastBallButton = makeButton("FastBall", "Jugador-balón rápido", 14, 142, 320)
-local speedRunButton = makeButton("SpeedRun", "Velocidad constante", 14, 152, 356)
-local regressionButton = makeButton("RegressionSuite", "Ejecutar pruebas", 174, 160, 356)
-local fastDiagonalButton = makeButton("FastDiagonal", "Diagonal rápida", 162, 132, 320)
-local multiWallButton = makeButton("MultiWall", "Rebotes múltiples", 300, 160, 320)
-local goalTestButton = makeButton("GoalTest", "Tiro a gol", 14, 120, 392)
-local latencyButtons = {}
-for index, delayMs in ipairs({ 0, 50, 100, 150, 200, 300, 500 }) do
-	latencyButtons[delayMs] = makeButton(
-		"InputDelay" .. delayMs,
-		delayMs == 0 and "Delay 0" or (tostring(delayMs) .. " ms"),
-		14 + (index - 1) * 70,
-		66,
-		428
-	)
-end
-resetButton.Activated:Connect(function()
-	commandRemote:FireServer("reset")
-end)
-kickSetupButton.Activated:Connect(function()
-	commandRemote:FireServer("setupKick")
-end)
-wallSetupButton.Activated:Connect(function()
-	commandRemote:FireServer("setupWall")
-end)
-recordButton.Activated:Connect(function()
-	commandRemote:FireServer("toggleRecording")
-end)
-headOnButton.Activated:Connect(function()
-	commandRemote:FireServer("setupPairHeadOn")
-end)
-obliqueButton.Activated:Connect(function()
-	commandRemote:FireServer("setupPairOblique")
-end)
-overlapButton.Activated:Connect(function()
-	commandRemote:FireServer("setupPairOverlap")
-end)
-crowdOverlapButton.Activated:Connect(function()
-	commandRemote:FireServer("setupCrowdOverlap")
-end)
-crowdApproachButton.Activated:Connect(function()
-	commandRemote:FireServer("setupCrowdApproach")
-end)
-fastCrossingButton.Activated:Connect(function()
-	commandRemote:FireServer("setupPairFastCrossing")
-end)
-fastBallButton.Activated:Connect(function()
-	commandRemote:FireServer("setupBallFastCrossing")
-end)
-speedRunButton.Activated:Connect(function()
-	commandRemote:FireServer("setupSpeedRun")
-end)
-regressionButton.Activated:Connect(function()
-	commandRemote:FireServer("runRegressionSuite")
-end)
-fastDiagonalButton.Activated:Connect(function()
-	commandRemote:FireServer("setupBallFastDiagonal")
-end)
-multiWallButton.Activated:Connect(function()
-	commandRemote:FireServer("setupMultiWall")
-end)
-goalTestButton.Activated:Connect(function()
-	commandRemote:FireServer("setupGoalTest")
-end)
-
 local snapshotAge = 0
 local lastSentX, lastSentY, lastSentKick = 0, 0, false
 local syntheticInputDelayMs = 0
 local delayedInputQueue = {}
-local function setSyntheticInputDelay(delayMs)
-	syntheticInputDelayMs = delayMs
-	table.clear(delayedInputQueue)
-	lastSentX, lastSentY, lastSentKick = nil, nil, nil
-	for value, button in pairs(latencyButtons) do
-		button.BackgroundColor3 = value == delayMs and Color3.fromRGB(130, 95, 30) or Color3.fromRGB(35, 55, 70)
-	end
-end
-for delayMs, button in pairs(latencyButtons) do
-	button.Activated:Connect(function()
-		setSyntheticInputDelay(delayMs)
-	end)
-end
 local function readAction(action, fallback)
 	local ok, value = pcall(function()
 		return action:GetState()
@@ -576,9 +596,7 @@ local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 local visualOk, visualError = pcall(function()
-    -- Optional presentation leftover: the GUI pitch must never depend on a 3D model.
-    local legacyField = workspace:FindFirstChild("SimpleSoccerGame")
-    stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, legacyField, GuiStadiumScene)
+    stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
 end)
 if not visualOk then
     setBootStage("VISUAL_ERROR", "No se pudo construir la cancha", tostring(visualError))
@@ -598,6 +616,7 @@ else
         Preview = require(lab:WaitForChild("MenuPreview")),
         Plays = require(lab:WaitForChild("ShowcasePlays")),
         physics = require(lab:WaitForChild("ShowcasePhysics")),
+        ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
         onBallImpact = function(impact)
             stadiumAudio:PlayBallImpact(impact)
         end,
@@ -677,7 +696,36 @@ end
 -- stadium by the renderer, so teleports after goals glide and walls never reveal empty space.
 local CAMERA_SMOOTHING_SECONDS = 0.1
 local cameraFocus = nil
-local shownRed, shownBlue, shownStatus = nil, nil, nil
+local shownRed, shownBlue = nil, nil
+local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
+local TEAM_NAMES = { red = "ROJO", blue = "AZUL" }
+local function matchStatusText(phase, team, seconds)
+	local name = team and TEAM_NAMES[team]
+	if phase == "finished" then
+		return name and ("FINAL · GANA " .. name) or "FINAL"
+	elseif phase == "goalPause" then
+		return name and ("¡GOL DEL " .. name .. "!") or "¡GOL!"
+	elseif phase == "kickoff" then
+		return string.format("SAQUE %s EN %d", name or "-", seconds)
+	end
+	return name and ("SACA " .. name) or "EN JUEGO"
+end
+-- Rewritten only when something visible changes, not on every rendered frame.
+local function updateStatus(s)
+	local phase = s.matchPhase
+	local team = s.kickoffTeam
+	if phase == "finished" then
+		team = s.winner
+	elseif phase == "goalPause" then
+		team = s.lastGoal and s.lastGoal.team
+	end
+	local seconds = phase == "kickoff" and math.ceil(s.pauseTicksRemaining / 60) or 0
+	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds then
+		shownPhase, shownTeam, shownSeconds = phase, team, seconds
+		matchStatus = matchStatusText(phase, team, seconds)
+		statusLabel.Text = matchStatus
+	end
+end
 
 RunService.RenderStepped:Connect(function(dt)
 	local move = readMove()
@@ -711,7 +759,7 @@ RunService.RenderStepped:Connect(function(dt)
 		nextPingAt = now + 1
 		if not latest or now - lastAuthorityAt > 1 then
 			controlRemote:FireServer("ready")
-		else
+		elseif showDiagnostics then
 			pingNonce = (pingNonce + 1) % 4294967296
 			-- Keep late replies measurable across subsequent probes; retain at most eight.
 			pingTimes[(pingNonce - 8) % 4294967296] = nil
@@ -757,10 +805,10 @@ RunService.RenderStepped:Connect(function(dt)
 			networkMetrics:add("adaptiveDelayMs", status.delayMs)
 		end
 	end
-	if showDiagnostics and now >= nextHudAt then
+	if diagnostics and now >= nextHudAt then
 		nextHudAt = now + 1
 		local report = networkMetrics:report()
-		predictionLabel.Text = string.format(
+		diagnostics.prediction.Text = string.format(
 			"NET v3 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | correction p95 %s units | input delay %d ms",
 			rtt * 1000,
 			snapshotAge * 1000,
@@ -865,31 +913,18 @@ RunService.RenderStepped:Connect(function(dt)
             lab:SetAttribute("ClientBootReady", true)
         end
     end
-	local matchStatus = latest.matchPhase == "goalPause" and string.format("GOAL PAUSE %d", latest.pauseTicksRemaining)
-		or (
-			latest.matchPhase == "kickoff"
-				and string.format("KICKOFF %s %d", string.upper(latest.kickoffTeam or "-"), latest.pauseTicksRemaining)
-			or (latest.kickoffTeam and ("WAIT KICK " .. string.upper(latest.kickoffTeam)) or "PLAYING")
-		)
-	if latest.matchPhase == "finished" then
-		matchStatus = "FINISHED " .. string.upper(latest.winner or "-")
-	end
-	-- HUD text is written only when it changes instead of on every rendered frame.
+	updateStatus(latest)
 	if latest.score.red ~= shownRed then
 		shownRed = latest.score.red
-		redScoreLabel.Text = string.format("RED  %d", shownRed)
+		redScoreLabel.Text = string.format("ROJO  %d", shownRed)
 	end
 	if latest.score.blue ~= shownBlue then
 		shownBlue = latest.score.blue
-		blueScoreLabel.Text = string.format("%d  BLUE", shownBlue)
-	end
-	if matchStatus ~= shownStatus then
-		shownStatus = matchStatus
-		statusLabel.Text = string.upper(matchStatus)
+		blueScoreLabel.Text = string.format("%d  AZUL", shownBlue)
 	end
 
 	-- The diagnostics text is expensive to build; skip it entirely unless it is visible.
-	if showDiagnostics then
+	if diagnostics and latest.metrics then
 		local m = latest.metrics
 		local lastTouchLine = latest.lastTouch
 				and string.format(
@@ -957,7 +992,7 @@ RunService.RenderStepped:Connect(function(dt)
 				m.regressionRan and string.format("%d/%d", m.regressionPassed, m.regressionTotal) or "pendiente"
 			)
 		local matchLine = string.format("Score RED %d - %d BLUE | %s", latest.score.red, latest.score.blue, matchStatus)
-		label.Text = string.format(
+		diagnostics.label.Text = string.format(
 			"Simple Soccer | WASD move | X kick\nTick: %d | t=%.2f s | %s\n%s\nKicks: %d attempts / %d accepted (last %d)\nP1: (%.2f, %.2f) speed %.2f\n%s\n%s\n%s\n%s\n%s | samples %d",
 			latest.tick,
 			latest.gameTime,
@@ -983,7 +1018,7 @@ RunService.RenderStepped:Connect(function(dt)
 			latest.recording and "recording" or "paused",
 			latest.historySamples or 0
 		)
-		recordButton.Text = latest.recording and "Pausar registro" or "Reanudar registro"
+		diagnostics.record.Text = latest.recording and "Pausar registro" or "Reanudar registro"
 	end
 end)
 

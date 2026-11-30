@@ -1,20 +1,20 @@
 {
   "attributes": {
-    "class": "SunRaysEffect",
-    "referent": "502"
+    "class": "UnreliableRemoteEvent",
+    "referent": "6001"
   },
   "fields": [
     {
       "tag": "Properties",
       "attributes": {},
-      "text": "\n        ",
+      "text": "\n            ",
       "children": [
         {
           "tag": "string",
           "attributes": {
             "name": "Name"
           },
-          "text": "SunRays",
+          "text": "StadiumCue",
           "children": []
         },
         {
@@ -34,27 +34,11 @@
           "children": []
         },
         {
-          "tag": "bool",
-          "attributes": {
-            "name": "Enabled"
-          },
-          "text": "true",
-          "children": []
-        },
-        {
           "tag": "UniqueId",
           "attributes": {
             "name": "HistoryId"
           },
           "text": "00000000000000000000000000000000",
-          "children": []
-        },
-        {
-          "tag": "float",
-          "attributes": {
-            "name": "Intensity"
-          },
-          "text": "0.01",
           "children": []
         },
         {
@@ -70,7 +54,7 @@
           "attributes": {
             "name": "SerializedOverrides"
           },
-          "text": "\n        ",
+          "text": "\n            ",
           "children": []
         },
         {
@@ -79,14 +63,6 @@
             "name": "SourceAssetId"
           },
           "text": "-1",
-          "children": []
-        },
-        {
-          "tag": "float",
-          "attributes": {
-            "name": "Spread"
-          },
-          "text": "0.1",
           "children": []
         },
         {
@@ -102,7 +78,7 @@
           "attributes": {
             "name": "UniqueId"
           },
-          "text": "696819431a01660b0b0e2950000003fb",
+          "text": "7c1a52f4d9be4c1f9a6b0e2d00000a01",
           "children": []
         }
       ]

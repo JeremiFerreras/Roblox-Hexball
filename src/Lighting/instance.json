@@ -339,19 +339,8 @@
       ]
     }
   ],
-  "children": [
-    "Lighting/Sky",
-    "Lighting/SunRays",
-    "Lighting/Atmosphere",
-    "Lighting/Bloom",
-    "Lighting/DepthOfField"
-  ],
+  "children": [],
   "layout": [
-    false,
-    true,
-    true,
-    true,
-    true,
-    true
+    false
   ]
 }

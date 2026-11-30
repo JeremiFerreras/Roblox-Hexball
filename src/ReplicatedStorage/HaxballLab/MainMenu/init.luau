@@ -315,7 +315,7 @@ function MainMenu:_applyOrientation()
 end
 
 --[[
-	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics,
+	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics, ballSoundGate,
 	onJoin(team) is called when the player picks a side; onBallImpact(event) plays preview physics kicks.
 ]]
 function MainMenu.new(options)
@@ -358,11 +358,12 @@ function MainMenu.new(options)
 	local built, failure = pcall(function()
 		-- The demos run on their sealed physics and are drawn on the pitch that physics collides with.
 		local sealed = options.physics
-		self.show = options.Preview.newShow(sealed.Core, sealed.Profile, sealed.Reference, options.Plays)
+		self.show =
+			options.Preview.newShow(sealed.Core, sealed.Profile, sealed.Reference, options.Plays, options.ballSoundGate)
 		local drawn, sealedScene = pcall(options.sceneApi.build, sealed.Profile, sealed.Reference)
 		-- options.scene (the live pitch) is only a fallback for a scene builder that has moved on.
 		local previewScene = drawn and sealedScene or options.scene
-		self.renderer = options.Renderer.new(options.playerGui, previewScene, nil, nil, options.sceneApi, self.pitch)
+		self.renderer = options.Renderer.new(options.playerGui, previewScene, nil, options.sceneApi, self.pitch)
 		self.renderer.fitWholePitch = true
 	end)
 	if not built then

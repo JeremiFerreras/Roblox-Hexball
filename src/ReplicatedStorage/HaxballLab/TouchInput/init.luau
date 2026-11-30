@@ -189,7 +189,7 @@ function TouchInput.new(parentGui, userInputService)
 		if self._kickTouch == nil and inKickButton(pos) then
 			self._kickTouch = touch
 			setKick(true)
-		elseif self._stickTouch == nil and pos.X < root.AbsoluteSize.X * 0.55 then
+		elseif self._stickTouch == nil and pos.X - root.AbsolutePosition.X < root.AbsoluteSize.X * 0.55 then
 			self._stickTouch = touch
 			self._origin = Vector2.new(pos.X, pos.Y)
 			self._index = nil

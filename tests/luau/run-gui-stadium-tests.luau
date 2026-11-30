@@ -170,22 +170,10 @@ local fakeUI = {
     siblingZIndex = "Sibling",
 }
 
-local legacyPart = {
-    CanCollide = true,
-    CanTouch = true,
-    CanQuery = true,
-    IsA = function(_, className) return className == "BasePart" end,
-}
-local legacyField = {
-    GetDescendants = function() return { legacyPart } end,
-}
 local fakePlayerGui = { Children = {} }
-local renderer = Renderer.new(fakePlayerGui, scene, fakeUI, legacyField, Scene)
+local renderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene)
 check("GUI renderer creates ScreenGui in PlayerGui", renderer.gui.Parent == fakePlayerGui)
 check("GUI renderer creates static grass and stripe layers", renderer.grass ~= nil and #renderer.stripeFrames == #scene.stripes)
-check("legacy 3D BaseParts are hidden locally", legacyPart.LocalTransparencyModifier == 1)
-check("GUI hiding leaves physical collision flags untouched", legacyPart.CanCollide == true
-    and legacyPart.CanTouch == true and legacyPart.CanQuery == true)
 check("GUI renderer creates eight reusable player tokens", #renderer.playerTokens == 8)
 check("GUI renderer creates one reusable ball token", renderer.ballToken ~= nil)
 
@@ -234,7 +222,7 @@ renderer:destroy()
 check("renderer cleanup destroys its ScreenGui", renderer.gui == nil)
 
 local pitchHost = fakeNode("Frame")
-local mountedRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, nil, Scene, pitchHost)
+local mountedRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene, pitchHost)
 check("stadium renderer can mount inside a menu pitch panel", mountedRenderer.gui == nil
     and mountedRenderer.root.Parent == pitchHost)
 mountedRenderer:render({
@@ -649,7 +637,8 @@ check("menu preview samples smoothly between 60 Hz physics ticks",
 check("sampled pose holds a full 4v4 and a ball trail",
     #poseA.players == 8 and poseA.players[1].team == "red" and poseA.players[5].team == "blue" and #poseA.trail > 0)
 
-local impactShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
+local BallSoundGate = require("../../src/ReplicatedStorage/HaxballLab/BallSoundGate")
+local impactShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays, BallSoundGate)
 local firstReplayKick = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, 1).kicks[1]
 local showcaseKick = nil
 for _ = 1, 60 * 12 do
@@ -677,22 +666,21 @@ check("the same showcase physics kick is not emitted twice",
 local touchPlayIndex, expectedShowcaseTouch = nil, nil
 for index in ipairs(Plays) do
     local replay = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, index)
-    local lastEmittedTick = -math.huge
+    local gate = BallSoundGate.new()
     for _, impact in ipairs(replay.ballImpacts or {}) do
-        if impact.tick - lastEmittedTick >= 8 then
-            if impact.impactType == "touch" then
-                touchPlayIndex, expectedShowcaseTouch = index, impact
-                break
-            end
-            lastEmittedTick = impact.tick
+        if impact.impactType == "kick" then
+            gate:Kick(impact.tick)
+        elseif gate:Touch(impact.slot, impact.tick, impact.approach, impact.ballSpeed) then
+            touchPlayIndex, expectedShowcaseTouch = index, impact
+            break
         end
     end
     if touchPlayIndex then break end
 end
-check("showcase replay contains a touch eligible after the 8-tick audio cooldown",
+check("showcase replay contains a touch the sound gate lets through",
     touchPlayIndex ~= nil and expectedShowcaseTouch ~= nil)
 
-local touchShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
+local touchShow = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays, BallSoundGate)
 if touchPlayIndex then touchShow:select(touchPlayIndex) end
 local showcaseTouch = nil
 for _ = 1, 60 * 12 do
@@ -723,7 +711,34 @@ check("a mirrored play flips the pitch and swaps shirt colours",
     near(mirroredPose.ball.x, -mirrored.frames[1][17])
     and mirroredPose.players[5].team == "blue" and near(mirroredPose.players[5].x, -mirrored.frames[1][1]))
 
-local show = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays)
+-- Over every highlight: each kick is heard, and resting or pushing contacts do not rattle.
+local kicksHeard, kicksPlayed, touchesHeard, contactsPlayed, showSeconds = 0, 0, 0, 0, 0
+for index in ipairs(Plays) do
+    local replay = MenuPreview.getReplay(SealedCore, SealedProfile, SealedReference, Plays, index)
+    local heard = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays, BallSoundGate)
+    heard:select(index)
+    local lastKickTick = -math.huge
+    for _, impact in ipairs(replay.ballImpacts) do
+        if impact.impactType ~= "kick" then
+            contactsPlayed += 1
+        elseif impact.tick - lastKickTick >= BallSoundGate.CooldownTicks then
+            kicksPlayed += 1
+            lastKickTick = impact.tick
+        end
+    end
+    showSeconds += replay.duration
+    while heard.index == index do
+        local _, info = heard:advance(1 / 60)
+        for _, impact in ipairs(info.ballImpacts) do
+            if impact.impactType == "kick" then kicksHeard += 1 else touchesHeard += 1 end
+        end
+    end
+end
+check("every showcase kick is audible", kicksPlayed > 0 and kicksHeard == kicksPlayed)
+check("showcase touch sounds are a fraction of the raw contacts",
+    touchesHeard > 0 and touchesHeard < contactsPlayed / 2 and touchesHeard / showSeconds < 3.5)
+
+local show = MenuPreview.newShow(SealedCore, SealedProfile, SealedReference, Plays, BallSoundGate)
 local visited, wrapped, goalsShown = {}, false, 0
 local hadGoal = false
 for _ = 1, 60 * 90 do
@@ -745,7 +760,7 @@ local _, selected = show:advance(0)
 check("a play can be selected directly and starts covered by the fade", selected.index == 3 and selected.cover == 1)
 
 local trailHost = fakeNode("Frame")
-local trailRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, nil, Scene, trailHost)
+local trailRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene, trailHost)
 trailRenderer.fitWholePitch = true
 trailRenderer:render(MenuPreview.sample(first, 2), { x = 0, y = 0 })
 check("spectator view fits the whole stadium", near(trailRenderer.lastScale, math.min(1280 / 840, 720 / 400)))

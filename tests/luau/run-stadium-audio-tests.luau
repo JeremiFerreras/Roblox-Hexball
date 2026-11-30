@@ -3,6 +3,7 @@ local MatchAudioEvents = require("../../src/ServerScriptService/HaxballLab/Match
 local KickoffTimer = require("../../src/ServerScriptService/HaxballLab/KickoffPossessionTimer")
 local ChantDirector = require("../../src/ReplicatedStorage/HaxballLab/CrowdChantDirector")
 local Profile = require("../../src/ReplicatedStorage/HaxballLab/StadiumReference2D")
+local BallSoundGate = require("../../src/ReplicatedStorage/HaxballLab/BallSoundGate")
 
 local passed = 0
 local function check(name, condition)
@@ -82,7 +83,7 @@ check("all clip regions fit within the measured source duration",
     ballAsset ~= nil and math.abs(ballAsset.duration - 8.594286) < 0.000001
     and ballAsset.regions[6][2] <= ballAsset.duration)
 
-local ballImpactClassifier = MatchAudioEvents.new(Profile)
+local ballImpactClassifier = MatchAudioEvents.new(Profile, { ballSoundGate = BallSoundGate })
 local firstImpact = ballImpactClassifier:ObserveBallKick(
     { vx = 4.2, vy = 1.1 }, { id = 2, team = "red" }, 100
 )
@@ -107,10 +108,31 @@ check("real player-ball contact produces a touch ballImpact event",
 check("touch event keeps measured collision details",
     touchImpact[1] ~= nil and touchImpact[1].contactImpulse == 0.4
     and touchImpact[1].normalSpeedBefore == -1.2)
-check("the shared cooldown allows a later kick after another eight ticks",
+check("a later kick is audible after another eight ticks",
     hasKind(ballImpactClassifier:ObserveBallKick(
         { vx = 3, vy = 0 }, { id = 2, team = "red" }, 116
     ), "ballImpact"))
+
+-- A player pushing the ball touches it on every tick.
+local gate = BallSoundGate.new()
+check("the first contact of a push is heard", gate:Touch(1, 10, 1.7, 1.9))
+local resting = 0
+for tick = 11, 70 do
+    if gate:Touch(1, tick, 0.4, 0.2) then resting += 1 end
+end
+check("resting against or squeezing a slow ball stays silent", resting == 0)
+local taps = 0
+for tick = 71, 190 do
+    if gate:Touch(1, tick, 0.03, 2.0) then taps += 1 end
+end
+check("a travelling dribble taps at a steady, limited pace",
+    taps >= 2 and taps <= 120 / BallSoundGate.DribbleTicks + 1)
+check("a firm hit in the middle of a push is heard", gate:Touch(1, 220, 1.2, 0.2) and not gate:Touch(1, 221, 1.2, 0.2))
+check("another player's new contact is heard", gate:Touch(2, 240, 0.01, 0.1))
+check("a kick is never swallowed by the touch just before it", gate:Kick(241))
+check("a second kick inside the cooldown is merged", not gate:Kick(244))
+check("a contact right after a kick is merged", not gate:Touch(3, 245, 2, 5))
+check("contact after a pause counts as a new hit", gate:Touch(1, 300, 0.01, 0.1))
 
 local classifier = MatchAudioEvents.new(Profile)
 local initial = classifier:Step({ x = 250, y = 0, vx = 5.1, vy = 0 }, "playing", 1)

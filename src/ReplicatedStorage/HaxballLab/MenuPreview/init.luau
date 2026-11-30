@@ -499,6 +499,8 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 				end
 			end
 			if type(slot) == "number" and not goalTick then
+				-- Closing speed before the collision; the sound gate uses it to drop resting contacts.
+				local approach = kicked and 0 or math.max(0, -(event.normalSpeedBefore or 0))
 				local impact = ballImpactsBySlot[slot]
 				if not impact then
 					impact = {
@@ -506,11 +508,15 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 						slot = slot,
 						impactType = kicked and "kick" or "touch",
 						ballSpeed = length(ball.vx, ball.vy),
+						approach = approach,
 					}
 					ballImpactsBySlot[slot] = impact
 					table.insert(ballImpacts, impact)
-				elseif kicked then
-					impact.impactType = "kick"
+				else
+					impact.approach = math.max(impact.approach, approach)
+					if kicked then
+						impact.impactType = "kick"
+					end
 				end
 				table.insert(touches, { tick = tick, slot = slot, kick = kicked })
 				if slot > TEAM_SIZE then
@@ -687,7 +693,9 @@ Show.__index = Show
 local INTRO_SECONDS = 0.9
 local FADE_SECONDS = 0.35
 
-function Preview.newShow(Core, Profile, Reference, Plays)
+-- BallSoundGate: the same audibility rule the server applies to the live match.
+function Preview.newShow(Core, Profile, Reference, Plays, BallSoundGate)
+	assert(BallSoundGate, "a ball sound gate is required")
 	return setmetatable({
 		core = Core,
 		profile = Profile,
@@ -695,7 +703,8 @@ function Preview.newShow(Core, Profile, Reference, Plays)
 		plays = Plays,
 		index = 1,
 		clock = 0,
-		lastBallImpactTick = -math.huge,
+		soundGateClass = BallSoundGate,
+		soundGate = BallSoundGate.new(),
 		pose = { players = {}, ball = {}, trail = {} },
 		replay = Preview.getReplay(Core, Profile, Reference, Plays, 1),
 	}, Show)
@@ -709,7 +718,7 @@ end
 function Show:select(index)
 	self.index = (index - 1) % #self.plays + 1
 	self.clock = 0
-	self.lastBallImpactTick = -math.huge
+	self.soundGate = self.soundGateClass.new()
 	self.replay = Preview.getReplay(self.core, self.profile, self.reference, self.plays, self.index)
 end
 
@@ -730,15 +739,21 @@ function Show:advance(dt)
 
 	if currentReplayTick > previousReplayTick then
 		for _, impact in ipairs(replay.ballImpacts or {}) do
-			if impact.tick > previousReplayTick and impact.tick <= currentReplayTick
-				and impact.tick - self.lastBallImpactTick >= 8 then
-				table.insert(ballImpacts, {
-					impactType = impact.impactType or "touch",
-					ballSpeed = impact.ballSpeed or 0,
-					tick = impact.tick,
-					playIndex = replayIndex,
-				})
-				self.lastBallImpactTick = impact.tick
+			if impact.tick > previousReplayTick and impact.tick <= currentReplayTick then
+				local audible
+				if impact.impactType == "kick" then
+					audible = self.soundGate:Kick(impact.tick)
+				else
+					audible = self.soundGate:Touch(impact.slot, impact.tick, impact.approach, impact.ballSpeed)
+				end
+				if audible then
+					table.insert(ballImpacts, {
+						impactType = impact.impactType,
+						ballSpeed = impact.ballSpeed,
+						tick = impact.tick,
+						playIndex = replayIndex,
+					})
+				end
 			end
 		end
 	end

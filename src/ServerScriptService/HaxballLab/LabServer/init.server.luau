@@ -16,6 +16,8 @@ local inputStream = requireRemote("InputStream", "UnreliableRemoteEvent")
 local stateStream = requireRemote("StateStream", "UnreliableRemoteEvent")
 local controlRemote = requireRemote("Control", "RemoteEvent")
 local stadiumEventRemote = requireRemote("StadiumEvent", "RemoteEvent")
+local stadiumCueRemote = requireRemote("StadiumCue", "UnreliableRemoteEvent")
+local BallSoundGate = require(lab:WaitForChild("BallSoundGate"))
 local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetServer = require(script.Parent:WaitForChild("NetServer"))
 local network = NetServer.new()
@@ -45,6 +47,8 @@ local lastCoreKickInputs = {}
 local touchingCoreBall = {}
 local playerUserSlots = {}
 local slotUserIds = {}
+-- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
+local participants = {}
 local lastKick = false
 local facingX, facingY = 1, 0
 local controlledPlayer = nil
@@ -97,6 +101,9 @@ local function clearHistory()
 	historyWrite, historyCount = 1, 0
 end
 local function logEvent(kind, data, eventTick)
+	if not debugEnabled then
+		return
+	end
 	local event = data or {}
 	event.kind = kind
 	event.tick = eventTick or state.tick + 1
@@ -113,7 +120,24 @@ local SOUND_RULE_EVENTS = {
     matchFinished = true,
 }
 
+-- Menu clients render their own local showcase, so live match traffic goes only to players with a
+-- slot. Developer diagnostics keeps broadcasting so a spectating lab client still sees the pitch.
+local function sendToMatch(remote, ...)
+    if debugEnabled then
+        remote:FireAllClients(...)
+        return
+    end
+    for _, player in participants do
+        remote:FireClient(player, ...)
+    end
+end
+
 local function publishStadiumEvent(kind, data, eventTick, targetPlayer)
+    if kind == "ballImpact" then
+        -- Frequent and only meaningful right now: two values on the unreliable channel.
+        sendToMatch(stadiumCueRemote, data.impactType == "kick", data.ballSpeed)
+        return
+    end
     local payload = table.clone(data or {})
     local round = localMatch and localMatch.round or 0
     payload.kind = kind
@@ -124,7 +148,7 @@ local function publishStadiumEvent(kind, data, eventTick, targetPlayer)
     if targetPlayer then
         stadiumEventRemote:FireClient(targetPlayer, kind, payload)
     else
-        stadiumEventRemote:FireAllClients(kind, payload)
+        sendToMatch(stadiumEventRemote, kind, payload)
     end
 end
 
@@ -215,6 +239,7 @@ local function assignMatchSlot(player, preferredTeam)
 	end
 	playerUserSlots[player.UserId] = slot
 	slotUserIds[slot] = player.UserId
+	participants[player.UserId] = player
 	if state.players and state.players[slot] then
 		RosterAllocator.activate(state.players[slot], player.UserId)
 	end
@@ -227,6 +252,7 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
 	controlRequests[player.UserId] = nil
+	participants[player.UserId] = nil
 	local slot = playerUserSlots[player.UserId]
 	if slot then
 		network:release(slot)
@@ -404,7 +430,9 @@ local function newState(pairEnabled, crowdEnabled, legacyPhysicsEnabled, startWi
 	table.clear(controlRequests)
 	localMatch = new.coreWorld and LocalMatch2D.attach(new, { startWithKickoff = startWithKickoff == true }) or nil
 	matchState = localMatch and localMatch.match or MatchRules2D.newMatch()
-	matchAudioEvents = localMatch and MatchAudioEvents.new(StadiumProfile2D) or nil
+	matchAudioEvents = localMatch
+		and MatchAudioEvents.new(StadiumProfile2D, { ballSoundGate = BallSoundGate })
+		or nil
 	network:epoch(matchId, localMatch and localMatch.round or 0)
 	lastAppliedMasks = {}
 	currentInputs = {}
@@ -610,13 +638,6 @@ local function snapshot()
 		lastGoal = matchState.lastGoal,
 		lastTouch = matchState.lastTouch,
 		player = { x = p.x, y = p.y, vx = p.vx, vy = p.vy, speed = speed(p), radius = p.radius },
-		predictionParams = {
-			acceleration = p.acceleration or Physics2D.Config.playerAcceleration,
-			kickAcceleration = p.kickAcceleration or Physics2D.Config.playerKickAcceleration,
-			damping = p.damping or Physics2D.Config.playerDamping,
-			kickDamping = p.kickDamping or Physics2D.Config.playerDamping,
-			maxSpeed = p.maxSpeed,
-		},
 		player2 = { x = p2.x, y = p2.y, vx = p2.vx, vy = p2.vy, speed = speed(p2), radius = p2.radius },
 		players = playerSnapshots,
 		playerCount = StadiumProfile2D.PlayerCount,
@@ -648,8 +669,8 @@ local function snapshot()
 		coreMode = state.coreWorld ~= nil,
 		legacyMode = legacyMode,
 		ballActive = not pairMode,
-		metrics = table.clone(metrics),
-		networkStats = table.clone(network.stats),
+		metrics = debugEnabled and table.clone(metrics) or nil,
+		networkStats = debugEnabled and table.clone(network.stats) or nil,
 		debugEnabled = debugEnabled,
 		profileId = state.stadiumGeometry and state.stadiumGeometry.profileId or "legacy",
 		recording = recording,
@@ -738,18 +759,224 @@ debugState.OnInvoke = function(request)
 	}
 end
 
+-- Stadium sounds come only from interactions the authoritative simulation confirmed.
+local function publishAll(audioEvents)
+	for _, audioEvent in ipairs(audioEvents) do
+		if debugEnabled then
+			logEvent(audioEvent.kind, table.clone(audioEvent), audioEvent.tick)
+		end
+		publishStadiumEvent(audioEvent.kind, audioEvent, audioEvent.tick)
+	end
+end
+local function publishMatchAudio(result)
+	local ball = state.ball
+	for _, event in ipairs(result.physicsEvents) do
+		if event.kind == "kick" and event.targetId == "ball" then
+			local shooter = state.players[event.playerId]
+			publishAll(matchAudioEvents:ObserveBallKick(ball, shooter, state.tick))
+			publishAll(matchAudioEvents:ObserveKick(ball, shooter, state.tick))
+		elseif event.kind == "discContact" then
+			local playerId
+			if event.discA == "ball" and type(event.discB) == "number" then
+				playerId = event.discB
+			elseif event.discB == "ball" and type(event.discA) == "number" then
+				playerId = event.discA
+			end
+			if playerId then
+				publishAll(matchAudioEvents:ObserveBallContact(ball, state.players[playerId], event, state.tick))
+			end
+		end
+	end
+	for _, event in ipairs(result.ruleEvents) do
+		if debugEnabled then
+			logEvent(event.kind, table.clone(event), event.tick)
+		end
+		if SOUND_RULE_EVENTS[event.kind] then
+			publishStadiumEvent(event.kind, event, event.tick)
+		end
+	end
+	publishAll(matchAudioEvents:Step(ball, result.phase, state.tick))
+end
+
+-- Laboratory counters and event log for the 4v4 core. Never runs on a normal server.
+local function recordCoreDiagnostics(result)
+	local p, b = state.player, state.ball
+	local coreInputs, kickAttempts = result.inputs, {}
+	for slot = 1, StadiumProfile2D.PlayerCount do
+		local input = coreInputs[slot] or {}
+		if input.kick and not lastCoreKickInputs[slot] then
+			table.insert(kickAttempts, slot)
+		end
+		lastCoreKickInputs[slot] = input.kick == true
+	end
+	local coreEvents, coreSubsteps = result.physicsEvents, result.substeps
+	local stepInfo = {
+		substeps = coreSubsteps,
+		ballWallBounces = 0,
+		playerWallBounces = 0,
+		playerBallContacts = 0,
+		lastPlayerBallContact = nil,
+	}
+	local acceptedKicks, currentTouches, contactsByPlayer = {}, {}, {}
+	for _, event in ipairs(coreEvents) do
+		if event.kind == "kick" then
+			acceptedKicks[event.playerId] = true
+			metrics.successfulKicks += 1
+			metrics.lastKickSuccessTick = state.tick
+			logEvent("kickApplied", {
+				playerId = event.playerId,
+				targetId = event.targetId,
+				normalX = event.normalX,
+				normalY = event.normalY,
+			}, state.tick)
+		elseif event.kind == "boundaryContact" then
+			local count = event.count or 1
+			if event.discId == "ball" then
+				stepInfo.ballWallBounces += count
+			elseif type(event.discId) == "number" then
+				stepInfo.playerWallBounces += count
+			end
+		elseif
+			event.kind == "planeContact"
+			or event.kind == "segmentContact"
+			or event.kind == "vertexContact"
+		then
+			if event.discId == "ball" then
+				stepInfo.ballWallBounces += 1
+			elseif type(event.discId) == "number" then
+				stepInfo.playerWallBounces += 1
+			end
+		elseif event.kind == "discContact" then
+			local playerId
+			if event.discA == "ball" and type(event.discB) == "number" then
+				playerId = event.discB
+			elseif event.discB == "ball" and type(event.discA) == "number" then
+				playerId = event.discA
+			end
+			if playerId then
+				stepInfo.playerBallContacts += 1
+				local nx, ny = event.normalX, event.normalY
+				if event.discA == "ball" then
+					nx, ny = -nx, -ny
+				end
+				local contact = {
+					playerId = playerId,
+					normalX = nx,
+					normalY = ny,
+					penetration = event.penetration,
+					normalSpeedBefore = event.normalSpeedBefore,
+					impulse = event.impulse,
+				}
+				stepInfo.lastPlayerBallContact = contact
+				contactsByPlayer[playerId] = contact
+				currentTouches[playerId] = true
+			elseif type(event.discA) == "number" and type(event.discB) == "number" then
+				metrics.playerContacts += 1
+				metrics.lastPlayerContactTick = state.tick
+				metrics.maxPlayerPenetration = math.max(metrics.maxPlayerPenetration, event.penetration or 0)
+				metrics.lastPlayerImpulse = event.impulse or 0
+				logEvent("playerPlayerContact", {
+					playerA = event.discA,
+					playerB = event.discB,
+					normalX = event.normalX,
+					normalY = event.normalY,
+					penetration = event.penetration,
+					normalSpeedBefore = event.normalSpeedBefore,
+					impulse = event.impulse,
+				}, state.tick)
+			end
+		end
+	end
+	metrics.kickAttempts += #kickAttempts
+	for _, slot in ipairs(kickAttempts) do
+		local accepted = acceptedKicks[slot] == true
+		local actor = state.players[slot]
+		local separation = math.sqrt((actor.x - b.x) ^ 2 + (actor.y - b.y) ^ 2)
+		logEvent("kickAttempt", {
+			playerId = slot,
+			accepted = accepted,
+			separation = separation,
+			playerX = actor.x,
+			playerY = actor.y,
+			ballX = b.x,
+			ballY = b.y,
+		}, state.tick)
+	end
+	for slot, actor in ipairs(state.players) do
+		local dx, dy = actor.x - b.x, actor.y - b.y
+		local touching = math.sqrt(dx * dx + dy * dy) <= actor.radius + b.radius + 0.02
+		if currentTouches[slot] and not touchingCoreBall[slot] then
+			metrics.ballContacts += 1
+			local contact = contactsByPlayer[slot] or {}
+			logEvent("playerBallContact", {
+				playerId = slot,
+				separation = actor.radius + b.radius - (contact.penetration or 0),
+				normalX = contact.normalX,
+				normalY = contact.normalY,
+				normalSpeedBefore = contact.normalSpeedBefore,
+				impulse = contact.impulse,
+				playerX = actor.x,
+				playerY = actor.y,
+				ballX = b.x,
+				ballY = b.y,
+			}, state.tick)
+		end
+		touchingCoreBall[slot] = touching
+	end
+	if result.roundChanged or result.phase == "goalPause" then
+		touchingCoreBall = {}
+		touchingBall = false
+		lastCoreKickInputs = {}
+	end
+	metrics.lastCollisionSubsteps = stepInfo.substeps
+	metrics.maxCollisionSubsteps = math.max(metrics.maxCollisionSubsteps, stepInfo.substeps)
+	if stepInfo.ballWallBounces > 0 then
+		metrics.ballWallBounces += stepInfo.ballWallBounces
+		logEvent("ballBoundaryBounce", {
+			count = stepInfo.ballWallBounces,
+			x = b.x,
+			y = b.y,
+			vx = b.vx,
+			vy = b.vy,
+			substeps = stepInfo.substeps,
+		}, state.tick)
+	end
+	if stepInfo.playerWallBounces > 0 then
+		metrics.playerWallBounces += stepInfo.playerWallBounces
+		logEvent("playerBoundaryBounce", {
+			count = stepInfo.playerWallBounces,
+			x = p.x,
+			y = p.y,
+			vx = p.vx,
+			vy = p.vy,
+			substeps = stepInfo.substeps,
+		}, state.tick)
+	end
+	local separation = math.sqrt((p.x - b.x) ^ 2 + (p.y - b.y) ^ 2)
+	touchingBall = separation <= p.radius + b.radius + 0.02
+	return stepInfo
+end
+
+-- With nobody on the pitch the match is rewound once and then left alone.
+local idle = true
 RunService.Heartbeat:Connect(function(dt)
+	if not debugEnabled and next(participants) == nil then
+		if not idle then
+			idle = true
+			newState(false, false, false, true)
+		end
+		accumulator = 0
+		return
+	end
+	idle = false
 	local publishState
 	accumulator += dt
 	local iterations = 0
 	while accumulator >= stepDt and iterations < 8 do
 		local p, p2, b = state.player, state.player2, state.ball
-		local beforeBallVx, beforeBallVy = b.vx, b.vy
-		local beforePlayerVx, beforePlayerVy = p.vx, p.vy
 		local pairResolution = nil
 		local crowdResiduals = nil
 		local physicsStepInfo = nil
-		local pairBeforeSeparation = math.sqrt((p.x - p2.x) ^ 2 + (p.y - p2.y) ^ 2)
 
 		if pairMode then
 			local _, resolution = Physics2D.stepPlayerPair(state)
@@ -855,165 +1082,10 @@ RunService.Heartbeat:Connect(function(dt)
 				lastAppliedMasks[slot] = NetCodec.mask(input.x, input.y, input.kick)
 			end
 			network:epoch(matchId, localMatch.round, state.tick)
-			local coreInputs, kickAttempts = result.inputs, {}
-			for slot = 1, StadiumProfile2D.PlayerCount do
-				local input = coreInputs[slot] or {}
-				if input.kick and not lastCoreKickInputs[slot] then
-					table.insert(kickAttempts, slot)
-				end
-				lastCoreKickInputs[slot] = input.kick == true
+			publishMatchAudio(result)
+			if debugEnabled then
+				physicsStepInfo = recordCoreDiagnostics(result)
 			end
-			local coreEvents, coreSubsteps = result.physicsEvents, result.substeps
-			local stepInfo = {
-				substeps = coreSubsteps,
-				ballWallBounces = 0,
-				playerWallBounces = 0,
-				playerBallContacts = 0,
-				lastPlayerBallContact = nil,
-			}
-			local acceptedKicks, currentTouches, contactsByPlayer = {}, {}, {}
-			for _, event in ipairs(coreEvents) do
-				if event.kind == "kick" then
-					acceptedKicks[event.playerId] = true
-					metrics.successfulKicks += 1
-					metrics.lastKickSuccessTick = state.tick
-					logEvent("kickApplied", {
-						playerId = event.playerId,
-						targetId = event.targetId,
-						normalX = event.normalX,
-						normalY = event.normalY,
-					}, state.tick)
-					if event.targetId == "ball" and matchAudioEvents then
-						local shooter = state.players[event.playerId]
-						for _, impactEvent in ipairs(matchAudioEvents:ObserveBallKick(b, shooter, state.tick)) do
-							logEvent(impactEvent.kind, table.clone(impactEvent), impactEvent.tick)
-							publishStadiumEvent(impactEvent.kind, impactEvent, impactEvent.tick)
-						end
-						for _, audioEvent in ipairs(matchAudioEvents:ObserveKick(b, shooter, state.tick)) do
-							logEvent(audioEvent.kind, table.clone(audioEvent), audioEvent.tick)
-							publishStadiumEvent(audioEvent.kind, audioEvent, audioEvent.tick)
-						end
-					end
-				elseif event.kind == "boundaryContact" then
-					local count = event.count or 1
-					if event.discId == "ball" then
-						stepInfo.ballWallBounces += count
-					elseif type(event.discId) == "number" then
-						stepInfo.playerWallBounces += count
-					end
-				elseif
-					event.kind == "planeContact"
-					or event.kind == "segmentContact"
-					or event.kind == "vertexContact"
-				then
-					if event.discId == "ball" then
-						stepInfo.ballWallBounces += 1
-					elseif type(event.discId) == "number" then
-						stepInfo.playerWallBounces += 1
-					end
-				elseif event.kind == "discContact" then
-					local playerId
-					if event.discA == "ball" and type(event.discB) == "number" then
-						playerId = event.discB
-					elseif event.discB == "ball" and type(event.discA) == "number" then
-						playerId = event.discA
-					end
-					if playerId then
-						stepInfo.playerBallContacts += 1
-						local nx, ny = event.normalX, event.normalY
-						if event.discA == "ball" then
-							nx, ny = -nx, -ny
-						end
-						local contact = {
-							playerId = playerId,
-							normalX = nx,
-							normalY = ny,
-							penetration = event.penetration,
-							normalSpeedBefore = event.normalSpeedBefore,
-							impulse = event.impulse,
-						}
-						stepInfo.lastPlayerBallContact = contact
-						contactsByPlayer[playerId] = contact
-						currentTouches[playerId] = true
-						if matchAudioEvents then
-							for _, impactEvent in ipairs(matchAudioEvents:ObserveBallContact(
-								b, state.players[playerId], event, state.tick
-							)) do
-								logEvent(impactEvent.kind, table.clone(impactEvent), impactEvent.tick)
-								publishStadiumEvent(impactEvent.kind, impactEvent, impactEvent.tick)
-							end
-						end
-					elseif type(event.discA) == "number" and type(event.discB) == "number" then
-						metrics.playerContacts += 1
-						metrics.lastPlayerContactTick = state.tick
-						metrics.maxPlayerPenetration = math.max(metrics.maxPlayerPenetration, event.penetration or 0)
-						metrics.lastPlayerImpulse = event.impulse or 0
-						logEvent("playerPlayerContact", {
-							playerA = event.discA,
-							playerB = event.discB,
-							normalX = event.normalX,
-							normalY = event.normalY,
-							penetration = event.penetration,
-							normalSpeedBefore = event.normalSpeedBefore,
-							impulse = event.impulse,
-						}, state.tick)
-					end
-				end
-			end
-			metrics.kickAttempts += #kickAttempts
-			for _, slot in ipairs(kickAttempts) do
-				local accepted = acceptedKicks[slot] == true
-				local actor = state.players[slot]
-				local separation = math.sqrt((actor.x - b.x) ^ 2 + (actor.y - b.y) ^ 2)
-				logEvent("kickAttempt", {
-					playerId = slot,
-					accepted = accepted,
-					separation = separation,
-					playerX = actor.x,
-					playerY = actor.y,
-					ballX = b.x,
-					ballY = b.y,
-				}, state.tick)
-			end
-			for slot, actor in ipairs(state.players) do
-				local dx, dy = actor.x - b.x, actor.y - b.y
-				local touching = math.sqrt(dx * dx + dy * dy) <= actor.radius + b.radius + 0.02
-				if currentTouches[slot] and not touchingCoreBall[slot] then
-					metrics.ballContacts += 1
-					local contact = contactsByPlayer[slot] or {}
-					logEvent("playerBallContact", {
-						playerId = slot,
-						separation = actor.radius + b.radius - (contact.penetration or 0),
-						normalX = contact.normalX,
-						normalY = contact.normalY,
-						normalSpeedBefore = contact.normalSpeedBefore,
-						impulse = contact.impulse,
-						playerX = actor.x,
-						playerY = actor.y,
-						ballX = b.x,
-						ballY = b.y,
-					}, state.tick)
-				end
-				touchingCoreBall[slot] = touching
-			end
-			for _, event in ipairs(result.ruleEvents) do
-				logEvent(event.kind, table.clone(event), event.tick)
-				if SOUND_RULE_EVENTS[event.kind] then
-					publishStadiumEvent(event.kind, event, event.tick)
-				end
-			end
-			if matchAudioEvents then
-				for _, audioEvent in ipairs(matchAudioEvents:Step(b, result.phase, state.tick)) do
-					logEvent(audioEvent.kind, table.clone(audioEvent), audioEvent.tick)
-					publishStadiumEvent(audioEvent.kind, audioEvent, audioEvent.tick)
-				end
-			end
-			if result.roundChanged or result.phase == "goalPause" then
-				touchingCoreBall = {}
-				touchingBall = false
-				lastCoreKickInputs = {}
-			end
-			physicsStepInfo = stepInfo
 			if speedRunRemaining > 0 then
 				speedRunRemaining -= 1
 				if speedRunRemaining == 0 then
@@ -1026,33 +1098,6 @@ RunService.Heartbeat:Connect(function(dt)
 					)
 				end
 			end
-			metrics.lastCollisionSubsteps = stepInfo.substeps
-			metrics.maxCollisionSubsteps = math.max(metrics.maxCollisionSubsteps, stepInfo.substeps)
-			if stepInfo.ballWallBounces > 0 then
-				metrics.ballWallBounces += stepInfo.ballWallBounces
-				logEvent("ballBoundaryBounce", {
-					count = stepInfo.ballWallBounces,
-					x = b.x,
-					y = b.y,
-					vx = b.vx,
-					vy = b.vy,
-					substeps = stepInfo.substeps,
-				}, state.tick)
-			end
-			if stepInfo.playerWallBounces > 0 then
-				metrics.playerWallBounces += stepInfo.playerWallBounces
-				logEvent("playerBoundaryBounce", {
-					count = stepInfo.playerWallBounces,
-					x = p.x,
-					y = p.y,
-					vx = p.vx,
-					vy = p.vy,
-					substeps = stepInfo.substeps,
-				}, state.tick)
-			end
-			local separation = math.sqrt((p.x - b.x) ^ 2 + (p.y - b.y) ^ 2)
-			local nowTouching = separation <= p.radius + b.radius + 0.02
-			touchingBall = nowTouching
 		else
 			if currentInput.kick and not lastKick then
 				metrics.kickAttempts += 1
@@ -1191,12 +1236,13 @@ RunService.Heartbeat:Connect(function(dt)
 	if iterations >= 8 and accumulator >= stepDt then
 		accumulator = 0
 	end
-	if iterations > 0 then
+	-- The 4v4 stream runs at 30 Hz: build the (comparatively heavy) snapshot only when it is due.
+	if iterations > 0 and (not state.coreWorld or state.tick - network.lastStateTick >= 2) then
 		local current = publishState or snapshot()
 		network:publish(current, function(s)
-			snapshotRemote:FireAllClients(s)
+			sendToMatch(snapshotRemote, s)
 		end, function(b)
-			stateStream:FireAllClients(b)
+			sendToMatch(stateStream, b)
 		end)
 	end
 end)

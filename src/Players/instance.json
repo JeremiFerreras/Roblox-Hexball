@@ -46,7 +46,7 @@
           "attributes": {
             "name": "CharacterAutoLoads"
           },
-          "text": "true",
+          "text": "false",
           "children": []
         },
         {

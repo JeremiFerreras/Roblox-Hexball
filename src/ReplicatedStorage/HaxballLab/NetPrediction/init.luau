@@ -53,6 +53,7 @@ function Prediction:_world()
 			kickDamping = p.player.kickDamping,
 			kickStrength = p.player.kickStrength,
 			kickback = p.player.kickback,
+			kickRangeExtra = p.kickRangeExtra,
 			collisionGroup = slot <= Profile.PlayersPerTeam and Profile.CollisionGroups.red or Profile.CollisionGroups.blue,
 			collisionMask = Profile.CollisionMasks.player,
 		})

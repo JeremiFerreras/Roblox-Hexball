@@ -24,40 +24,19 @@ function MatchAudioEvents.new(profile, options)
         lastNearMissTick = -math.huge,
         lastShotTick = -math.huge,
         lastBoxThreatTick = -math.huge,
-        ballImpactCooldownTicks = options.ballImpactCooldownTicks or 8,
-        lastBallImpactTick = -math.huge,
+        -- Shared audibility rule (BallSoundGate); needed only for the ball-impact entry points.
+        ballGate = options.ballSoundGate and options.ballSoundGate.new() or nil,
     }, MatchAudioEvents)
-end
-
-function MatchAudioEvents:Reset()
-    self.attackActive = false
-    self.attackSide = nil
-    self.pressureTicks = 0
-    self.pressureSent = false
-    self.boxThreatActive = false
-    self.lastAttackEventTick = -math.huge
-    self.lastNearMissTick = -math.huge
-    self.lastShotTick = -math.huge
-    self.lastBoxThreatTick = -math.huge
-    self.lastBallImpactTick = -math.huge
 end
 
 local function magnitude(x, y)
     return math.sqrt(x * x + y * y)
 end
 
--- Both entry points run only after PhysicsCore2D confirms a real interaction.
--- A shared tick gate prevents a kick and its paired disc contact sounding twice.
-local function observeBallImpact(self, ball, player, impactType, contact, tick)
-    local emitted = {}
-    if type(ball) ~= "table" then return emitted end
-    tick = tick or 0
-    if tick - self.lastBallImpactTick < self.ballImpactCooldownTicks then
-        return emitted
-    end
-
-    self.lastBallImpactTick = tick
-    table.insert(emitted, {
+-- Both entry points run only after PhysicsCore2D confirms a real interaction. The gate keeps a
+-- kick and its paired contact from sounding twice and drops the contacts nobody would hear.
+local function ballImpact(ball, player, impactType, contact, tick)
+    return {
         kind = "ballImpact",
         tick = tick,
         impactType = impactType,
@@ -66,16 +45,31 @@ local function observeBallImpact(self, ball, player, impactType, contact, tick)
         ballSpeed = magnitude(ball.vx or 0, ball.vy or 0),
         contactImpulse = contact and contact.impulse or nil,
         normalSpeedBefore = contact and contact.normalSpeedBefore or nil,
-    })
-    return emitted
+    }
 end
 
 function MatchAudioEvents:ObserveBallKick(ball, shooter, tick)
-    return observeBallImpact(self, ball, shooter, "kick", nil, tick)
+    assert(self.ballGate, "a ball sound gate is required for ball impacts")
+    tick = tick or 0
+    if type(ball) ~= "table" or not self.ballGate:Kick(tick) then
+        return {}
+    end
+    return { ballImpact(ball, shooter, "kick", nil, tick) }
 end
 
 function MatchAudioEvents:ObserveBallContact(ball, player, contact, tick)
-    return observeBallImpact(self, ball, player, "touch", contact, tick)
+    assert(self.ballGate, "a ball sound gate is required for ball impacts")
+    tick = tick or 0
+    if type(ball) ~= "table" then
+        return {}
+    end
+    -- normalSpeedBefore is negative while the two discs are closing on each other.
+    local approach = math.max(0, -(contact and contact.normalSpeedBefore or 0))
+    local speed = magnitude(ball.vx or 0, ball.vy or 0)
+    if not self.ballGate:Touch(player and player.id or 0, tick, approach, speed) then
+        return {}
+    end
+    return { ballImpact(ball, player, "touch", contact, tick) }
 end
 
 function MatchAudioEvents:ObserveKick(ball, shooter, tick)

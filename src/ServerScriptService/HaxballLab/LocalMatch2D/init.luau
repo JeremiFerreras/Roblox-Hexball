@@ -59,6 +59,27 @@ function Match:_masks()
 		)
 	end
 end
+-- A side with nobody on the pitch cannot take the kickoff, which would leave the others waiting
+-- for the timeout behind the kickoff barrier: hand it to the side that is there.
+function Match:_handOverEmptyKickoff()
+	local team = self.match.kickoffTeam
+	if not team then
+		return
+	end
+	local own, opponent = false, false
+	for _, p in ipairs(self.state.players) do
+		if p.enabled ~= false then
+			if p.team == team then
+				own = true
+			else
+				opponent = true
+			end
+		end
+	end
+	if opponent and not own then
+		KickoffTimer.Start(self.match, team == "red" and "blue" or "red")
+	end
+end
 function Match:_resetRound(team)
 	local s, m = self.state, self.match
 	Rules.resetKickoff(s.ball, s.players, s.spawnPoints)
@@ -87,6 +108,7 @@ end
 function Match:step(rawInputs)
 	rawInputs = rawInputs or {}
 	local s, m = self.state, self.match
+	self:_handOverEmptyKickoff()
 	local phase = m.phase
 	local locked = phase ~= "playing"
 	local inputs = {}

@@ -99,21 +99,7 @@ local function near(a, b)
     return math.abs(a - b) < 1e-4
 end
 
-function Renderer.hideLegacyField(field)
-    if not field then
-        return
-    end
-    for _, descendant in ipairs(field:GetDescendants()) do
-        if descendant:IsA("BasePart") then
-            -- Presentation only: never modify collision/touch/query flags here.
-            descendant.LocalTransparencyModifier = 1
-        elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
-            descendant.Transparency = 1
-        end
-    end
-end
-
-function Renderer.new(playerGui, scene, ui, legacyField, sceneApi, hostFrame)
+function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
     assert(playerGui and scene and sceneApi, "PlayerGui, scene data, and scene API are required")
     ui = ui or defaultUI()
     local self = setmetatable({
@@ -249,7 +235,6 @@ function Renderer.new(playerGui, scene, ui, legacyField, sceneApi, hostFrame)
     end
 
     self.grassRect = grass
-    Renderer.hideLegacyField(legacyField)
     return self
 end
 

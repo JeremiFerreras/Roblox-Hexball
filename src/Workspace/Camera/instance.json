@@ -302,11 +302,8 @@
       ]
     }
   ],
-  "children": [
-    "Workspace/Camera/AudioListener"
-  ],
+  "children": [],
   "layout": [
-    false,
-    true
+    false
   ]
 }
