@@ -2,10 +2,10 @@
 -- result with `evaluate`, the HUD only formats what `clock` describes, and CI tests both.
 --
 -- Rules (see StadiumReference2D.MatchRules):
---   * Regular time is a fixed limit (4:30). The clock only runs while the ball is in play.
+--   * Regular time is a fixed limit (4:00). The clock only runs once the kickoff has been taken.
 --   * Lead of `mercyLead` goals or more (5-0) ends the match at once: win for the leader.
 --   * At the limit the leader wins. If tied: golden goal for `overtimeSeconds` (first goal wins),
---     and if nobody scores in that minute the match ends in a draw.
+--     and if nobody scores in that extra time (40 s) the match ends in a draw.
 local MatchTiming = {}
 
 local TICK_RATE = 60

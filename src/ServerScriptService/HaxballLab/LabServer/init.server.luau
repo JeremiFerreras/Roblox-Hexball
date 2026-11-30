@@ -224,7 +224,13 @@ local function publishRoster()
 end
 publishRoster()
 
+-- Team colours follow the votes of the players on the pitch. A tie keeps the colours already in
+-- play (a join or leave must not reshuffle them); only the first draw is random.
 local function publishTeamTheme()
+	if next(slotUserIds) == nil then
+		lab:SetAttribute("TeamColorTheme", nil) -- nobody is voting: back to the default look
+		return
+	end
 	local redBlue, blackWhite = 0, 0
 	for _, userId in pairs(slotUserIds) do
 		local preference = teamPreferences[userId]
@@ -234,7 +240,8 @@ local function publishTeamTheme()
 	local theme
 	if redBlue > blackWhite then theme = "redBlue"
 	elseif blackWhite > redBlue then theme = "blackWhite"
-	else theme = math.random(1, 2) == 1 and "redBlue" or "blackWhite" end
+	else theme = lab:GetAttribute("TeamColorTheme")
+		or (math.random(1, 2) == 1 and "redBlue" or "blackWhite") end
 	lab:SetAttribute("TeamColorTheme", theme)
 end
 

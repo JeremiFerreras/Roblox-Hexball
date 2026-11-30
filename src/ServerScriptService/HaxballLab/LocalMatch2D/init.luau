@@ -42,7 +42,6 @@ function Match.attach(state, options)
 	self.endRules = options.endRules
 	self.overtime = false
 	self.finishedTicks = 0
-	self.nextStartingTeam = nil
 	assert(self.goalPauseTicks > 0 and self.kickoffTicks > 0 and self.kickoffWaitTicks > 0,
 		"pause, kickoff and kickoff possession durations must be at least one tick")
 	self.startingTeam = options.startingTeam or "red"

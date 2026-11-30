@@ -24,11 +24,13 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 
 ### Match length and ending
 
-`Profile.MatchRules` (seconds): 4:30 of ball-in-play time, golden goal for 60 s if tied, a 5-goal lead wins at once, and the result stays up 10 s before a new match starts (kickoff alternates). The decision logic is the pure `MatchTiming` module (server: `LocalMatch2D` via `MatchRules2D.evaluateEnd`; HUD: clock pill under the scoreboard), covered by the plain-Luau tests. The clock only runs once the kickoff has been taken. Each goal is tinted with the colour of the team that defends it (posts, a line across the mouth, a faint net floor): attack the other team's colour.
+`Profile.MatchRules` (seconds): 4:00 of ball-in-play time, golden goal for 40 s if tied, a 5-goal lead wins at once, and the result stays up 10 s before a new match starts (kickoff alternates). The decision logic is the pure `MatchTiming` module (server: `LocalMatch2D` via `MatchRules2D.evaluateEnd`; HUD: clock pill under the scoreboard), covered by the plain-Luau tests. The clock only runs once the kickoff has been taken. Each goal is tinted with the colour of the team that defends it (posts, a line across the mouth, a faint net floor): attack the other team's colour.
 
 ### Settings window
 
-A gear button under **JUGAR** (menu) and beside the chat icon (match HUD) opens an animated settings window (`SettingsPanel`): the home page recedes behind a dimming scrim, the window scales/fades in. **Sonidos** expands to a master slider plus Ambiente, Goles, Silbato, Toque de balón and Hinchada sliders. These drive `SoundGroup`s created in `StadiumAudio` (`Audio:SetMixVolume`), so cue fades are untouched. A **Códigos** footer is always last; the only code today is `test` ("¡Ha funcionado!", see `SettingsModel.Codes`). Volumes last for the session (no DataStore yet). Roblox cannot blur GUI layers, so the background is dimmed and shrunk instead.
+A gear button under **JUGAR** (menu) and beside the chat icon (match HUD) opens an animated settings window (`SettingsPanel`): the home page recedes behind a dimming scrim, the window scales/fades in. **Sonidos** expands to a master slider plus Ambiente, Goles, Silbato, Toque de balón and Hinchada sliders. These drive `SoundGroup`s created in `StadiumAudio` (`Audio:SetMixVolume`), so cue fades are untouched. A **Códigos** footer is always last; the only code today is `test` ("¡Ha funcionado!", see `SettingsModel.Codes`). Volumes last for the session (no DataStore yet).
+
+The window also holds the team colour preference (red–blue, black–white or either), sent when joining a team. The pitch, HUD and menu use the colours most players on the pitch voted for; a tie keeps the colours already in play (the first draw is random), and with nobody playing the menu returns to red–blue. Roblox cannot blur GUI layers, so the background is dimmed and shrunk instead.
 
 ### Mobile / touch
 
@@ -121,7 +123,7 @@ All playback is performed locally by `StadiumAudio` after the client receives th
 | `dangerousAttack` / `boxThreat` | `StadiumTransition` | `Rising` |
 | `nearMiss` | `StadiumShotReaction` | `ShortReaction` |
 | `sustainedPressure` | `StadiumCrowdReaction` | `Sustained` |
-| `matchFinished` | `StadiumGoalReaction` | `Sustained` |
+| `matchFinished` | `StadiumWhistleCandidate` + `StadiumGoalReaction` | `Whistles` + `Sustained` |
 
 A crowd reaction holds the ambient volume for a few seconds; a smaller reaction cannot cut a bigger one short (goal and final whistle first, then the kickoff timeout, then ordinary play).
 

@@ -35,18 +35,19 @@ local Palette = {
 }
 MainMenu.Palette = Palette
 
+-- ink: text and details drawn on top of the team colour (dark on the white side).
 local TEAM_THEMES = {
 	redBlue = {
-		red = { name = "ROJO", color = Palette.red, hover = Palette.redHover },
-		blue = { name = "AZUL", color = Palette.blue, hover = Palette.blueHover },
+		red = { name = "ROJO", color = Palette.red, hover = Palette.redHover, ink = Palette.text },
+		blue = { name = "AZUL", color = Palette.blue, hover = Palette.blueHover, ink = Palette.text },
 	},
 	blackWhite = {
-		red = { name = "NEGRO", color = rgb(35, 39, 38), hover = rgb(57, 62, 61) },
-		blue = { name = "BLANCO", color = rgb(232, 237, 225), hover = rgb(250, 252, 246) },
+		red = { name = "NEGRO", color = rgb(35, 39, 38), hover = rgb(57, 62, 61), ink = Palette.text },
+		blue = { name = "BLANCO", color = rgb(232, 237, 225), hover = rgb(250, 252, 246), ink = rgb(35, 39, 38) },
 	},
 }
+local THEME_HINT = "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA"
 local TEAMS = TEAM_THEMES.redBlue
-local activeTheme = "redBlue"
 
 local function create(className, parent, properties)
 	local object = Instance.new(className)
@@ -257,12 +258,12 @@ function MainMenu:_buildTeamCard(page, team, x)
 		idle = style.color,
 		hover = style.hover,
 	}, Palette.text, 10)
-	outline(card, Palette.text, 0.6, 2)
+	local cardOutline = outline(card, Palette.text, 0.6, 2)
 
 	local disc = frame(card, "TeamDisc", 0.5, 0.23, 0.4, 0.3, style.hover)
 	create("UIAspectRatioConstraint", disc, { AspectRatio = 1 })
 	create("UICorner", disc, { CornerRadius = UDim.new(1, 0) })
-	outline(disc, Palette.text, 0.1, 4)
+	local discOutline = outline(disc, Palette.text, 0.1, 4)
 	disc.ZIndex = 4
 
 	label(card, "TeamName", style.name, 0.5, 0.49, 0.86, 0.17, Palette.text, 52, Enum.Font.GothamBlack).ZIndex = 4
@@ -289,7 +290,8 @@ function MainMenu:_buildTeamCard(page, team, x)
 	card.Activated:Connect(function()
 		self:chooseTeam(team)
 	end)
-	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName, disc = disc, colorState = colorState }
+	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName, disc = disc, colorState = colorState,
+		outlines = { cardOutline, discOutline } }
 end
 
 function MainMenu:_buildTeams()
@@ -302,7 +304,7 @@ function MainMenu:_buildTeams()
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)
-	self.themeHint = label(page, "TeamThemeHint", "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
+	self.themeHint = label(page, "TeamThemeHint", THEME_HINT, 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
 	self.status = label(page, "TeamStatus", "", 0.5, 0.86, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
 	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.93, 0.18, 0.075, {
@@ -434,6 +436,15 @@ function MainMenu:_refreshCards()
 		local available = not full and self.pendingTeam == nil
 		entry.card.Active = available
 		entry.card.BackgroundColor3 = (full and Palette.disabled) or TEAMS[team].color
+		local ink = (full and Palette.text) or TEAMS[team].ink
+		entry.teamName.TextColor3 = ink
+		entry.count.TextColor3 = ink
+		for _, pip in ipairs(entry.pips) do
+			pip.BackgroundColor3 = ink
+		end
+		for _, stroke in ipairs(entry.outlines) do
+			stroke.Color = ink
+		end
 		entry.action.BackgroundColor3 = (full and Palette.muted) or Palette.button
 		entry.action.BackgroundTransparency = full and 0.45 or 0
 		if self.pendingTeam == team then
@@ -447,9 +458,17 @@ function MainMenu:_refreshCards()
 	self.backButton.Visible = self.pendingTeam == nil
 end
 
+-- The banner wears the colour of the side that scores in the demo on screen.
+function MainMenu:_paintGoalBanner()
+	if self.goalBanner then
+		local style = TEAMS[self.bannerTeam or "red"]
+		self.goalBanner.BackgroundColor3 = style.color
+		self.goalBanner.TextColor3 = style.ink
+	end
+end
+
 function MainMenu:setTheme(theme)
 	local chosen = TEAM_THEMES[theme] and theme or "redBlue"
-	activeTheme = chosen
 	TEAMS = TEAM_THEMES[chosen]
 	for team, entry in pairs(self.cards or {}) do
 		local style = TEAMS[team]
@@ -460,17 +479,23 @@ function MainMenu:setTheme(theme)
 		entry.colorState.hover = style.hover
 		entry.colorState.pressed = style.color
 	end
-	if self.goalBanner then
-		self.goalBanner.BackgroundColor3 = TEAMS.red.color
-	end
+	self:_paintGoalBanner()
 	if self.renderer and self.renderer.refreshTeamTheme then
+		-- Repaint the palette here too: the menu must not depend on which listener runs first.
+		self.options.sceneApi.applyTeamTheme(self.renderer.scene, chosen)
 		self.renderer:refreshTeamTheme()
 	end
 	if self.cards then
 		self:_refreshCards()
 	end
 	if self.themeHint then
-		self.themeHint.Text = chosen == "blackWhite" and "EL EQUIPO ELIGIÓ NEGRO Y BLANCO" or "EL EQUIPO ELIGIÓ ROJO Y AZUL"
+		if not TEAM_THEMES[theme] then
+			self.themeHint.Text = THEME_HINT -- nobody has voted yet
+		elseif chosen == "blackWhite" then
+			self.themeHint.Text = "LOS JUGADORES ELIGIERON NEGRO Y BLANCO"
+		else
+			self.themeHint.Text = "LOS JUGADORES ELIGIERON ROJO Y AZUL"
+		end
 	end
 end
 
@@ -572,7 +597,8 @@ function MainMenu:update(dt)
 		self.shownPlay = info.index
 		self.playTitle.Text = info.title
 		self.playCaption.Text = info.caption
-		self.goalBanner.BackgroundColor3 = TEAM_THEMES[activeTheme][info.team].color
+		self.bannerTeam = info.team
+		self:_paintGoalBanner()
 		for index, dot in ipairs(self.dots) do
 			dot.BackgroundTransparency = index == info.index and 0 or 0.7
 		end

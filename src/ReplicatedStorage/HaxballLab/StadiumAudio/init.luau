@@ -573,6 +573,10 @@ function Audio:HandleEvent(kind, payload)
         self:PlayCue("reaction", "Sustained", { volume = 0.34, fadeIn = 0.45, fadeOut = 1.2 })
     elseif kind == "matchFinished" then
         self:_boost(0.50, 7, BOOST_GOAL)
+        -- Time can run out in the middle of a move: the final whistle says why play stopped.
+        self:PlayCue("whistle", "Whistles", {
+            volume = 0.40, fadeIn = 0.03, fadeOut = 0.35, replace = true,
+        })
         self:PlayCue("goal", "Sustained", {
             volume = 0.56, fadeIn = 0.35, fadeOut = 1.4, replace = true,
         })

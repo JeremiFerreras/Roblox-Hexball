@@ -811,7 +811,7 @@ local function matchStatusText(phase, team, seconds, detail)
 	end
 	return name and ("SACA " .. name) or "EN JUEGO"
 end
-local shownClock = nil
+local clockSecond, clockPhase, clockTied, clockOvertime = nil, nil, nil, false
 -- Rewritten only when something visible changes, not on every rendered frame.
 local function updateStatus(s)
 	local phase = s.matchPhase
@@ -823,26 +823,28 @@ local function updateStatus(s)
 	end
 	local seconds = phase == "kickoff" and math.ceil(s.pauseTicksRemaining / 60) or 0
 	local elapsed = s.elapsedMatchTicks or 0
-	local clock = MatchTiming.clock(elapsed, phase, s.score, MATCH_TIMING)
+	-- The clock only changes with the whole second, the phase or a tie being made or broken.
+	local second, tied = elapsed // 60, s.score.red == s.score.blue
+	if second ~= clockSecond or phase ~= clockPhase or tied ~= clockTied then
+		clockSecond, clockPhase, clockTied = second, phase, tied
+		local clock = MatchTiming.clock(elapsed, phase, s.score, MATCH_TIMING)
+		clockOvertime = clock.overtime
+		local style = CLOCK_STYLE[clock.mode]
+		clockPill.BackgroundColor3 = style.fill
+		clockLabel.TextColor3 = style.text
+		clockLabel.Text = clock.suffix ~= "" and string.format('%s <font size="14" color="%s">%s</font>', clock.main, style.soft, clock.suffix) or clock.main
+	end
 	-- A finished match ended by the mercy rule if time was still left on the clock.
 	local detail = nil
 	if phase == "finished" and elapsed < MATCH_TIMING.timeLimitTicks then
 		detail = "mercy"
-	elseif phase ~= "finished" and clock.overtime then
+	elseif phase ~= "finished" and clockOvertime then
 		detail = "overtime"
 	end
 	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail or currentTeamTheme ~= shownTheme then
 		shownPhase, shownTeam, shownSeconds, shownDetail, shownTheme = phase, team, seconds, detail, currentTeamTheme
 		matchStatus = matchStatusText(phase, team, seconds, detail)
 		statusLabel.Text = matchStatus
-	end
-	local clockKey = clock.mode .. "|" .. clock.main .. "|" .. clock.suffix
-	if clockKey ~= shownClock then
-		shownClock = clockKey
-		local style = CLOCK_STYLE[clock.mode]
-		clockPill.BackgroundColor3 = style.fill
-		clockLabel.TextColor3 = style.text
-		clockLabel.Text = clock.suffix ~= "" and string.format('%s <font size="14" color="%s">%s</font>', clock.main, style.soft, clock.suffix) or clock.main
 	end
 end
 
