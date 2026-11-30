@@ -1,0 +1,93 @@
+# Simulador
+
+Ejecuta **el juego real** (los scripts de `src/`, sin reescribirlos) en la línea de comandos de Luau:
+un servidor y varios clientes, cada uno con su propio árbol de instancias, a 60 Hz virtuales.
+
+```bash
+python3 sim/run.py                 # todos los escenarios; informe en build/sim/report/
+python3 sim/run.py physics         # uno
+python3 sim/run.py --luau /ruta/a/luau --no-render
+```
+
+Requisitos: `luau` 0.748; para las imágenes, Pillow, `ffmpeg` y (opcional) la fuente Montserrat.
+
+## Qué es real y qué es emulado
+
+| Real (código del juego) | Emulado (`sim/runtime`) | Fuera del alcance |
+|---|---|---|
+| Física, reglas, partido, intermedio | Instancias, señales diferidas, `task`, atributos | Rendimiento en el motor de Roblox |
+| Red: códec, entradas, predicción, búfer | Remotos con latencia, fluctuación y pérdida | Protocolo y ancho de banda reales |
+| Menú, lobby, HUD, render 2D | Cálculo de posiciones y tamaños de la GUI | Dibujo exacto, fuentes, imágenes y avatares |
+| Lógica de audio | Carga, duración y fin de cada `Sound` | Cómo suena |
+| Controles táctiles y de teclado | Pulsaciones y dedos de jugadores automáticos | Dispositivos reales, mando |
+
+Es una aproximación fiel de la API que usa el juego, no el motor. Algo que pasa aquí puede fallar en
+Studio; la prueba final sigue siendo en Studio.
+
+Detalles que conviene saber:
+
+- Los bytes de red son una estimación del contenido de cada mensaje.
+- El tiempo de CPU se mide en Luau fuera de Roblox: sirve para comparar entre commits, no como dato del juego.
+- Las capturas dibujan la interfaz calculada con Pillow (Montserrat en lugar de Gotham; los avatares son
+  una silueta).
+- `Random` es repetible pero no es el generador de Roblox; `math.random` usa el de Luau.
+- Los jugadores automáticos son sencillos: sirven para mover el partido, no para juzgar la jugabilidad.
+
+## Qué comprueba
+
+- Física en cada tick: valores finitos, discos dentro del estadio, velocidades plausibles, sin solapes.
+- Reglas: goles que cruzan la línea, marcador coherente, pausas, intermedio y reinicio.
+- Red: el estado que decodifica cada cliente es idéntico al del servidor en ese tick; nada que Roblox
+  descartaría (tablas mixtas, mensajes no fiables de más de 1000 bytes, avalanchas).
+- Interfaz: botones visibles y pulsables, marcador igual al estado, elementos visibles sin tamaño.
+- Scripts: ningún error, ningún `warn`, ningún `WaitForChild` colgado.
+- API: cada propiedad escrita y cada `Enum` usado existen en Roblox (`validate_api.py`, en CI).
+
+Una **comprobación** que falla pone el workflow en rojo. Un **hallazgo** (`sim:finding`, elementos sin
+tamaño) se lista en el informe sin fallar.
+
+## Escenarios (`sim/scenarios/`)
+
+| Nombre | Qué recorre |
+|---|---|
+| `smoke` | Carga, menú, configuración, JUGAR, VOLVER, LOBBY y un 1 contra 1 |
+| `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
+| `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
+| `bad_network` | 120 ms ± 60 ms por sentido y 8 % de pérdida |
+| `mobile` | Pantalla vertical y horizontal, joystick y botón de tiro |
+| `physics` | Velocidad, aceleración, frenado, tiro, gol y rebote, con gráficas |
+
+## Escribir un escenario
+
+```lua
+local Scenario = { title = "Mi prueba" }
+
+-- Opcional: red, semilla o cambios de texto en bundle.sources antes de arrancar.
+function Scenario.options(bundle)
+	return { network = { delay = 80, jitter = 20, loss = 0.02 }, seed = 7 }
+end
+
+function Scenario.run(sim)
+	local ana = sim:addPlayer("Ana", { viewport = { 1280, 720 }, touch = false })
+	sim:join(ana, "red", "play")          -- o "lobby"
+	ana.bot = true                        -- o sim:keyboardDrive / sim:touchDrive
+	sim:run(10)                           -- segundos virtuales
+	sim:screenshot(ana, "partido")
+	sim:record("jugada", ana, 5, 15)      -- video: segundos, fps
+	sim:check("mi comprobación", sim.stats.kicks > 0, "detalle si falla")
+	sim:metric("physics", "algo", 1.5, "u")
+end
+
+return Scenario
+```
+
+`sim.match.state` es el estado autoritativo del servidor (para preparar situaciones y medir);
+`cliente.state` es lo que ese cliente ha decodificado; `sim:tap(cliente, "NombreDelBotón")` pulsa un botón
+solo si está visible y nada lo tapa.
+
+## Archivos
+
+`bundle.py` empaqueta `src/` · `runtime/harness.luau` bucle y comprobaciones · `runtime/world.luau`
+un entorno por servidor o cliente · `runtime/{classes,instance,datatypes,layout,services,network,
+scheduler}.luau` la API emulada · `render.py` dibujo · `report.py` informe · `validate_api.py`.
+El código de `runtime/` evita sintaxis exclusiva de Luau para poder revisarlo también con Lua 5.3.

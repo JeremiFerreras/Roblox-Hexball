@@ -1,0 +1,69 @@
+-- A phone: portrait menu, landscape match, on-screen stick and kick button.
+local Scenario = { title = "Móvil táctil (844×390 y 390×844)" }
+
+function Scenario.run(sim)
+	local portrait = sim:addPlayer("Vertical", { viewport = { 390, 844 }, touch = true, inset = 58 })
+	sim:waitUntil(15, function()
+		return portrait.menu ~= nil and sim:findGui(portrait, "SimpleSoccerBoot") == nil
+	end)
+	sim:run(2)
+	sim:screenshot(portrait, "01-menu-vertical")
+	sim:tap(portrait, "PlayButton")
+	sim:run(1)
+	sim:screenshot(portrait, "02-equipos-vertical")
+	sim:removePlayer(portrait)
+
+	local phone = sim:addPlayer("Movil", { viewport = { 844, 390 }, touch = true, inset = 58 })
+	sim:waitUntil(15, function()
+		return phone.menu ~= nil and sim:findGui(phone, "SimpleSoccerBoot") == nil
+	end)
+	sim:run(2)
+	sim:screenshot(phone, "03-menu")
+	sim:tap(phone, "LobbyButton")
+	sim:run(1)
+	sim:screenshot(phone, "04-lobby")
+	sim:tap(phone, "BlueLobbyPlate")
+	local inside = sim:waitUntil(8, function()
+		return sim.system.record(phone.menu.gui).destroyed == true
+	end)
+	sim:check("flow: choosing a team puts the player on the pitch", inside, "móvil")
+	phone.joined = inside
+	sim:check("touch: the default Roblox controls are disabled", phone.controlsDisabled == true)
+	sim:run(3.5)
+
+	local function me()
+		local slot = require("../runtime/bots").ownSlot(phone)
+		return slot and sim.match.state.players[slot]
+	end
+	local player = me()
+	if sim:check("touch: the player is on the server", player ~= nil) then
+		for _, test in ipairs({ { "right", 1, 0 }, { "up", 0, 1 }, { "left", -1, 0 }, { "down", 0, -1 } }) do
+			local x, y = player.x, player.y
+			sim:touchDrive(phone, test[2], test[3], false)
+			sim:run(0.7)
+			if test[1] == "right" then
+				sim:screenshot(phone, "05-joystick")
+			end
+			local moved = (player.x - x) * test[2] + (player.y - y) * test[3]
+			sim:check("touch: the stick moves the player where it points", moved > 8,
+				string.format("%s moved %.1f", test[1], moved))
+			sim:touchDrive(phone, 0, 0, false)
+			sim:run(0.5)
+		end
+		sim:touchDrive(phone, 0, 0, true)
+		sim:run(0.25)
+		sim:check("touch: the kick button reaches the server", player.kickHeld == true)
+		sim:screenshot(phone, "06-boton-tiro")
+		sim:touchDrive(phone, 0, 0, false)
+		sim:run(0.25)
+		sim:check("touch: releasing the button stops the kick", player.kickHeld == false)
+	end
+	phone.bot = true
+	local before = sim.stats.kicks
+	sim:run(20)
+	sim:screenshot(phone, "07-partido")
+	sim:record("movil", phone, 6, 15)
+	sim:metric("touch", "kicks made with the touch button", sim.stats.kicks - before)
+end
+
+return Scenario

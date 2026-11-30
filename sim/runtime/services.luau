@@ -1,0 +1,390 @@
+-- Engine services over virtual time: tweens, sounds, geometry signals and the singletons the
+-- game talks to. Behaviour follows the documented Roblox behaviour the game depends on.
+local Services = {}
+
+local SOUND_LOAD_SECONDS = 0.35 -- first download of an asset on a client
+
+local function easing(style, t)
+	if style == "Linear" then
+		return t
+	elseif style == "Quad" then
+		return t * t
+	elseif style == "Cubic" then
+		return t * t * t
+	elseif style == "Quart" then
+		return t ^ 4
+	elseif style == "Quint" then
+		return t ^ 5
+	elseif style == "Sine" then
+		return 1 - math.cos(t * math.pi / 2)
+	elseif style == "Back" then
+		return t * t * (2.70158 * t - 1.70158)
+	elseif style == "Exponential" then
+		return t == 0 and 0 or 2 ^ (10 * (t - 1))
+	end
+	error("tween easing style " .. style .. " is not modelled (sim/runtime/services.luau)")
+end
+
+local function ease(style, direction, t)
+	if direction == "In" then
+		return easing(style, t)
+	elseif direction == "Out" then
+		return 1 - easing(style, 1 - t)
+	elseif t < 0.5 then
+		return easing(style, 2 * t) / 2
+	end
+	return 1 - easing(style, 2 - 2 * t) / 2
+end
+
+function Services.install(system, types, enum, scheduler, layout)
+	local api = {}
+	local record = system.record
+	local methods, getters = system.methods, system.getters
+
+	-- Tweens --------------------------------------------------------------------
+	local function lerpValue(a, b, t)
+		local kind = types.kindOf(a)
+		if kind then
+			if kind == "UDim" then
+				return types.UDim.new(a.Scale + (b.Scale - a.Scale) * t, a.Offset + (b.Offset - a.Offset) * t)
+			end
+			return a:Lerp(b, t)
+		elseif type(a) == "number" then
+			return a + (b - a) * t
+		end
+		return t >= 1 and b or a
+	end
+
+	local function finishTween(tween, state)
+		local rec = record(tween)
+		local data = rec.tween
+		if not data.playing then
+			return
+		end
+		data.playing = false
+		local active = rec.world.tweens
+		for i, other in ipairs(active) do
+			if other == tween then
+				table.remove(active, i)
+				break
+			end
+		end
+		system.fire(tween, "Completed", state)
+	end
+
+	methods.TweenService = {
+		Create = function(_, object, info, goal)
+			assert(system.typeOf(object) == "Instance", "TweenService:Create needs an Instance")
+			assert(system.typeOf(info) == "TweenInfo", "TweenService:Create needs a TweenInfo")
+			local target = record(object)
+			local count = 0
+			for key, value in pairs(goal) do
+				local default = target.def.props[key]
+				if default == nil then
+					error(string.format("TweenService:Create no property named '%s' for object '%s'", tostring(key),
+						target.name), 2)
+				end
+				local expected, got = system.typeOf(default), system.typeOf(value)
+				if expected ~= got or (got ~= "number" and got ~= "boolean" and got ~= "Color3" and got ~= "UDim"
+					and got ~= "UDim2" and got ~= "Vector2") then
+					error(string.format("TweenService:Create property '%s' cannot be tweened (%s)", key, got), 2)
+				end
+				count = count + 1
+			end
+			assert(count > 0, "TweenService:Create needs at least one property")
+			local tween = system.create(target.world, "Tween")
+			record(tween).tween = { object = object, info = info, goal = goal, playing = false }
+			return tween
+		end,
+	}
+	methods.Tween = {
+		Play = function(self)
+			local rec = record(self)
+			local data = rec.tween
+			if record(data.object).destroyed then
+				return
+			end
+			-- A newer tween on the same property cancels the older one.
+			for _, other in ipairs({ table.unpack(rec.world.tweens) }) do
+				local theirs = record(other).tween
+				if other ~= self and theirs.object == data.object then
+					for key in pairs(data.goal) do
+						if theirs.goal[key] ~= nil then
+							finishTween(other, enum.PlaybackState.Cancelled)
+							break
+						end
+					end
+				end
+			end
+			if data.playing then
+				return
+			end
+			data.playing, data.elapsed, data.from = true, 0, nil
+			rec.world.tweens[#rec.world.tweens + 1] = self
+		end,
+		Cancel = function(self)
+			finishTween(self, enum.PlaybackState.Cancelled)
+		end,
+	}
+
+	local function stepTweens(world, dt)
+		for _, tween in ipairs({ table.unpack(world.tweens) }) do
+			local data = record(tween).tween
+			if data.playing then
+				if record(data.object).destroyed then
+					finishTween(tween, enum.PlaybackState.Cancelled)
+				else
+					data.elapsed = data.elapsed + dt
+					local info = data.info
+					if data.elapsed >= info.DelayTime then
+						if not data.from then
+							data.from = {}
+							for key in pairs(data.goal) do
+								data.from[key] = data.object[key]
+							end
+						end
+						local t = info.Time <= 0 and 1 or math.min(1, (data.elapsed - info.DelayTime) / info.Time)
+						local alpha = ease(info.EasingStyle.Name, info.EasingDirection.Name, t)
+						for key, goal in pairs(data.goal) do
+							if t >= 1 then
+								system.setProperty(data.object, key, goal)
+							else
+								system.setProperty(data.object, key, lerpValue(data.from[key], goal, alpha))
+							end
+						end
+						if t >= 1 then
+							finishTween(tween, enum.PlaybackState.Completed)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Sounds ----------------------------------------------------------------------
+	local function sync(inst)
+		local rec = record(inst)
+		local id = rec.props.SoundId or ""
+		local data = rec.sound
+		if not data then
+			data = { id = "", playing = false, position = 0 }
+			rec.sound = data
+			rec.world.sounds[#rec.world.sounds + 1] = inst
+		end
+		if data.id ~= id then
+			data.id, data.playing, data.position = id, false, 0
+			if id ~= "" then
+				local cached = rec.world.soundCache[id]
+				data.loadedAt = cached or scheduler.now + SOUND_LOAD_SECONDS
+				rec.world.soundCache[id] = data.loadedAt
+			else
+				data.loadedAt = nil
+			end
+		end
+		return data, rec
+	end
+
+	local function isLoaded(data)
+		return data.loadedAt ~= nil and scheduler.now >= data.loadedAt - 1e-9
+	end
+
+	local function timeLength(rec, data)
+		if not isLoaded(data) then
+			return 0
+		end
+		local duration = rec.world.assetDurations[data.id]
+		if not duration then
+			rec.world.unknownAssets[data.id] = true
+			return 30
+		end
+		return duration
+	end
+
+	local function bounds(inst, rec, data)
+		local first, last = 0, timeLength(rec, data)
+		if inst.PlaybackRegionsEnabled then
+			local region = inst.PlaybackRegion
+			first, last = region.Min, math.min(region.Max, last)
+		end
+		return first, last
+	end
+
+	getters.Sound = {
+		IsLoaded = function(inst)
+			return isLoaded((sync(inst)))
+		end,
+		IsPlaying = function(inst)
+			return (sync(inst)).playing
+		end,
+		TimeLength = function(inst)
+			local data, rec = sync(inst)
+			return timeLength(rec, data)
+		end,
+	}
+	local function start(inst, restart)
+		local data, rec = sync(inst)
+		if restart then
+			data.position = nil
+		end
+		data.playing = true
+		local group = inst.SoundGroup
+		local log = rec.world.audio
+		log[#log + 1] = {
+			time = scheduler.now, name = rec.name, id = data.id,
+			from = inst.PlaybackRegionsEnabled and inst.PlaybackRegion.Min or 0,
+			to = inst.PlaybackRegionsEnabled and inst.PlaybackRegion.Max or 0,
+			group = group and group.Name or "", groupVolume = group and group.Volume or 1,
+			attached = rec.parent ~= nil, loaded = isLoaded(data),
+		}
+		system.fire(inst, "Played", data.id)
+	end
+	methods.Sound = {
+		Play = function(self)
+			start(self, true)
+		end,
+		Resume = function(self)
+			start(self, false)
+		end,
+		Pause = function(self)
+			(sync(self)).playing = false
+		end,
+		Stop = function(self)
+			local data = sync(self)
+			local was = data.playing
+			data.playing, data.position = false, 0
+			if was then
+				system.fire(self, "Stopped", data.id)
+			end
+		end,
+	}
+
+	local function stepSounds(world, dt)
+		for index = #world.sounds, 1, -1 do
+			local inst = world.sounds[index]
+			local rec = record(inst)
+			if rec.destroyed then
+				table.remove(world.sounds, index)
+			else
+				local data = sync(inst)
+				if data.playing and isLoaded(data) then
+					local first, last = bounds(inst, rec, data)
+					data.position = math.max(first, (data.position or first) + dt * inst.PlaybackSpeed)
+					if data.position >= last - 1e-9 then
+						if inst.Looped then
+							data.position = first
+						else
+							data.playing, data.position = false, 0
+							system.fire(inst, "Ended", data.id)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Singletons -------------------------------------------------------------------
+	methods.ContentProvider = {
+		PreloadAsync = function(self, list)
+			local world = record(self).world
+			world.preloads = world.preloads + 1
+			local latest = scheduler.now
+			for _, item in ipairs(list) do
+				if system.typeOf(item) == "Instance" and record(item).class == "Sound" then
+					local data = sync(item)
+					latest = math.max(latest, data.loadedAt or 0)
+				end
+			end
+			scheduler:library(world).wait(latest - scheduler.now)
+		end,
+	}
+	methods.RunService = {
+		IsClient = function(self) return record(self).world.kind == "client" end,
+		IsServer = function(self) return record(self).world.kind == "server" end,
+		IsStudio = function() return false end,
+		Set3dRenderingEnabled = function(self, enabled)
+			assert(record(self).world.kind == "client", "Set3dRenderingEnabled is client only")
+			record(self).world.render3d = enabled
+		end,
+	}
+	methods.ReplicatedFirst = {
+		RemoveDefaultLoadingScreen = function() end,
+	}
+	methods.GuiService = {
+		GetGuiInset = function(self)
+			return types.Vector2.new(0, record(self).world.inset), types.Vector2.new(0, 0)
+		end,
+	}
+	methods.Players = {
+		GetPlayers = function(self)
+			local out = {}
+			for _, child in ipairs(record(self).children) do
+				if record(child).class == "Player" then
+					out[#out + 1] = child
+				end
+			end
+			return out
+		end,
+	}
+	methods.BindableFunction = {
+		Invoke = function(self, ...)
+			local callback = record(self).props.OnInvoke
+			assert(callback, "BindableFunction has no OnInvoke")
+			return callback(...)
+		end,
+	}
+	methods.InputAction = {
+		GetState = function(self)
+			local rec = record(self)
+			if rec.state ~= nil then
+				return rec.state
+			end
+			if rec.valueType == 2 then
+				return types.Vector2.zero
+			end
+			return false
+		end,
+	}
+
+	-- Geometry ---------------------------------------------------------------------
+	getters.GuiBase2d = {
+		AbsoluteSize = function(inst) return layout.absoluteSize(inst) end,
+		AbsolutePosition = function(inst) return layout.absolutePosition(inst) end,
+	}
+	system.watchGeometry = function(inst, rec)
+		if not rec.geometry then
+			rec.geometry = { size = layout.absoluteSize(inst), position = layout.absolutePosition(inst) }
+			rec.world.geometry[#rec.world.geometry + 1] = inst
+		end
+	end
+	local function stepGeometry(world)
+		for index = #world.geometry, 1, -1 do
+			local inst = world.geometry[index]
+			local rec = record(inst)
+			if rec.destroyed then
+				table.remove(world.geometry, index)
+			else
+				local size, position = layout.absoluteSize(inst), layout.absolutePosition(inst)
+				local last = rec.geometry
+				if size ~= last.size then
+					last.size = size
+					local signal = rec.propertySignals.AbsoluteSize
+					if signal then
+						signal:Fire()
+					end
+				end
+				if position ~= last.position then
+					last.position = position
+					local signal = rec.propertySignals.AbsolutePosition
+					if signal then
+						signal:Fire()
+					end
+				end
+			end
+		end
+	end
+
+	api.stepTweens, api.stepSounds, api.stepGeometry = stepTweens, stepSounds, stepGeometry
+	return api
+end
+
+return Services

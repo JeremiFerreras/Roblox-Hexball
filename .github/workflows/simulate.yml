@@ -1,0 +1,94 @@
+name: Simulate game (physics, logic, visuals)
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "sim/**"
+      - "tools/place.py"
+      - ".github/workflows/simulate.yml"
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "Scenarios to run, separated by spaces (empty = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the renderer tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install pillow
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-montserrat fonts-dejavu-core >/dev/null
+
+      - name: Install Luau
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/luau"
+          curl -fsSL "https://github.com/luau-lang/luau/releases/download/0.748/luau-ubuntu.zip" -o "$RUNNER_TEMP/luau.zip"
+          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
+          test -x "$RUNNER_TEMP/luau/luau"
+          echo "$RUNNER_TEMP/luau" >> "$GITHUB_PATH"
+
+      - name: Build the Roblox Studio place from the same sources
+        run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
+
+      - name: Run the simulator
+        shell: bash
+        env:
+          SCENARIOS: ${{ github.event.inputs.scenarios }}
+        run: |
+          set -euo pipefail
+          read -r -a chosen <<< "${SCENARIOS:-}"
+          python sim/run.py "${chosen[@]}"
+
+      - name: Validate the emulation against the Roblox API
+        if: ${{ !cancelled() }}
+        run: python sim/validate_api.py
+
+      - name: Publish the summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ -f build/sim/report/report.md ]; then
+            head -c 900000 build/sim/report/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report, screenshots and videos
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulation-report
+          path: |
+            build/sim/report/
+            build/sim/*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload the place that was simulated
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simple-Soccer-Game-4v4-simulated
+          path: build/Simple-Soccer-Game-4v4.rbxlx
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30

@@ -1,0 +1,896 @@
+-- Runs the real game: one server world, any number of client worlds, a 60 Hz virtual clock.
+local Types = require("./datatypes")
+local Scheduler = require("./scheduler")
+local Instances = require("./instance")
+local Layout = require("./layout")
+local Services = require("./services")
+local Network = require("./network")
+local World = require("./world")
+local Snapshot = require("./snapshot")
+local Bots = require("./bots")
+local Json = require("./json")
+
+local Harness = {}
+Harness.__index = Harness
+
+local DT = 1 / 60
+Harness.DT = DT
+
+local function emit(kind, value)
+	print("@@" .. kind .. " " .. Json.encode(value))
+end
+
+function Harness.new(bundle, options)
+	local self = setmetatable({}, Harness)
+	self.bundle, self.options = bundle, options or {}
+	self.types = Types
+	self.enumsUsed = {}
+	self.enum = Types.newEnum(function(enumName, itemName)
+		self.enumsUsed[enumName .. "." .. itemName] = true
+	end)
+	self.tweenInfo = Types.newTweenInfo(self.enum)
+	self.runContexts = { [0] = self.enum.RunContext.Legacy, [1] = self.enum.RunContext.Server,
+		[2] = self.enum.RunContext.Client }
+	self.scheduler = Scheduler.new(function(world, message)
+		self:scriptError(world, message)
+	end)
+	self.system = Instances.newSystem(Types, self.enum, self.scheduler)
+	self.layout = Layout.new(self.system, Types, self.enum)
+	self.services = Services.install(self.system, Types, self.enum, self.scheduler, self.layout)
+	math.randomseed(self.options.seed or 2024) -- the game's math.random repeats from run to run
+	self.random = Types.Random.new(self.options.seed or 2024)
+	self.network = Network.new(self, (self.options.seed or 2024) + 1)
+	Network.install(self)
+	self.initialAttributes = self.options.attributes or {}
+	self.assetDurations = {}
+	self.clients, self.playerList, self.clientOf = {}, {}, {}
+	self.frame = 0
+	self.checks, self.checkOrder = {}, {}
+	self.history = {}
+	self.stats = {
+		goals = 0, kicks = 0, ownGoals = 0, finished = 0, overtimes = 0, serverSteps = 0, ballMaxSpeed = 0,
+		playerMaxSpeed = 0, phases = {}, serverCpu = 0, clientCpu = 0, ruleEvents = {},
+	}
+	self.nextUserId = 1001
+	self.system.onAttribute = function(inst, rec, name, value)
+		if rec.world == self.server then
+			self.network:replicateAttribute(self.system.fullName(inst), name, value)
+		end
+	end
+	self.onModule = function(world, name, module)
+		self:hook(world, name, module)
+	end
+	self.server = World.new(self, "server", { name = "server" })
+	return self
+end
+
+function Harness:scriptError(world, message)
+	local entry = { world = world.name, time = self.scheduler.now, message = message }
+	world.errors[#world.errors + 1] = entry
+	if #world.errors <= 5 then
+		emit("ERROR", entry)
+	end
+end
+
+-- Records a named check. A check fails for good the first time it is false.
+function Harness:check(name, ok, detail)
+	local entry = self.checks[name]
+	if not entry then
+		entry = { name = name, passed = 0, failed = 0, detail = "" }
+		self.checks[name] = entry
+		self.checkOrder[#self.checkOrder + 1] = entry
+	end
+	if ok then
+		entry.passed = entry.passed + 1
+		if entry.failed == 0 and detail then
+			entry.detail = detail
+		end
+	else
+		if entry.failed == 0 then
+			entry.detail = string.format("t=%.2fs %s", self.scheduler.now, detail or "")
+		end
+		entry.failed = entry.failed + 1
+	end
+	return ok
+end
+
+-- Something worth a human's look that does not fail the run.
+function Harness:finding(detail)
+	emit("NOTE", { kind = "finding", detail = detail })
+end
+
+function Harness:metric(group, name, value, unit)
+	emit("METRIC", { group = group, name = name, value = value, unit = unit or "" })
+end
+
+function Harness:series(name, labels, rows)
+	emit("SERIES", { name = name, labels = labels, rows = rows })
+end
+
+-- Observation hooks. They wrap module functions and never change what the game computes.
+function Harness:hook(world, name, module)
+	if name == "StadiumAudioCatalog" and type(module) == "table" then
+		local function collect(node, depth)
+			if type(node) ~= "table" or depth > 4 then
+				return
+			end
+			if type(node.soundId) == "number" and type(node.duration) == "number" then
+				self.assetDurations["rbxassetid://" .. tostring(node.soundId)] = node.duration
+			end
+			for _, child in pairs(node) do
+				collect(child, depth + 1)
+			end
+		end
+		collect(module, 0)
+	elseif world.kind == "server" and name == "LocalMatch2D" then
+		local attach = module.attach
+		module.attach = function(...)
+			local match = attach(...)
+			self.match = match
+			self.history = {}
+			local step = match.step
+			match.step = function(instance, ...)
+				local result = step(instance, ...)
+				self:observeStep(instance, result)
+				return result
+			end
+			return match
+		end
+	elseif world.kind == "client" and name == "NetCodec" then
+		local decode = module.decodeState
+		module.decodeState = function(...)
+			local state, failure = decode(...)
+			if state then
+				world.state = state
+				world.decoded = (world.decoded or 0) + 1
+				self:compareState(world, state)
+			else
+				world.decodeFailures[failure or "?"] = (world.decodeFailures[failure or "?"] or 0) + 1
+			end
+			return state, failure
+		end
+	elseif world.kind == "client" and name == "MainMenu" then
+		local new = module.new
+		module.new = function(...)
+			world.menu = new(...)
+			return world.menu
+		end
+	elseif world.kind == "client" and name == "NetPrediction" then
+		local restore = module.restore
+		module.restore = function(prediction, ...)
+			local result = restore(prediction, ...)
+			if prediction.correctionSample then
+				local list = world.corrections
+				list[#list + 1] = prediction.correction
+				world.ballCorrections[#world.ballCorrections + 1] = prediction.ballCorrection
+			end
+			return result
+		end
+	end
+end
+
+-- Ground truth from the authoritative simulation, checked every physics tick.
+function Harness:observeStep(match, result)
+	local state, rules, stats = match.state, match.match, self.stats
+	stats.serverSteps = stats.serverSteps + 1
+	local ball = state.ball
+	local function finite(n)
+		return n == n and n > -1e6 and n < 1e6
+	end
+	local bodies = { ball }
+	for _, p in ipairs(state.players) do
+		bodies[#bodies + 1] = p
+	end
+	for index, body in ipairs(bodies) do
+		local ok = finite(body.x) and finite(body.y) and finite(body.vx) and finite(body.vy)
+		self:check("physics: positions and velocities are finite", ok, "disc " .. index)
+		if ok and body.enabled ~= false then
+			local speed = math.sqrt(body.vx * body.vx + body.vy * body.vy)
+			local inside = math.abs(body.x) <= 420.5 and math.abs(body.y) <= 200.5
+			self:check("physics: every active disc stays inside the stadium", inside,
+				string.format("disc %d at (%.2f, %.2f)", index, body.x, body.y))
+			if index == 1 then
+				stats.ballMaxSpeed = math.max(stats.ballMaxSpeed, speed)
+				self:check("physics: ball speed stays plausible (< 15 units/tick)", speed < 15,
+					string.format("%.2f", speed))
+			else
+				stats.playerMaxSpeed = math.max(stats.playerMaxSpeed, speed)
+				self:check("physics: player speed stays plausible (< 8 units/tick)", speed < 8,
+					string.format("disc %d %.2f", index, speed))
+			end
+		end
+	end
+	-- Active players never end a tick deeply inside each other.
+	for i = 1, #state.players do
+		local a = state.players[i]
+		if a.enabled ~= false then
+			for j = i + 1, #state.players do
+				local b = state.players[j]
+				if b.enabled ~= false then
+					local dx, dy = a.x - b.x, a.y - b.y
+					local overlap = a.radius + b.radius - math.sqrt(dx * dx + dy * dy)
+					self:check("physics: players do not sink into each other (< 6 units)", overlap < 6,
+						string.format("%d and %d overlap %.2f", i, j, overlap))
+				end
+			end
+		end
+	end
+	local scored = 0
+	for _, event in ipairs(result.ruleEvents) do
+		stats.ruleEvents[event.kind] = (stats.ruleEvents[event.kind] or 0) + 1
+		if event.kind == "goalScored" then
+			scored = scored + 1
+			stats.goals = stats.goals + 1
+			local line = 370
+			self:check("rules: a goal means the ball crossed the goal line",
+				math.abs(ball.x) >= line - 0.5 and math.abs(ball.y) <= 64.5,
+				string.format("ball at (%.2f, %.2f)", ball.x, ball.y))
+			if event.lastTouch and event.lastTouch.team ~= event.team then
+				stats.ownGoals = stats.ownGoals + 1
+			end
+		elseif event.kind == "matchFinished" then
+			stats.finished = stats.finished + 1
+		elseif event.kind == "overtimeStarted" then
+			stats.overtimes = stats.overtimes + 1
+		end
+	end
+	for _, event in ipairs(result.physicsEvents) do
+		if event.kind == "kick" and event.targetId == ball.id then
+			stats.kicks = stats.kicks + 1
+		end
+	end
+	local total = state.score.red + state.score.blue
+	local previous = self.scoreTotal
+	if previous and match == self.scoreMatch then
+		self:check("rules: the score only changes by a goal or a new match",
+			total == previous + scored or (total == 0 and scored == 0),
+			string.format("score went from %d to %d with %d goals", previous, total, scored))
+	end
+	self.scoreTotal, self.scoreMatch = total, match
+	stats.phases[rules.phase] = (stats.phases[rules.phase] or 0) + 1
+	local frozen = rules.phase ~= "playing" and result.locked
+	if frozen then
+		self:check("rules: the ball is frozen during pauses", ball.vx == 0 and ball.vy == 0)
+	end
+	self.history[match.round .. ":" .. state.tick] = { ball.x, ball.y, state.score.red, state.score.blue }
+	if self.onTick then
+		self.onTick(match, result)
+	end
+end
+
+-- What a client decodes must be exactly what the server simulated at that tick.
+function Harness:compareState(world, state)
+	local truth = self.history[state.round .. ":" .. state.tick]
+	if truth then
+		world.compared = world.compared + 1
+		self:check("network: decoded state equals the server state of the same tick",
+			truth[1] == state.ball.x and truth[2] == state.ball.y and truth[3] == state.score.red
+				and truth[4] == state.score.blue,
+			string.format("%s tick %d ball (%.3f, %.3f) vs (%.3f, %.3f)", world.name, state.tick, state.ball.x,
+				state.ball.y, truth[1], truth[2]))
+	end
+end
+
+function Harness:start()
+	local _, scripts = self.server.scripts()
+	for _, inst in ipairs(scripts) do
+		self.server.run(inst)
+	end
+	self:run(0.25)
+end
+
+-- Players -----------------------------------------------------------------------
+function Harness:addPlayer(name, config)
+	config = config or {}
+	local system, record = self.system, self.system.record
+	local server = self.server
+	local userId = self.nextUserId
+	self.nextUserId = userId + 1
+
+	local viewport = config.viewport or { 1280, 720 }
+	local client = World.new(self, "client", {
+		name = name, viewport = Types.Vector2.new(viewport[1], viewport[2]), touch = config.touch,
+		inset = config.inset,
+	})
+	client.userId = userId
+	client.config = config
+	client.phase = #self.clients % 3
+	client.decodeFailures, client.corrections, client.ballCorrections = {}, {}, {}
+	client.compared, client.renderWrites, client.renderFrames, client.maxRenderWrites = 0, 0, 0, 0
+	client.held = { x = 0, y = 0, kick = false }
+
+	local serverPlayer = system.create(server, "Player", name)
+	system.setProperty(serverPlayer, "UserId", userId)
+	system.setProperty(serverPlayer, "DisplayName", name)
+	serverPlayer.Parent = server.service("Players")
+	server.paths[system.fullName(serverPlayer)] = serverPlayer
+	client.serverPlayer = serverPlayer
+	self.clientOf[serverPlayer] = client
+	self.playerList[#self.playerList + 1] = serverPlayer
+
+	-- Replicated attributes as they are at the moment of joining.
+	for path, inst in pairs(client.paths) do
+		local source = server.paths[path]
+		if source then
+			for key, value in pairs(record(source).attributes) do
+				record(inst).attributes[key] = value
+			end
+		end
+	end
+
+	local players = client.service("Players")
+	local localPlayer = system.create(client, "Player", name)
+	system.setProperty(localPlayer, "UserId", userId)
+	system.setProperty(localPlayer, "DisplayName", name)
+	localPlayer.Parent = players
+	client.paths[system.fullName(localPlayer)] = localPlayer
+	system.setProperty(players, "LocalPlayer", localPlayer)
+	local playerGui = system.create(client, "PlayerGui", "PlayerGui")
+	playerGui.Parent = localPlayer
+	client.playerGui = playerGui
+	local scripts = system.create(client, "PlayerScripts", "PlayerScripts")
+	scripts.Parent = localPlayer
+	local module = system.create(client, "ModuleScript", "PlayerModule")
+	record(module).native = {
+		GetControls = function()
+			return { Disable = function() client.controlsDisabled = true end }
+		end,
+	}
+	module.Parent = scripts
+	local input = client.service("UserInputService")
+	system.setProperty(input, "TouchEnabled", config.touch == true)
+	system.setProperty(input, "KeyboardEnabled", config.touch ~= true)
+	system.setProperty(input, "MouseEnabled", config.touch ~= true)
+
+	self.network:link(client, config.network or self.options.network or { delay = 30, jitter = 5 })
+	self.clients[#self.clients + 1] = client
+	system.fire(server.service("Players"), "PlayerAdded", serverPlayer)
+	self.scheduler:flush(server)
+
+	local first, rest = client.scripts()
+	for _, inst in ipairs(first) do
+		client.run(inst)
+	end
+	self.scheduler:at(self.scheduler.now + 0.05, client, coroutine.create(function()
+		for _, inst in ipairs(rest) do
+			client.run(inst)
+		end
+	end), table.pack())
+	return client
+end
+
+function Harness:removePlayer(client)
+	local system = self.system
+	for index, other in ipairs(self.clients) do
+		if other == client then
+			table.remove(self.clients, index)
+			break
+		end
+	end
+	for index, other in ipairs(self.playerList) do
+		if other == client.serverPlayer then
+			table.remove(self.playerList, index)
+			break
+		end
+	end
+	self.retired = self.retired or {}
+	self.retired[#self.retired + 1] = client
+	client.closed = true
+	self.network:drop(client)
+	self.clientOf[client.serverPlayer] = nil
+	self.server.paths[system.fullName(client.serverPlayer)] = nil
+	system.fire(self.server.service("Players"), "PlayerRemoving", client.serverPlayer)
+	client.serverPlayer.Parent = nil
+	self.scheduler:flush(self.server)
+end
+
+-- Input -------------------------------------------------------------------------
+function Harness:fireOn(inst, event, ...)
+	self.system.fire(inst, event, ...)
+	self.scheduler:flush(self.system.record(inst).world)
+end
+
+function Harness:actions(client)
+	if not client.inputActions then
+		local folder = client.service("ReplicatedStorage"):FindFirstChild("Inputs")
+		local context = folder and folder:FindFirstChild("SimpleSoccerControls")
+		assert(context, "input context SimpleSoccerControls not found")
+		client.inputActions = { move = context:FindFirstChild("Move"), kick = context:FindFirstChild("Kick") }
+	end
+	return client.inputActions
+end
+
+function Harness:keyboardDrive(client, x, y, kick)
+	local actions = self:actions(client)
+	local held = client.held
+	if x ~= held.x or y ~= held.y then
+		held.x, held.y = x, y
+		local move = Types.Vector2.new(x, y)
+		self.system.record(actions.move).state = move
+		self:fireOn(actions.move, "StateChanged", move)
+	end
+	if kick ~= held.kick then
+		held.kick = kick
+		self.system.record(actions.kick).state = kick
+		self:fireOn(actions.kick, kick and "Pressed" or "Released")
+	end
+end
+
+local function touchObject(client, x, y)
+	return { Position = { X = x, Y = y, Z = 0 }, UserInputType = nil, id = x .. ":" .. y }
+end
+
+function Harness:touchEvent(client, event, touch)
+	self:fireOn(client.service("UserInputService"), event, touch, false)
+end
+
+-- Finger positions are reported below the top bar inset, like Roblox InputObjects.
+function Harness:findGui(client, name)
+	for _, inst in ipairs(client.playerGui:GetDescendants()) do
+		if inst.Name == name then
+			return inst
+		end
+	end
+	return nil
+end
+
+function Harness:touchDrive(client, x, y, kick)
+	local held = client.held
+	local inset = client.inset
+	if x ~= held.x or y ~= held.y then
+		if x == 0 and y == 0 then
+			if client.stick then
+				self:touchEvent(client, "TouchEnded", client.stick)
+				client.stick = nil
+			end
+		else
+			if not client.stick then
+				client.stick = touchObject(client, client.viewport.X * 0.2, client.viewport.Y * 0.65 - inset)
+				client.stickOrigin = { client.stick.Position.X, client.stick.Position.Y }
+				self:touchEvent(client, "TouchStarted", client.stick)
+			end
+			local length = math.sqrt(x * x + y * y)
+			client.stick.Position = { X = client.stickOrigin[1] + 90 * x / length,
+				Y = client.stickOrigin[2] - 90 * y / length, Z = 0 }
+			self:touchEvent(client, "TouchMoved", client.stick)
+		end
+		held.x, held.y = x, y
+	end
+	if kick ~= held.kick then
+		held.kick = kick
+		if kick then
+			local button = self:findGui(client, "KickButton")
+			if button then
+				local position, size = button.AbsolutePosition, button.AbsoluteSize
+				client.kickTouch = touchObject(client, position.X + size.X / 2, position.Y + size.Y / 2)
+				self:touchEvent(client, "TouchStarted", client.kickTouch)
+			end
+		elseif client.kickTouch then
+			self:touchEvent(client, "TouchEnded", client.kickTouch)
+			client.kickTouch = nil
+		end
+	end
+end
+
+-- Whether a person could see and press this object: returns ok, reason, centre x, centre y.
+function Harness:reachable(client, target)
+	local record = self.system.record
+	local node = target
+	while node and node ~= client.playerGui do
+		local rec = record(node)
+		if rec.def.isa.GuiObject and not node.Visible then
+			return false, rec.name .. " is hidden"
+		end
+		if rec.class == "ScreenGui" and not node.Enabled then
+			return false, rec.name .. " is disabled"
+		end
+		node = rec.parent
+	end
+	if not node then
+		return false, "not on screen"
+	end
+	local x, y, w, h = self.layout.rect(target)
+	if w < 8 or h < 8 then
+		return false, string.format("size is %.0fx%.0f", w, h)
+	end
+	local cx, cy = x + w / 2, y + h / 2
+	if cx < 0 or cy < 0 or cx > client.viewport.X or cy > client.viewport.Y then
+		return false, string.format("centre (%.0f, %.0f) is off screen", cx, cy)
+	end
+	local frame = Snapshot.capture(self, client)
+	local top
+	local function walk(item, clip)
+		local r = item.r
+		local inside = cx >= r[1] and cy >= r[2] and cx <= r[1] + r[3] and cy <= r[2] + r[4]
+		if inside and clip and (item.c == "TextButton" or item.c == "TextBox") then
+			top = item.n
+		end
+		for _, child in ipairs(item.children or {}) do
+			walk(child, clip and (not item.clip or inside))
+		end
+	end
+	for _, screen in ipairs(frame.screens) do
+		for _, item in ipairs(screen.children) do
+			walk(item, true)
+		end
+	end
+	if top ~= target.Name then
+		return false, "covered by " .. tostring(top)
+	end
+	return true, "", cx, cy
+end
+
+function Harness:tap(client, name)
+	local target = self:findGui(client, name)
+	if not target then
+		self:check("ui: buttons can be pressed", false, client.name .. ": " .. name .. " does not exist")
+		return false
+	end
+	local ok, reason, x, y = self:reachable(client, target)
+	self:check("ui: buttons can be pressed", ok, client.name .. ": " .. name .. " " .. reason)
+	if not ok then
+		return false
+	end
+	local inputType = client.touch and self.enum.UserInputType.Touch or self.enum.UserInputType.MouseButton1
+	local object = { Position = { X = x, Y = y - client.inset, Z = 0 }, UserInputType = inputType }
+	if client.touch then
+		self:touchEvent(client, "TouchStarted", object)
+	else
+		self:fireOn(target, "MouseEnter", x, y)
+	end
+	self:fireOn(target, "InputBegan", object)
+	self:fireOn(target, "MouseButton1Down", x, y)
+	self:run(0.08)
+	if self.system.record(target).destroyed then
+		return true
+	end
+	self:fireOn(target, "MouseButton1Up", x, y)
+	self:fireOn(target, "InputEnded", object)
+	self:fireOn(client.service("UserInputService"), "InputEnded", object, false)
+	if client.touch then
+		self:touchEvent(client, "TouchEnded", object)
+	end
+	self:fireOn(target, "MouseButton1Click")
+	self:fireOn(target, "Activated", object, 1)
+	return true
+end
+
+-- Walks the menu like a person: wait for it, press JUGAR, pick a side.
+-- `entry` is "play" (JUGAR, then a team card) or "lobby" (LOBBY, then a team plate).
+function Harness:join(client, team, entry)
+	local ready = self:waitUntil(15, function()
+		return client.menu ~= nil and self:findGui(client, "SimpleSoccerBoot") == nil
+	end)
+	if not self:check("flow: the main menu appears", ready, client.name) then
+		return false
+	end
+	self:run(0.3)
+	if entry == "lobby" then
+		self:tap(client, "LobbyButton")
+		self:run(0.9)
+		self:check("flow: LOBBY opens the lobby", client.menu.page == "lobby", client.name)
+		self:tap(client, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate")
+	else
+		self:tap(client, "PlayButton")
+		self:run(0.9)
+		self:check("flow: JUGAR opens the team page", client.menu.page == "teams", client.name)
+		self:tap(client, team == "red" and "RedTeam" or "BlueTeam")
+	end
+	local inside = self:waitUntil(8, function()
+		return Bots.ownSlot(client) ~= nil and self:findGui(client, "SimpleSoccerMainMenu") == nil
+	end)
+	self:check("flow: choosing a team puts the player on the pitch", inside, client.name .. " " .. team)
+	if inside then
+		local slot = Bots.ownSlot(client)
+		self:check("flow: the player lands in the chosen team", (slot <= 4) == (team == "red"),
+			client.name .. " slot " .. slot)
+		client.joined = true
+	end
+	return inside
+end
+
+-- Frame loop --------------------------------------------------------------------
+function Harness:step()
+	local scheduler, system = self.scheduler, self.system
+	self.frame = self.frame + 1
+	scheduler.now = self.frame * DT
+	scheduler:runTimers()
+	self.network:deliver()
+	local worlds = { self.server }
+	for _, client in ipairs(self.clients) do
+		worlds[#worlds + 1] = client
+	end
+	for _, world in ipairs(worlds) do
+		self.services.stepTweens(world, DT)
+		self.services.stepSounds(world, DT)
+		scheduler:flush(world)
+	end
+	local started = os.clock()
+	local serverRun = self.server.service("RunService")
+	system.fire(serverRun, "PreSimulation", DT)
+	system.fire(serverRun, "Heartbeat", DT)
+	scheduler:flush(self.server)
+	self.stats.serverCpu = self.stats.serverCpu + (os.clock() - started)
+	for _, client in ipairs({ table.unpack(self.clients) }) do
+		if client.bot and client.joined then
+			Bots.step(self, client)
+		end
+		if client.script then
+			client.script(self, client)
+		end
+		local run = client.service("RunService")
+		local writes = client.propertyWrites
+		started = os.clock()
+		system.fire(run, "PreRender", DT)
+		system.fire(run, "RenderStepped", DT)
+		scheduler:flush(client)
+		system.fire(run, "Heartbeat", DT)
+		scheduler:flush(client)
+		self.services.stepGeometry(client)
+		scheduler:flush(client)
+		client.cpu = (client.cpu or 0) + (os.clock() - started)
+		local made = client.propertyWrites - writes
+		if client.joined then
+			client.renderFrames = client.renderFrames + 1
+			client.renderWrites = client.renderWrites + made
+			client.maxRenderWrites = math.max(client.maxRenderWrites, made)
+		end
+	end
+	if self.frame % 60 == 0 then
+		self:audit()
+	end
+	if self.recording and self.frame >= self.recording.next then
+		local rec = self.recording
+		rec.next = rec.next + rec.every
+		emit("FRAME", { kind = "video", video = rec.name, fps = rec.fps, client = rec.client.name,
+			time = scheduler.now, frame = Snapshot.capture(self, rec.client) })
+	end
+end
+
+function Harness:run(seconds)
+	local frames = math.floor(seconds / DT + 0.5)
+	for _ = 1, frames do
+		self:step()
+	end
+end
+
+function Harness:waitUntil(timeout, condition)
+	local deadline = self.frame + math.floor(timeout / DT)
+	while self.frame < deadline do
+		if condition() then
+			return true
+		end
+		self:step()
+	end
+	return condition()
+end
+
+function Harness:record(name, client, seconds, fps)
+	fps = fps or 20
+	local every = math.max(1, math.floor(60 / fps + 0.5))
+	self.recording = { name = name, client = client, fps = 60 / every, every = every, next = self.frame + 1 }
+	self:run(seconds)
+	self.recording = nil
+end
+
+function Harness:screenshot(client, label)
+	emit("FRAME", { kind = "shot", name = (self.options.name or "run") .. "-" .. label, client = client.name,
+		time = self.scheduler.now, frame = Snapshot.capture(self, client) })
+end
+
+-- Once a second: what the screen says must agree with the state, nothing visible may be empty.
+function Harness:audit()
+	for _, client in ipairs(self.clients) do
+		local state = client.state
+		local hud = client.joined and self:findGui(client, "RedScore")
+		if state and hud and self:findGui(client, "SimpleSoccerMainMenu") == nil then
+			local red = tonumber(string.match(hud.Text, "(%d+)%s*$"))
+			local blue = tonumber(string.match(self:findGui(client, "BlueScore").Text, "^%s*(%d+)"))
+			local ok = red == state.score.red and blue == state.score.blue
+			-- A packet may have landed after the last rendered frame.
+			client.hudMisses = ok and 0 or (client.hudMisses or 0) + 1
+			self:check("visual: the scoreboard shows the match score", client.hudMisses < 2,
+				string.format("%s shows %s-%s, state %d-%d", client.name, tostring(red), tostring(blue),
+					state.score.red, state.score.blue))
+		end
+		self:inspect(client)
+	end
+	for _, world in ipairs({ self.server, table.unpack(self.clients) }) do
+		for _, waiter in ipairs(world.waiting) do
+			if not waiter.done and not waiter.timeout and not waiter.reported
+				and self.scheduler.now - waiter.since > 8 then
+				waiter.reported = true
+				self:check("scripts: no WaitForChild stays waiting forever", false,
+					world.name .. ": " .. self.system.fullName(waiter.parent) .. ":WaitForChild(\"" .. waiter.name .. "\")")
+			end
+		end
+	end
+end
+
+-- Visible content that ends up with no size on screen is almost always a layout mistake.
+function Harness:inspect(client)
+	local record, layout = self.system.record, self.layout
+	local cache = {}
+	local function walk(inst, path)
+		for _, child in ipairs(record(inst).children) do
+			local rec = record(child)
+			if rec.def.isa.GuiObject then
+				if child.Visible then
+					local _, _, w, h = layout.rect(child, cache)
+					local shows = child.BackgroundTransparency < 1
+						or rec.def.props.Text ~= nil and child.Text ~= "" and child.TextTransparency < 1
+						or layout.child(child, "UIStroke") ~= nil
+						or #rec.children > 0
+					local declared = child.Size
+					-- Only layout-driven sizes: a box sized purely in pixels got that size on purpose.
+					local meant = (declared.X.Scale ~= 0 or declared.Y.Scale ~= 0)
+						and (declared.X.Scale ~= 0 or declared.X.Offset ~= 0
+							or layout.child(child, "UIAspectRatioConstraint") ~= nil)
+						and (declared.Y.Scale ~= 0 or declared.Y.Offset ~= 0)
+					local key = path .. "." .. rec.name
+					if shows and meant and (w < 0.5 or h < 0.5) then
+						self.invisible = self.invisible or {}
+						if not self.invisible[key] then
+							self.invisible[key] = true
+							emit("NOTE", { kind = "zero-size", detail = string.format("%s: %s está visible pero mide %.0f×%.0f px",
+								client.name, key, w, h) })
+						end
+					end
+					-- Everything inside an empty box is empty too: report only the box.
+					if not (shows and meant and (w < 0.5 or h < 0.5)) then
+						walk(child, key)
+					end
+				end
+			elseif rec.class == "ScreenGui" then
+				if child.Enabled then
+					walk(child, rec.name)
+				end
+			end
+		end
+	end
+	walk(client.playerGui, "PlayerGui")
+end
+
+-- Summary -------------------------------------------------------------------------
+local function percentile(list, p)
+	if #list == 0 then
+		return 0
+	end
+	local sorted = { table.unpack(list) }
+	table.sort(sorted)
+	return sorted[math.max(1, math.ceil(#sorted * p))]
+end
+
+function Harness:finish()
+	local elapsed = self.scheduler.now
+	local all = { self.server }
+	for _, client in ipairs(self.clients) do
+		all[#all + 1] = client
+	end
+	for _, client in ipairs(self.retired or {}) do
+		all[#all + 1] = client
+	end
+	local errors = 0
+	for _, world in ipairs(all) do
+		errors = errors + #world.errors
+		self:check("scripts: no script errors", #world.errors == 0,
+			world.name .. (world.errors[1] and (": " .. world.errors[1].message) or ""))
+		local seen = {}
+		for _, warning in ipairs(world.warnings) do
+			if not seen[warning.message] then
+				seen[warning.message] = true
+				emit("WARN", { world = world.name, time = warning.time, message = warning.message })
+			end
+		end
+		self:check("scripts: no warnings from the game", #world.warnings == 0,
+			world.name .. (world.warnings[1] and (": " .. world.warnings[1].message) or ""))
+		for id in pairs(world.unknownAssets) do
+			emit("NOTE", { kind = "sound", detail = world.name .. " played " .. id .. " which the audio catalog does not list" })
+		end
+	end
+	self:check("network: nothing Roblox would drop or corrupt was sent", #self.network.problems == 0,
+		self.network.problems[1] or "")
+	for _, problem in ipairs(self.network.problems) do
+		emit("NOTE", { kind = "network", detail = problem .. " (x" .. self.network.problemCount[problem] .. ")" })
+	end
+
+	local stats = self.stats
+	self:metric("match", "simulated time", elapsed, "s")
+	if stats.serverSteps > 0 then
+		self:metric("match", "physics ticks", stats.serverSteps)
+		self:metric("match", "goals", stats.goals)
+		self:metric("match", "own goals", stats.ownGoals)
+		self:metric("match", "kicks", stats.kicks)
+		self:metric("match", "matches finished", stats.finished)
+		self:metric("match", "overtimes", stats.overtimes)
+		self:metric("physics", "ball top speed", stats.ballMaxSpeed, "units/tick")
+		self:metric("physics", "player top speed", stats.playerMaxSpeed, "units/tick")
+	end
+	if self.frame > 0 then
+		self:metric("cost (standalone Luau, not Roblox)", "server script time per frame",
+			stats.serverCpu / self.frame * 1000, "ms")
+	end
+	for _, client in ipairs(self.clients) do
+		local name = client.name
+		local link = self.network.links[client]
+		local alive = math.max(1e-6, elapsed - client.started)
+		for _, direction in ipairs({ "down", "up" }) do
+			for remote, meter in pairs(link.meter[direction]) do
+				emit("TRAFFIC", { client = name, direction = direction, remote = remote, messages = meter.messages,
+					bytes = meter.bytes, largest = meter.largest, dropped = meter.dropped, reliable = meter.reliable,
+					seconds = alive })
+			end
+		end
+		self:metric("cost (standalone Luau, not Roblox)", name .. " script time per frame",
+			(client.cpu or 0) / math.max(1, alive / DT) * 1000, "ms")
+		if client.renderFrames > 0 then
+			self:metric("visual", name .. " GUI property writes per frame (mean)",
+				client.renderWrites / client.renderFrames)
+			self:metric("visual", name .. " GUI property writes per frame (max)", client.maxRenderWrites)
+		end
+		self:metric("visual", name .. " GUI instances", #client.playerGui:GetDescendants())
+		if client.decoded then
+			self:metric("network", name .. " state packets decoded", client.decoded)
+			self:metric("network", name .. " ticks compared with the server", client.compared)
+		end
+		for reason, count in pairs(client.decodeFailures) do
+			self:metric("network", name .. " packets rejected (" .. reason .. ")", count)
+		end
+		if #client.corrections > 0 then
+			self:metric("prediction", name .. " player correction p50", percentile(client.corrections, 0.5), "units")
+			self:metric("prediction", name .. " player correction p95", percentile(client.corrections, 0.95), "units")
+			self:metric("prediction", name .. " player correction max", percentile(client.corrections, 1), "units")
+			self:metric("prediction", name .. " ball correction p95", percentile(client.ballCorrections, 0.95), "units")
+		end
+		local plays = {}
+		for _, sound in ipairs(client.audio) do
+			plays[sound.name] = (plays[sound.name] or 0) + 1
+			self:check("audio: sounds play attached to the game", sound.attached, name .. ": " .. sound.name)
+		end
+		for sound, count in pairs(plays) do
+			emit("SOUND", { client = name, sound = sound, plays = count })
+		end
+	end
+	local writes, enums = {}, {}
+	for key in pairs(self.system.writes) do
+		writes[#writes + 1] = key
+	end
+	for key in pairs(self.enumsUsed) do
+		enums[#enums + 1] = key
+	end
+	table.sort(writes)
+	table.sort(enums)
+	local model = {}
+	for className, class in pairs(self.system.classes) do
+		for property in pairs(class.props) do
+			model[#model + 1] = className .. "." .. property
+		end
+		for event in pairs(class.events) do
+			model[#model + 1] = className .. "." .. event
+		end
+	end
+	table.sort(model)
+	emit("API", { properties = writes, enums = enums, model = model })
+	for _, entry in ipairs(self.checkOrder) do
+		emit("CHECK", entry)
+	end
+	emit("DONE", { errors = errors, time = elapsed })
+end
+
+function Harness.main(bundle, scenario, name)
+	local options = scenario.options and scenario.options(bundle) or {}
+	options.name = name
+	local sim = Harness.new(bundle, options)
+	local ok, failure = pcall(function()
+		sim:start()
+		scenario.run(sim)
+	end)
+	if not ok then
+		sim:check("simulator: the scenario ran to the end", false, tostring(failure))
+	else
+		sim:check("simulator: the scenario ran to the end", true)
+	end
+	sim:finish()
+end
+
+return Harness
