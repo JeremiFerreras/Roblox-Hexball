@@ -156,11 +156,11 @@ do
 	check("code: only the test code exists", count == 1)
 end
 
--- Match timing: 4:30 limit, golden goal for one minute, 5-goal mercy rule, HUD clock.
+-- Match timing: 4:00 limit, 40-second golden goal, 5-goal mercy rule, HUD clock.
 do
 	local cfg = MatchTiming.config(Profile.MatchRules)
-	local LIMIT, OVERTIME = 270 * 60, 60 * 60
-	check("timing: limit is 4:30 and overtime is one minute", cfg.timeLimitTicks == LIMIT and cfg.overtimeTicks == OVERTIME)
+	local LIMIT, OVERTIME = 240 * 60, 40 * 60
+	check("timing: limit is 4:00 and overtime is 40 seconds", cfg.timeLimitTicks == LIMIT and cfg.overtimeTicks == OVERTIME)
 	check("timing: mercy lead is five goals", cfg.mercyLead == 5 and Profile.MatchRules.mercyLead == 5)
 	local function verdict(red, blue, elapsed)
 		return MatchTiming.evaluate({ red = red, blue = blue }, elapsed, cfg)
@@ -186,25 +186,25 @@ do
 	v = verdict(1, 1, LIMIT)
 	check("timing: tied at the limit starts golden goal", v.finished == false and v.overtime == true)
 	v = verdict(1, 1, LIMIT + OVERTIME - 1)
-	check("timing: golden goal lasts the whole minute", v.finished == false and v.overtime == true)
+	check("timing: golden goal lasts the full 40 seconds", v.finished == false and v.overtime == true)
 	v = verdict(1, 1, LIMIT + OVERTIME)
-	check("timing: no goal in the extra minute is a draw", v.finished and v.winner == nil and v.reason == "draw")
+	check("timing: no goal in the extra time is a draw", v.finished and v.winner == nil and v.reason == "draw")
 	v = verdict(2, 1, LIMIT + 600)
 	check("timing: a golden goal wins immediately", v.finished and v.winner == "red" and v.reason == "time")
 	local off = MatchTiming.config({ timeLimitSeconds = 0, overtimeSeconds = 0, restartSeconds = 0 })
 	v = MatchTiming.evaluate({ red = 9, blue = 0 }, 999999, off)
 	check("timing: with no rules configured nothing ends", v.finished == false)
 	check("timing: time format", MatchTiming.format(0) == "0:00" and MatchTiming.format(65) == "1:05"
-		and MatchTiming.format(270) == "4:30")
-	local c = MatchTiming.clock(135 * 60, "playing", { red = 0, blue = 0 }, cfg)
-	check("clock: shows elapsed time with the 4:30 limit", c.main == "2:15" and c.suffix == "/ 4:30" and c.mode == "regular")
-	c = MatchTiming.clock((270 - 20) * 60, "playing", { red = 0, blue = 0 }, cfg)
+		and MatchTiming.format(240) == "4:00")
+	local c = MatchTiming.clock(120 * 60, "playing", { red = 0, blue = 0 }, cfg)
+	check("clock: shows elapsed time with the 4:00 limit", c.main == "2:00" and c.suffix == "/ 4:00" and c.mode == "regular")
+	c = MatchTiming.clock((240 - 20) * 60, "playing", { red = 0, blue = 0 }, cfg)
 	check("clock: warns during the last 30 seconds", c.mode == "warning")
 	c = MatchTiming.clock(LIMIT + 18 * 60, "playing", { red = 1, blue = 1 }, cfg)
 	check("clock: golden goal shows the remaining extra time", c.mode == "overtime" and c.main == "GOL DE ORO"
-		and c.suffix == "0:42")
+		and c.suffix == "0:22")
 	c = MatchTiming.clock(LIMIT + 60 * 60, "finished", { red = 1, blue = 1 }, cfg)
-	check("clock: a finished match freezes at the limit", c.mode == "final" and c.main == "4:30")
+	check("clock: a finished match freezes at the limit", c.mode == "final" and c.main == "4:00")
 	c = MatchTiming.clock(30 * 60, "finished", { red = 5, blue = 0 }, cfg)
 	check("clock: mercy finish keeps the time reached", c.mode == "final" and c.main == "0:30")
 	local ok = pcall(MatchTiming.config, nil)
