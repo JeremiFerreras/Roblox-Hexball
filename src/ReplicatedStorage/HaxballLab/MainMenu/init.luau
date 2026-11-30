@@ -304,8 +304,8 @@ function MainMenu:_buildTeams()
 	self:_buildTeamCard(page, "blue", 0.66)
 	self.themeHint = label(page, "TeamThemeHint", "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
-	self.status = label(page, "TeamStatus", "", 0.5, 0.82, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
-	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.9, 0.18, 0.075, {
+	self.status = label(page, "TeamStatus", "", 0.5, 0.86, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
+	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.93, 0.18, 0.075, {
 		idle = Palette.quiet,
 		hover = Palette.quietHover,
 	}, Palette.text, 18)
