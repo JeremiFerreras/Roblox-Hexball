@@ -255,6 +255,30 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
     return self
 end
 
+-- Reapply every team-tinted UI element after the server changes the global team theme.
+-- The palette is shared by the live match and menus, but Roblox UI properties keep the
+-- old Color3 values until explicitly refreshed.
+function Renderer:refreshTeamTheme()
+    for _, entry in ipairs(self.goalZoneFrames) do
+        entry.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, entry.source.team)
+    end
+    for _, entry in ipairs(self.lineFrames) do
+        local key = entry.source.color
+        if key == "red" or key == "blue" then
+            entry.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, key)
+        end
+    end
+    for _, entry in ipairs(self.postFrames) do
+        entry.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, entry.source.fill)
+        entry.border.Color = colorFrom(self.ui, self.scene.palette, entry.source.stroke)
+    end
+    for slot, token in ipairs(self.playerTokens) do
+        local team = token.team or (slot <= self.scene.playersPerTeam and "red" or "blue")
+        token.team = team
+        token.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, team)
+    end
+end
+
 -- World-space layout: logical (x, y) maps to (x * scale, -y * scale) relative to the
 -- World container. It only depends on the zoom, so it is rebuilt when the scale
 -- changes (window resize) and never while the camera merely moves.

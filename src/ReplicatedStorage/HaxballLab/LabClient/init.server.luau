@@ -652,10 +652,20 @@ setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
-GuiStadiumScene.applyTeamTheme(stadiumScene, lab:GetAttribute("TeamColorTheme"))
-lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(function()
-	GuiStadiumScene.applyTeamTheme(stadiumScene, lab:GetAttribute("TeamColorTheme"))
-end)
+local currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
+local updateTeamThemeLabels
+local function applyTeamTheme()
+    currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
+    GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
+    if stadiumRenderer and stadiumRenderer.refreshTeamTheme then
+        stadiumRenderer:refreshTeamTheme()
+    end
+    if updateTeamThemeLabels then
+        updateTeamThemeLabels()
+    end
+end
+applyTeamTheme()
+lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
 local visualOk, visualError = pcall(function()
     stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
 end)
@@ -764,9 +774,28 @@ local cameraFocus = nil
 local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
-local TEAM_NAMES = { red = "ROJO", blue = "AZUL" }
+local shownTheme = nil
+local function teamName(team)
+    if currentTeamTheme == "blackWhite" then
+        return team == "red" and "NEGRO" or "BLANCO"
+    end
+    return team == "red" and "ROJO" or "AZUL"
+end
+updateTeamThemeLabels = function()
+    redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
+    blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
+    if currentTeamTheme == "blackWhite" then
+        -- Keep the black side legible on the dark scoreboard while retaining its identity.
+        redScoreLabel.TextColor3 = Color3.fromRGB(198, 205, 197)
+        blueScoreLabel.TextColor3 = Color3.fromRGB(245, 247, 240)
+    else
+        redScoreLabel.TextColor3 = Color3.fromRGB(213, 139, 128)
+        blueScoreLabel.TextColor3 = Color3.fromRGB(143, 172, 210)
+    end
+end
+updateTeamThemeLabels()
 local function matchStatusText(phase, team, seconds, detail)
-	local name = team and TEAM_NAMES[team]
+	local name = team and teamName(team)
 	if phase == "finished" then
 		if not name then
 			return "FINAL · EMPATE"
@@ -802,8 +831,8 @@ local function updateStatus(s)
 	elseif phase ~= "finished" and clock.overtime then
 		detail = "overtime"
 	end
-	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail then
-		shownPhase, shownTeam, shownSeconds, shownDetail = phase, team, seconds, detail
+	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail or currentTeamTheme ~= shownTheme then
+		shownPhase, shownTeam, shownSeconds, shownDetail, shownTheme = phase, team, seconds, detail, currentTeamTheme
 		matchStatus = matchStatusText(phase, team, seconds, detail)
 		statusLabel.Text = matchStatus
 	end
@@ -1006,11 +1035,11 @@ RunService.RenderStepped:Connect(function(dt)
 	updateStatus(latest)
 	if latest.score.red ~= shownRed then
 		shownRed = latest.score.red
-		redScoreLabel.Text = string.format("ROJO  %d", shownRed)
+		redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed)
 	end
 	if latest.score.blue ~= shownBlue then
 		shownBlue = latest.score.blue
-		blueScoreLabel.Text = string.format("%d  AZUL", shownBlue)
+		blueScoreLabel.Text = string.format("%d  %s", shownBlue, teamName("blue"))
 	end
 
 	-- The diagnostics text is expensive to build; skip it entirely unless it is visible.
