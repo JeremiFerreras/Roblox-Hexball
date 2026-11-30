@@ -157,12 +157,12 @@ function SettingsPanel:menuButton(parent, x, y, width, height)
 	})
 	-- Hole colour = the translucent button blended over the panel behind it.
 	local gear = makeGear(button, Palette.muted, Color3.fromRGB(89, 119, 85))
-	gear.Position = UDim2.fromScale(0.13, 0.5)
-	gear.Size = UDim2.fromScale(0, 0.58)
+	gear.Position = UDim2.fromScale(0.87, 0.5)
+	gear.Size = UDim2.fromScale(0, 0.56)
 	gear.ZIndex = 4
 	local label = text(button, "Label", "CONFIGURACIÓN", 16, Palette.text, Enum.Font.GothamBold,
 		Enum.TextXAlignment.Left)
-	label.Position = UDim2.fromScale(0.26, 0)
+	label.Position = UDim2.fromScale(0.12, 0)
 	label.Size = UDim2.fromScale(0.68, 1)
 	label.TextScaled = true
 	label.ZIndex = 4
@@ -292,11 +292,11 @@ local function makeSlider(self, parent, id, label, order)
 end
 
 -- Expandable section: the header toggles an animated height change.
-local function makeSection(self, title, order, bodyHeight, build)
+local function makeSection(self, title, order, bodyHeight, build, headerWidth)
 	local container = create("Frame", self.scroll, {
 		Name = "Section_" .. title,
 		BackgroundColor3 = THEME.section,
-		BackgroundTransparency = 0.35,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Size = UDim2.new(1, 0, 0, SECTION_HEADER),
@@ -305,11 +305,13 @@ local function makeSection(self, title, order, bodyHeight, build)
 	round(container, 12)
 	local header = create("TextButton", container, {
 		Name = "Header",
-		Size = UDim2.new(1, 0, 0, SECTION_HEADER),
-		BackgroundTransparency = 1,
+		Size = UDim2.new(headerWidth or 1, 0, 0, SECTION_HEADER),
+		BackgroundColor3 = THEME.section,
+		BackgroundTransparency = 0.12,
 		Text = "",
 		AutoButtonColor = false,
 	})
+	round(header, 12)
 	local label = text(header, "Title", title, 17, Palette.text, Enum.Font.GothamBold)
 	label.Position = UDim2.new(0, 16, 0, 0)
 	label.Size = UDim2.new(1, -60, 1, 0)
@@ -327,10 +329,10 @@ local function makeSection(self, title, order, bodyHeight, build)
 	build(body)
 	local open = false
 	header.MouseEnter:Connect(function()
-		tween(container, 0.15, { BackgroundTransparency = 0.2 })
+		tween(header, 0.15, { BackgroundTransparency = 0.02 })
 	end)
 	header.MouseLeave:Connect(function()
-		tween(container, 0.15, { BackgroundTransparency = 0.35 })
+		tween(header, 0.15, { BackgroundTransparency = 0.12 })
 	end)
 	header.Activated:Connect(function()
 		open = not open
@@ -342,40 +344,88 @@ local function makeSection(self, title, order, bodyHeight, build)
 	return container
 end
 
-function SettingsPanel:_buildTeamPreference(body)
-	local prompt = text(body, "Prompt", "¿Qué colores prefieres para el partido?", 15, Palette.muted, Enum.Font.GothamMedium)
-	prompt.Position = UDim2.new(0, 16, 0, 0)
-	prompt.Size = UDim2.new(1, -32, 0, 36)
+function SettingsPanel:_buildTeamPreference(parent)
+	local row = create("Frame", parent, {
+		Name = "TeamColorPreference",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 78),
+		LayoutOrder = 1,
+	})
+	local prompt = text(row, "Prompt", "¿Qué colores prefieres para el partido?", 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -4, 0, 24)
+
+	local choices = create("Frame", row, {
+		Name = "Choices",
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundTransparency = 1,
+	})
+	create("UIListLayout", choices, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Left,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 6),
+	})
 	for index, option in ipairs(Model.TeamPreferences) do
-		local choice = create("TextButton", body, {
+		local selected = self.model:getTeamPreference() == option.id
+		local choice = create("TextButton", choices, {
 			Name = "Preference_" .. option.id,
-			Position = UDim2.fromOffset(12, 38 + (index - 1) * 36),
-			Size = UDim2.new(1, -24, 0, 32),
-			BackgroundColor3 = self.model:getTeamPreference() == option.id and Palette.button or THEME.section,
-			BackgroundTransparency = self.model:getTeamPreference() == option.id and 0 or 0.22,
+			Size = UDim2.new(1 / 3, -4, 1, 0),
+			BackgroundColor3 = THEME.section,
+			BackgroundTransparency = 0.08,
 			BorderSizePixel = 0,
 			AutoButtonColor = false,
 			Text = option.label,
-			TextColor3 = self.model:getTeamPreference() == option.id and Palette.buttonText or Palette.text,
+			TextColor3 = Palette.text,
 			Font = Enum.Font.GothamBold,
-			TextSize = 14,
+			TextSize = 12,
+			TextWrapped = true,
+			TextStrokeColor3 = Color3.fromRGB(15, 19, 17),
+			TextStrokeTransparency = 0.42,
+			LayoutOrder = index,
 		})
-		round(choice, 9)
-		local scale = create("UIScale", choice, { Scale = 1 })
-		hoverable(choice, 1.025)
+		round(choice, 10)
+		local gradient = create("UIGradient", choice, {
+			Rotation = 0,
+			Color = option.id == "redBlue"
+				and ColorSequence.new(Color3.fromRGB(180, 83, 77), Color3.fromRGB(76, 109, 163))
+				or option.id == "blackWhite"
+				and ColorSequence.new(Color3.fromRGB(34, 38, 37), Color3.fromRGB(220, 226, 215))
+				or ColorSequence.new(THEME.sectionHover, THEME.section),
+		})
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(1, 0.12),
+		})
+		local stroke = create("UIStroke", choice, {
+			Color = selected and Palette.line or Palette.muted,
+			Transparency = selected and 0.08 or 0.72,
+			Thickness = selected and 2 or 1,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		})
+		local scale = create("UIScale", choice, { Scale = selected and 1.035 or 1 })
+		choice.MouseEnter:Connect(function()
+			local active = self.model:getTeamPreference() == option.id
+			tween(scale, 0.16, { Scale = active and 1.06 or 1.025 }, Enum.EasingStyle.Back)
+		end)
+		choice.MouseLeave:Connect(function()
+			local active = self.model:getTeamPreference() == option.id
+			tween(scale, 0.16, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
+		end)
 		choice.Activated:Connect(function()
 			self.model:setTeamPreference(option.id)
 			for _, entry in ipairs(self.preferenceButtons) do
 				local active = entry.id == option.id
-				tween(entry.button, 0.18, {
-					BackgroundColor3 = active and Palette.button or THEME.section,
-					BackgroundTransparency = active and 0 or 0.22,
-					TextColor3 = active and Palette.buttonText or Palette.text,
+				tween(entry.stroke, 0.18, {
+					Transparency = active and 0.08 or 0.72,
+					Thickness = active and 2 or 1,
 				}, Enum.EasingStyle.Quint)
-				tween(entry.scale, 0.18, { Scale = active and 1.025 or 1 }, Enum.EasingStyle.Back)
+				tween(entry.scale, 0.18, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
+				tween(entry.gradient, 0.28, { Offset = active and Vector2.new(0.1, 0) or Vector2.zero }, Enum.EasingStyle.Quad)
 			end
 		end)
-		self.preferenceButtons[index] = { id = option.id, button = choice, scale = scale }
+		self.preferenceButtons[index] = { id = option.id, stroke = stroke, scale = scale, gradient = gradient }
 	end
 end
 
@@ -401,7 +451,6 @@ function SettingsPanel:_buildSounds(body)
 		makeSlider(self, body, category.id, category.label, 2 + index)
 	end
 end
-SettingsPanel.TeamPreferenceBodyHeight = 38 + #Model.TeamPreferences * 36 + 8
 SettingsPanel.SoundsBodyHeight = ROW_HEIGHT + 14 + #Model.Categories * ROW_HEIGHT + 10
 
 function SettingsPanel:_buildCodes(footer)
@@ -587,12 +636,10 @@ function SettingsPanel.new(options)
 		PaddingLeft = UDim.new(0, 14),
 		PaddingRight = UDim.new(0, 18),
 	})
-	makeSection(self, "Colores del partido", 1, SettingsPanel.TeamPreferenceBodyHeight, function(body)
-		self:_buildTeamPreference(body)
-	end)
+	self:_buildTeamPreference(self.scroll)
 	makeSection(self, "Sonidos", 2, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
-	end)
+	end, 0.68)
 
 	-- Always last: codes stay pinned at the bottom whatever sections are added above.
 	local footer = create("Frame", self.window, {
