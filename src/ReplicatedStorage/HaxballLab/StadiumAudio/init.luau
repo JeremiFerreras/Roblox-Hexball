@@ -20,11 +20,26 @@ local COOLDOWNS = {
     kickoffComplete = 1.5, kickoffTimeout = 2, matchFinished = 2,
 }
 
-local function makeSound(name)
+-- Player-facing mix (Settings > Sonidos). Every sound is routed through one category SoundGroup,
+-- and the categories sit under a master group, so sliders scale the whole mix without touching
+-- the per-cue fades. Category ids match SettingsModel.Categories.
+local GROUP_OF_SLOT = {
+    ambient = "ambient",
+    goal = "goal",
+    whistle = "whistle",
+    ball = "ball",
+    transition = "crowd",
+    reaction = "crowd",
+    shot = "crowd",
+    chant = "crowd",
+}
+
+local function makeSound(name, group)
     local sound = Instance.new("Sound")
     sound.Name = name
     sound.Volume = 0
     sound.Looped = false
+    sound.SoundGroup = group
     sound.Parent = SoundService
     return sound
 end
@@ -57,15 +72,31 @@ function Audio.new(options)
     self.intensityToken = 0
     self.boostPriority = 0
     self.boostUntil = 0
-    self.ambientSlots = { makeSound("StadiumCrowd_A"), makeSound("StadiumCrowd_B") }
+    self.masterGroup = Instance.new("SoundGroup")
+    self.masterGroup.Name = "SimpleSoccerMaster"
+    self.masterGroup.Parent = SoundService
+    self.groups = {}
+    local function groupFor(id)
+        if not self.groups[id] then
+            local group = Instance.new("SoundGroup")
+            group.Name = "SimpleSoccer_" .. id
+            group.Parent = self.masterGroup
+            self.groups[id] = group
+        end
+        return self.groups[id]
+    end
+    self.ambientSlots = {
+        makeSound("StadiumCrowd_A", groupFor(GROUP_OF_SLOT.ambient)),
+        makeSound("StadiumCrowd_B", groupFor(GROUP_OF_SLOT.ambient)),
+    }
     self.cueSlots = {
-        transition = makeSound("StadiumTransition"),
-        reaction = makeSound("StadiumCrowdReaction"),
-        shot = makeSound("StadiumShotReaction"),
-        goal = makeSound("StadiumGoalReaction"),
-        whistle = makeSound("StadiumWhistleCandidate"),
-        chant = makeSound("StadiumChant"),
-        ball = makeSound("SoccerBallImpact"),
+        transition = makeSound("StadiumTransition", groupFor(GROUP_OF_SLOT.transition)),
+        reaction = makeSound("StadiumCrowdReaction", groupFor(GROUP_OF_SLOT.reaction)),
+        shot = makeSound("StadiumShotReaction", groupFor(GROUP_OF_SLOT.shot)),
+        goal = makeSound("StadiumGoalReaction", groupFor(GROUP_OF_SLOT.goal)),
+        whistle = makeSound("StadiumWhistleCandidate", groupFor(GROUP_OF_SLOT.whistle)),
+        chant = makeSound("StadiumChant", groupFor(GROUP_OF_SLOT.chant)),
+        ball = makeSound("SoccerBallImpact", groupFor(GROUP_OF_SLOT.ball)),
     }
     -- Kicks and whistles must not wait for a download the first time they are needed.
     self:_preload({ ball = "BallImpact", whistle = "Whistles" })
@@ -549,6 +580,14 @@ function Audio:HandleEvent(kind, payload)
     return true
 end
 
+-- id is "master" or a category id ("ambient", "goal", "whistle", "ball", "crowd"); value is 0..1.
+function Audio:SetMixVolume(id, value)
+    local group = id == "master" and self.masterGroup or self.groups[id]
+    if not group or type(value) ~= "number" or value ~= value then return false end
+    group.Volume = math.clamp(value, 0, 1)
+    return true
+end
+
 function Audio:SetEnabled(enabled)
     self.enabled = enabled == true
     if not self.enabled then
@@ -566,6 +605,7 @@ function Audio:Destroy()
     self:StopAmbient(0)
     for _, sound in pairs(self.cueSlots) do sound:Stop(); sound:Destroy() end
     for _, sound in ipairs(self.ambientSlots) do sound:Stop(); sound:Destroy() end
+    self.masterGroup:Destroy()
 end
 
 return Audio

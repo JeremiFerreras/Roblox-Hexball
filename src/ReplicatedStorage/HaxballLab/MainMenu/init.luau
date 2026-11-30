@@ -150,6 +150,16 @@ end
 function MainMenu:_buildHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
+	-- While the settings window is open the whole home page recedes (scale + the window's scrim).
+	self.homeScale = create("UIScale", home, { Scale = 1 })
+	if self.options.settings then
+		self.options.settings:onToggle(function(isOpen)
+			if not self.closed then
+				tween(self.homeScale, isOpen and 0.35 or 0.25, { Scale = isOpen and 0.92 or 1 },
+					Enum.EasingStyle.Quint)
+			end
+		end)
+	end
 
 	local panel = frame(home, "MenuPanel", 0.17, 0.5, 0.3, 0.88, Palette.panel)
 	round(panel, 18)
@@ -170,8 +180,10 @@ function MainMenu:_buildHome()
 		self:showTeams()
 	end)
 
-	label(panel, "MenuHint", "Elige equipo y salta a la cancha", 0.5, 0.67, 0.82, 0.04, Palette.muted, 14,
-		Enum.Font.GothamMedium)
+	-- Settings sits where the "choose a team" hint used to be.
+	if self.options.settings then
+		self.options.settings:menuButton(panel, 0.5, 0.69, 0.74, 0.075)
+	end
 	label(panel, "Footer", "SIMPLE SOCCER GAME  ·  4V4", 0.5, 0.94, 0.82, 0.03, Palette.muted, 11,
 		Enum.Font.GothamMedium)
 

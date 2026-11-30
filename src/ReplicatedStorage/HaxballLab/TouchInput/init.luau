@@ -182,7 +182,7 @@ function TouchInput.new(parentGui, userInputService)
 
 	-- Raw touch events (not gui-processed) so the joystick works anywhere on the left side.
 	table.insert(self._connections, uis.TouchStarted:Connect(function(touch)
-		if not self.enabled then
+		if not self.enabled or self.paused then
 			return
 		end
 		local pos = touch.Position

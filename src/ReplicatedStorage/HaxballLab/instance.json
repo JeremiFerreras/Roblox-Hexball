@@ -135,10 +135,14 @@
     "ReplicatedStorage/HaxballLab/CrowdChantDirector",
     "ReplicatedStorage/HaxballLab/ShowcasePhysics",
     "ReplicatedStorage/HaxballLab/TouchInput",
-    "ReplicatedStorage/HaxballLab/BallSoundGate"
+    "ReplicatedStorage/HaxballLab/BallSoundGate",
+    "ReplicatedStorage/HaxballLab/SettingsModel",
+    "ReplicatedStorage/HaxballLab/SettingsPanel"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,

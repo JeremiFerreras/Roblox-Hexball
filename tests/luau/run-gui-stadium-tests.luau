@@ -11,6 +11,7 @@ local SealedCore = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysi
 local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Profile")
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
 local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
+local SettingsModel = require("../../src/ReplicatedStorage/HaxballLab/SettingsModel")
 
 local passed = 0
 local function check(name, condition)
@@ -93,6 +94,65 @@ do
 	check("kick button stays inside the safe area", cx + d / 2 <= 844 - 47 and cy + d / 2 <= 390 - 21 and d >= 72)
 	cx, cy, d = TouchInput.kickButtonLayout(2000, 1500, 0, 0)
 	check("kick button is capped on large screens", d <= 140)
+end
+
+-- Settings model: volumes, slider mapping and the redeemable test code.
+do
+	local model = SettingsModel.new()
+	local ids = { "master" }
+	for _, category in ipairs(SettingsModel.Categories) do
+		table.insert(ids, category.id)
+	end
+	local allFull = true
+	for _, id in ipairs(ids) do
+		allFull = allFull and model:get(id) == 1
+	end
+	check("settings: master and all sound categories start at 100%", allFull and #SettingsModel.Categories >= 4)
+	local wanted = { ambient = false, goal = false, whistle = false, ball = false }
+	for _, category in ipairs(SettingsModel.Categories) do
+		wanted[category.id] = true
+	end
+	check("settings: ambient, goal, whistle and ball-touch categories exist",
+		wanted.ambient and wanted.goal and wanted.whistle and wanted.ball)
+	local seen = {}
+	model:subscribe(function(id, value)
+		seen[id] = value
+	end)
+	check("settings: late subscribers receive current values", seen.master == 1 and seen.goal == 1)
+	check("settings: setting a volume reports a change", model:set("goal", 0.4) and model:get("goal") == 0.4)
+	check("settings: listeners are notified", seen.goal == 0.4)
+	check("settings: the same value is not a change", model:set("goal", 0.4) == false)
+	check("settings: other categories are untouched", model:get("ambient") == 1 and model:get("master") == 1)
+	model:set("master", 7)
+	check("settings: values clamp to 0..1", model:get("master") == 1)
+	model:set("master", -3)
+	check("settings: negative values clamp to 0", model:get("master") == 0)
+	model:set("master", 0 / 0)
+	check("settings: NaN falls back to the default", model:get("master") == 1)
+	check("settings: unknown ids are rejected", model:set("bogus", 0.5) == false and model:get("bogus") == nil)
+	check("slider: left end is 0", SettingsModel.sliderValue(100, 100, 200) == 0)
+	check("slider: right end is 1", SettingsModel.sliderValue(300, 100, 200) == 1)
+	check("slider: middle is 50%", near(SettingsModel.sliderValue(200, 100, 200), 0.5, 1e-9))
+	check("slider: outside the track clamps", SettingsModel.sliderValue(-50, 100, 200) == 0
+		and SettingsModel.sliderValue(900, 100, 200) == 1)
+	check("slider: values snap to 5% steps", near(SettingsModel.sliderValue(100 + 0.52 * 200, 100, 200), 0.5, 1e-9))
+	check("slider: zero-width track is safe", SettingsModel.sliderValue(5, 0, 0) == 0)
+	check("settings: percent text", SettingsModel.percentText(0.5) == "50%" and SettingsModel.percentText(1) == "100%")
+	local ok, message = SettingsModel.redeem("test")
+	check("code: 'test' works and says it worked", ok == true and message == "¡Ha funcionado!")
+	ok = SettingsModel.redeem("  TeSt  ")
+	check("code: trimmed and case-insensitive", ok == true)
+	ok, message = SettingsModel.redeem("nope")
+	check("code: unknown codes are rejected", ok == false and message == "Código no válido")
+	ok = SettingsModel.redeem("")
+	check("code: empty input is rejected", ok == false)
+	ok = SettingsModel.redeem(nil)
+	check("code: non-string input is rejected", ok == false)
+	local count = 0
+	for _ in pairs(SettingsModel.Codes) do
+		count += 1
+	end
+	check("code: only the test code exists", count == 1)
 end
 
 for _, stripe in ipairs(scene.stripes) do

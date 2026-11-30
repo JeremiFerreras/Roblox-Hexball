@@ -1,0 +1,623 @@
+-- Animated settings window: "Sonidos" accordion (master + per-category sliders) and a fixed
+-- "Códigos" footer. Opened from the main menu and from the in-game gear. Presentation only;
+-- state lives in SettingsModel and StadiumAudio applies it through SoundGroups.
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Model = require(script.Parent:WaitForChild("SettingsModel"))
+local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
+
+local SettingsPanel = {}
+SettingsPanel.__index = SettingsPanel
+
+local THEME = {
+	window = Color3.fromRGB(58, 84, 58),
+	header = Color3.fromRGB(70, 98, 68),
+	section = Color3.fromRGB(80, 110, 76),
+	sectionHover = Color3.fromRGB(92, 124, 86),
+	track = Color3.fromRGB(41, 60, 43),
+	input = Color3.fromRGB(44, 64, 46),
+	ok = Color3.fromRGB(190, 240, 150),
+	bad = Color3.fromRGB(240, 175, 155),
+}
+local ROW_HEIGHT = 46
+local SECTION_HEADER = 48
+local FOOTER_HEIGHT = 116
+
+local function create(className, parent, properties)
+	local object = Instance.new(className)
+	for key, value in pairs(properties) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+local function tween(object, seconds, goal, style, direction)
+	local animation = TweenService:Create(
+		object,
+		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
+		goal
+	)
+	animation:Play()
+	return animation
+end
+local function round(object, radius)
+	create("UICorner", object, { CornerRadius = radius and UDim.new(0, radius) or UDim.new(1, 0) })
+end
+local function text(parent, name, content, size, color, font, alignment)
+	return create("TextLabel", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Text = content,
+		TextSize = size,
+		TextColor3 = color or Palette.text,
+		Font = font or Enum.Font.GothamMedium,
+		TextXAlignment = alignment or Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+end
+
+local function isPointer(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- A gear drawn with plain frames (no image asset needed): 4 bars = 8 teeth, a body and a hole.
+local function makeGear(parent, color, holeColor)
+	local gear = create("Frame", parent, {
+		Name = "Gear",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+	})
+	create("UIAspectRatioConstraint", gear, { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Height })
+	for index = 0, 3 do
+		create("Frame", gear, {
+			Name = "Teeth" .. index,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.2, 0.98),
+			Rotation = index * 45,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+		})
+	end
+	local body = create("Frame", gear, {
+		Name = "Body",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.72, 0.72),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+	})
+	round(body)
+	local hole = create("Frame", gear, {
+		Name = "Hole",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.3, 0.3),
+		BackgroundColor3 = holeColor,
+		BorderSizePixel = 0,
+	})
+	round(hole)
+	return gear
+end
+
+-- Grows while hovered/touched/selected and spins the gear; shrinks back when it leaves.
+local function hoverable(button, grow, gear)
+	local scale = create("UIScale", button, { Scale = 1 })
+	local function set(on)
+		tween(scale, 0.18, { Scale = on and grow or 1 }, Enum.EasingStyle.Back)
+		if gear then
+			tween(gear, 0.4, { Rotation = on and 90 or 0 }, Enum.EasingStyle.Quad)
+		end
+	end
+	button.MouseEnter:Connect(function()
+		set(true)
+	end)
+	button.MouseLeave:Connect(function()
+		set(false)
+	end)
+	button.SelectionGained:Connect(function()
+		set(true)
+	end)
+	button.SelectionLost:Connect(function()
+		set(false)
+	end)
+	button.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			set(true)
+		end
+	end)
+	button.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			set(false)
+		end
+	end)
+end
+
+-- Button under "JUGAR": quiet green (same family as the panel, no contrast) with a gear beside the label.
+function SettingsPanel:menuButton(parent, x, y, width, height)
+	local button = create("TextButton", parent, {
+		Name = "SettingsButton",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(width, height),
+		BackgroundColor3 = Palette.quiet,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 3,
+	})
+	round(button, 12)
+	create("UIStroke", button, {
+		Color = Palette.line,
+		Transparency = 0.7,
+		Thickness = 1.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	-- Hole colour = the translucent button blended over the panel behind it.
+	local gear = makeGear(button, Palette.muted, Color3.fromRGB(89, 119, 85))
+	gear.Position = UDim2.fromScale(0.13, 0.5)
+	gear.Size = UDim2.fromScale(0, 0.58)
+	gear.ZIndex = 4
+	local label = text(button, "Label", "CONFIGURACIÓN", 16, Palette.text, Enum.Font.GothamBold,
+		Enum.TextXAlignment.Left)
+	label.Position = UDim2.fromScale(0.26, 0)
+	label.Size = UDim2.fromScale(0.68, 1)
+	label.TextScaled = true
+	label.ZIndex = 4
+	create("UITextSizeConstraint", label, { MinTextSize = 11, MaxTextSize = 18 })
+	hoverable(button, 1.1, gear)
+	button.Activated:Connect(function()
+		self:toggle()
+	end)
+	return button
+end
+
+-- Round topbar-style button for the match HUD (sits beside Roblox's own chat icon).
+function SettingsPanel:gameButton(parent, position)
+	local button = create("TextButton", parent, {
+		Name = "SettingsGear",
+		Position = position,
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundColor3 = Color3.fromRGB(25, 27, 29),
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 5,
+	})
+	round(button)
+	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(25, 27, 29))
+	gear.Position = UDim2.fromScale(0.5, 0.5)
+	gear.Size = UDim2.fromScale(0, 0.52)
+	gear.ZIndex = 6
+	hoverable(button, 1.15, gear)
+	button.Activated:Connect(function()
+		self:toggle()
+	end)
+	return button
+end
+
+local function makeSlider(self, parent, id, label, order)
+	local row = create("Frame", parent, {
+		Name = "Slider_" .. id,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
+		LayoutOrder = order,
+	})
+	local name = text(row, "Name", label, 15, Palette.text, id == "master" and Enum.Font.GothamBold or nil)
+	name.Position = UDim2.new(0, 16, 0, 0)
+	name.Size = UDim2.new(0.34, -16, 1, 0)
+	local track = create("Frame", row, {
+		Name = "Track",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0.38, 0, 0.5, 0),
+		Size = UDim2.new(0.62, -74, 0, 8),
+		BackgroundColor3 = THEME.track,
+		BorderSizePixel = 0,
+	})
+	round(track)
+	local fill = create("Frame", track, {
+		Name = "Fill",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Palette.button,
+		BorderSizePixel = 0,
+	})
+	round(fill)
+	local knob = create("Frame", track, {
+		Name = "Knob",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(20, 20),
+		BackgroundColor3 = Palette.text,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	round(knob)
+	local knobScale = create("UIScale", knob, { Scale = 1 })
+	local value = text(row, "Value", "100%", 14, Palette.muted, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+	value.AnchorPoint = Vector2.new(1, 0.5)
+	value.Position = UDim2.new(1, -14, 0.5, 0)
+	value.Size = UDim2.fromOffset(50, 20)
+	-- Generous invisible hit area so thumbs can grab the slider.
+	local hit = create("TextButton", track, {
+		Name = "Hit",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, 24, 0, 40),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	})
+
+	local dragging = false
+	local function apply(x)
+		self.model:set(id, Model.sliderValue(x, track.AbsolutePosition.X, track.AbsoluteSize.X))
+	end
+	hit.InputBegan:Connect(function(input)
+		if isPointer(input) then
+			dragging = true
+			self.scroll.ScrollingEnabled = false
+			tween(knobScale, 0.12, { Scale = 1.25 })
+			apply(input.Position.X)
+		end
+	end)
+	table.insert(self.connections, UserInputService.InputChanged:Connect(function(input)
+		if
+			dragging
+			and (
+				input.UserInputType == Enum.UserInputType.MouseMovement
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
+			apply(input.Position.X)
+		end
+	end))
+	table.insert(self.connections, UserInputService.InputEnded:Connect(function(input)
+		if dragging and isPointer(input) then
+			dragging = false
+			self.scroll.ScrollingEnabled = true
+			tween(knobScale, 0.12, { Scale = 1 })
+		end
+	end))
+	self.model:subscribe(function(changed, current)
+		if changed == id then
+			fill.Size = UDim2.fromScale(current, 1)
+			knob.Position = UDim2.fromScale(current, 0.5)
+			value.Text = Model.percentText(current)
+		end
+	end)
+	return row
+end
+
+-- Expandable section: the header toggles an animated height change.
+local function makeSection(self, title, order, bodyHeight, build)
+	local container = create("Frame", self.scroll, {
+		Name = "Section_" .. title,
+		BackgroundColor3 = THEME.section,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, SECTION_HEADER),
+		LayoutOrder = order,
+	})
+	round(container, 12)
+	local header = create("TextButton", container, {
+		Name = "Header",
+		Size = UDim2.new(1, 0, 0, SECTION_HEADER),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	})
+	local label = text(header, "Title", title, 17, Palette.text, Enum.Font.GothamBold)
+	label.Position = UDim2.new(0, 16, 0, 0)
+	label.Size = UDim2.new(1, -60, 1, 0)
+	local chevron = text(header, "Chevron", ">", 20, Palette.muted, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	chevron.AnchorPoint = Vector2.new(0.5, 0.5)
+	chevron.Position = UDim2.new(1, -26, 0.5, 0)
+	chevron.Size = UDim2.fromOffset(24, 24)
+	local body = create("Frame", container, {
+		Name = "Body",
+		Position = UDim2.fromOffset(0, SECTION_HEADER),
+		Size = UDim2.new(1, 0, 0, bodyHeight),
+		BackgroundTransparency = 1,
+	})
+	create("UIListLayout", body, { SortOrder = Enum.SortOrder.LayoutOrder })
+	build(body)
+	local open = false
+	header.MouseEnter:Connect(function()
+		tween(container, 0.15, { BackgroundTransparency = 0.2 })
+	end)
+	header.MouseLeave:Connect(function()
+		tween(container, 0.15, { BackgroundTransparency = 0.35 })
+	end)
+	header.Activated:Connect(function()
+		open = not open
+		tween(container, 0.3, {
+			Size = UDim2.new(1, 0, 0, SECTION_HEADER + (open and bodyHeight or 0)),
+		}, Enum.EasingStyle.Quint)
+		tween(chevron, 0.3, { Rotation = open and 90 or 0 }, Enum.EasingStyle.Quint)
+	end)
+	return container
+end
+
+function SettingsPanel:_buildSounds(body)
+	makeSlider(self, body, Model.Master.id, Model.Master.label, 1)
+	-- A 1px line centred in a 14px spacer separates the master slider from the categories.
+	local spacer = create("Frame", body, {
+		Name = "Spacer",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 14),
+		LayoutOrder = 2,
+	})
+	create("Frame", spacer, {
+		Name = "Divider",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = Palette.line,
+		BackgroundTransparency = 0.8,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -32, 0, 1),
+	})
+	for index, category in ipairs(Model.Categories) do
+		makeSlider(self, body, category.id, category.label, 2 + index)
+	end
+end
+SettingsPanel.SoundsBodyHeight = ROW_HEIGHT + 14 + #Model.Categories * ROW_HEIGHT + 10
+
+function SettingsPanel:_buildCodes(footer)
+	create("Frame", footer, {
+		Name = "TopLine",
+		BackgroundColor3 = Palette.line,
+		BackgroundTransparency = 0.8,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 1),
+	})
+	local title = text(footer, "Title", "CÓDIGOS", 14, Palette.muted, Enum.Font.GothamBold)
+	title.Position = UDim2.fromOffset(16, 10)
+	title.Size = UDim2.new(1, -32, 0, 20)
+	local box = create("TextBox", footer, {
+		Name = "CodeBox",
+		Position = UDim2.fromOffset(16, 36),
+		Size = UDim2.new(1, -140, 0, 40),
+		BackgroundColor3 = THEME.input,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		PlaceholderText = "Escribe un código",
+		PlaceholderColor3 = Palette.muted,
+		Text = "",
+		TextColor3 = Palette.text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	round(box, 10)
+	create("UIPadding", box, { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) })
+	local redeem = create("TextButton", footer, {
+		Name = "RedeemButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 36),
+		Size = UDim2.fromOffset(104, 40),
+		BackgroundColor3 = Palette.button,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "CANJEAR",
+		TextColor3 = Palette.buttonText,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+	})
+	round(redeem, 10)
+	hoverable(redeem, 1.06)
+	local message = text(footer, "Message", "", 15, THEME.ok, Enum.Font.GothamBold)
+	message.Position = UDim2.fromOffset(16, 82)
+	message.Size = UDim2.new(1, -32, 0, 24)
+	message.TextTransparency = 1
+	local token = 0
+	local function submit()
+		local ok, result = Model.redeem(box.Text)
+		token += 1
+		local mine = token
+		message.Text = result
+		message.TextColor3 = ok and THEME.ok or THEME.bad
+		message.TextTransparency = 1
+		tween(message, 0.25, { TextTransparency = 0 })
+		task.delay(3.2, function()
+			if token == mine then
+				tween(message, 0.5, { TextTransparency = 1 })
+			end
+		end)
+	end
+	redeem.Activated:Connect(submit)
+	box.FocusLost:Connect(function(enterPressed)
+		if enterPressed then
+			submit()
+		end
+	end)
+end
+
+function SettingsPanel:_layout()
+	local viewport = self.gui.AbsoluteSize
+	if viewport.X <= 0 or viewport.Y <= 0 then
+		return
+	end
+	local width = viewport.X < 720 and viewport.X * 0.92 or math.clamp(viewport.X * 0.44, 380, 560)
+	local height = math.clamp(viewport.Y * 0.86, 250, 640)
+	self.window.Size = UDim2.fromOffset(width, math.min(height, viewport.Y - 8))
+end
+
+function SettingsPanel.new(options)
+	local self = setmetatable({
+		model = options.model or Model.new(),
+		isOpen = false,
+		listeners = {},
+		connections = {},
+		token = 0,
+	}, SettingsPanel)
+
+	self.gui = create("ScreenGui", options.playerGui, {
+		Name = "SimpleSoccerSettings",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 40,
+		Enabled = false,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	})
+	-- Clicking outside the window closes it; the scrim also keeps clicks off the menu behind.
+	self.scrim = create("TextButton", self.gui, {
+		Name = "Scrim",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(14, 24, 16),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 1,
+	})
+	self.scrim.Activated:Connect(function()
+		self:close()
+	end)
+
+	self.window = create("CanvasGroup", self.gui, {
+		Name = "Window",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(480, 480),
+		BackgroundColor3 = THEME.window,
+		BorderSizePixel = 0,
+		GroupTransparency = 1,
+		ZIndex = 2,
+	})
+	round(self.window, 18)
+	create("UIStroke", self.window, {
+		Color = Palette.line,
+		Transparency = 0.7,
+		Thickness = 1.4,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	self.windowScale = create("UIScale", self.window, { Scale = 0.9 })
+
+	local header = create("Frame", self.window, {
+		Name = "Header",
+		Size = UDim2.new(1, 0, 0, 56),
+		BackgroundColor3 = THEME.header,
+		BorderSizePixel = 0,
+	})
+	local headerGear = makeGear(header, Palette.muted, THEME.header)
+	headerGear.Position = UDim2.new(0, 34, 0.5, 0)
+	headerGear.Size = UDim2.fromScale(0, 0.5)
+	local title = text(header, "Title", "CONFIGURACIÓN", 20, Palette.text, Enum.Font.GothamBlack)
+	title.Position = UDim2.fromOffset(64, 0)
+	title.Size = UDim2.new(1, -130, 1, 0)
+	local close = create("TextButton", header, {
+		Name = "CloseButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(38, 38),
+		BackgroundColor3 = Palette.quiet,
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "X",
+		TextColor3 = Palette.text,
+		Font = Enum.Font.GothamBold,
+		TextSize = 16,
+	})
+	round(close)
+	hoverable(close, 1.12)
+	close.Activated:Connect(function()
+		self:close()
+	end)
+
+	self.scroll = create("ScrollingFrame", self.window, {
+		Name = "Sections",
+		Position = UDim2.fromOffset(0, 56),
+		Size = UDim2.new(1, 0, 1, -(56 + FOOTER_HEIGHT)),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = Palette.line,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+	})
+	create("UIListLayout", self.scroll, { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) })
+	create("UIPadding", self.scroll, {
+		PaddingTop = UDim.new(0, 12),
+		PaddingBottom = UDim.new(0, 12),
+		PaddingLeft = UDim.new(0, 14),
+		PaddingRight = UDim.new(0, 18),
+	})
+	makeSection(self, "Sonidos", 1, SettingsPanel.SoundsBodyHeight, function(body)
+		self:_buildSounds(body)
+	end)
+
+	-- Always last: codes stay pinned at the bottom whatever sections are added above.
+	local footer = create("Frame", self.window, {
+		Name = "Codes",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, FOOTER_HEIGHT),
+		BackgroundColor3 = THEME.header,
+		BackgroundTransparency = 0.4,
+		BorderSizePixel = 0,
+	})
+	self:_buildCodes(footer)
+
+	table.insert(self.connections, self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_layout()
+	end))
+	self:_layout()
+	return self
+end
+
+-- listener(isOpen) is called on every open/close (menu shrinks, touch controls pause...).
+function SettingsPanel:onToggle(listener)
+	table.insert(self.listeners, listener)
+end
+
+function SettingsPanel:open()
+	if self.isOpen then
+		return
+	end
+	self.isOpen = true
+	self.token += 1
+	self.gui.Enabled = true
+	self:_layout()
+	tween(self.scrim, 0.25, { BackgroundTransparency = 0.4 })
+	tween(self.window, 0.22, { GroupTransparency = 0 })
+	tween(self.windowScale, 0.34, { Scale = 1 }, Enum.EasingStyle.Back)
+	for _, listener in ipairs(self.listeners) do
+		listener(true)
+	end
+end
+
+function SettingsPanel:close()
+	if not self.isOpen then
+		return
+	end
+	self.isOpen = false
+	self.token += 1
+	local mine = self.token
+	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
+	tween(self.window, 0.18, { GroupTransparency = 1 })
+	tween(self.windowScale, 0.2, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	for _, listener in ipairs(self.listeners) do
+		listener(false)
+	end
+	task.delay(0.24, function()
+		if self.token == mine then
+			self.gui.Enabled = false
+		end
+	end)
+end
+
+function SettingsPanel:toggle()
+	if self.isOpen then
+		self:close()
+	else
+		self:open()
+	end
+end
+
+return SettingsPanel

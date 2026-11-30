@@ -22,6 +22,10 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 - **Moving the demos to new physics (optional):** copy the live sources over the three sealed `init.luau` files, run `python tools/showcase_seal.py --reseal` and then the tests; plays that no longer score need to be retuned.
 - **Loading screen:** a short ReplicatedFirst loader in the menu palette that closes as soon as the menu is ready.
 
+### Settings window
+
+A gear button under **JUGAR** (menu) and beside the chat icon (match HUD) opens an animated settings window (`SettingsPanel`): the home page recedes behind a dimming scrim, the window scales/fades in. **Sonidos** expands to a master slider plus Ambiente, Goles, Silbato, Toque de balón and Hinchada sliders. These drive `SoundGroup`s created in `StadiumAudio` (`Audio:SetMixVolume`), so cue fades are untouched. A **Códigos** footer is always last; the only code today is `test` ("¡Ha funcionado!", see `SettingsModel.Codes`). Volumes last for the session (no DataStore yet). Roblox cannot blur GUI layers, so the background is dimmed and shrunk instead.
+
 ### Mobile / touch
 
 On touch-only devices (`TouchEnabled` and no keyboard) `TouchInput` adds a floating thumbstick (left 55% of the screen) and a large kick button (bottom right, inside the device safe area). The stick is quantized to the same 8 directions as the keyboard (deadzone + hysteresis, so the wire format and prediction are unchanged); keyboard/gamepad and touch are merged. The default Roblox touch controls are disabled, the match forces landscape, and the scoreboard shrinks on narrow screens. The direction math is covered by the plain-Luau tests; try the GUI in Studio's device emulator.

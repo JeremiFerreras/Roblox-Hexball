@@ -169,11 +169,28 @@ if TouchInput.isTouchDevice(UserInputService) then
 end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
 local StadiumAudio = require(lab:WaitForChild("StadiumAudio"))
+local SettingsModel = require(lab:WaitForChild("SettingsModel"))
+local SettingsPanel = require(lab:WaitForChild("SettingsPanel"))
 local CrowdChantDirector = require(lab:WaitForChild("CrowdChantDirector"))
 -- Developer tooling (debug panel, probes and status attributes) exists only behind this flag.
 local showDiagnostics = lab:GetAttribute("EnableSimpleSoccerDiagnostics") == true
 local stadiumAudio = StadiumAudio.new({ diagnostics = showDiagnostics })
 local chantDirector = CrowdChantDirector.new(stadiumAudio)
+-- Settings: the model holds the volumes; the audio module applies them through SoundGroups.
+local settingsModel = SettingsModel.new()
+settingsModel:subscribe(function(id, value)
+    stadiumAudio:SetMixVolume(id, value)
+end)
+local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("PlayerGui"), model = settingsModel })
+-- Touch controls must not steer the player while a finger is working the settings window.
+settingsPanel:onToggle(function(isOpen)
+    if touchControls then
+        if isOpen then
+            touchControls:release()
+        end
+        touchControls.paused = isOpen
+    end
+end)
 processStadiumEvent = function(kind, payload)
     local ok, failure = pcall(function()
         stadiumAudio:HandleEvent(kind, payload)
@@ -418,6 +435,12 @@ end
 hudScale.Parent = hudPanel
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudScale)
 updateHudScale()
+-- Gear beside Roblox's own chat icon (top-left, same height as the topbar buttons).
+do
+    local guiInset = game:GetService("GuiService"):GetGuiInset()
+    local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
+    settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, top))
+end
 local hudCorner = Instance.new("UICorner")
 hudCorner.CornerRadius = UDim.new(0, 10)
 hudCorner.Parent = hudPanel
@@ -609,6 +632,7 @@ else
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     mainMenu = MainMenu.new({
         playerGui = player:WaitForChild("PlayerGui"),
+        settings = settingsPanel,
         lab = lab,
         scene = stadiumScene,
         sceneApi = GuiStadiumScene,
