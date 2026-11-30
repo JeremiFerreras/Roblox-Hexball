@@ -270,7 +270,6 @@ function Renderer:refreshTeamTheme()
     end
     for _, entry in ipairs(self.postFrames) do
         entry.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, entry.source.fill)
-        entry.border.Color = colorFrom(self.ui, self.scene.palette, entry.source.stroke)
     end
     for slot, token in ipairs(self.playerTokens) do
         local team = token.team or (slot <= self.scene.playersPerTeam and "red" or "blue")
