@@ -47,7 +47,8 @@ python3 sim/run.py smoke mobile                     # solo algunos escenarios
 
 Sin Luau instalado: hacer push; el workflow **Simulate game** ejecuta todo en GitHub Actions y deja el
 informe en el resumen de la ejecución, con capturas, videos y gráficas en el artefacto
-`simulation-report`. También se puede lanzar a mano (*Run workflow*) eligiendo escenarios.
+`simulation-report`. El botón *Run workflow* (lanzarlo a mano eligiendo escenarios) solo aparece en
+GitHub cuando `simulate.yml` existe también en `main`, la rama por defecto.
 
 ## Reglas
 
