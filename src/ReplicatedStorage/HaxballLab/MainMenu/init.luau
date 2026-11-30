@@ -89,7 +89,7 @@ local function label(parent, name, text, x, y, width, height, color, maxSize, fo
 		TextWrapped = true,
 		ZIndex = 3,
 	})
-	create("UITextSizeConstraint", item, { MinTextSize = 8, MaxTextSize = maxSize })
+	create("UITextSizeConstraint", item, { MinTextSize = 11, MaxTextSize = maxSize })
 	return item
 end
 
@@ -117,7 +117,7 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 		TextScaled = true,
 		ZIndex = 3,
 	})
-	create("UITextSizeConstraint", item, { MinTextSize = 9, MaxTextSize = maxSize })
+	create("UITextSizeConstraint", item, { MinTextSize = 12, MaxTextSize = maxSize })
 	round(item, 12)
 	local scale = create("UIScale", item, { Scale = 1 })
 	local function animate(size, color)

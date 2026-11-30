@@ -133,6 +133,32 @@ if not moveAction or not kickAction then
     setBootStage("ERROR", "Faltan acciones de control", "Se requieren Move y Kick")
     error("Simple Soccer: Move/Kick input actions did not replicate")
 end
+
+-- Touch devices (phones/tablets without a keyboard) get an on-screen stick + kick button.
+-- Keyboard/gamepad keep using the Input Action System; both sources are merged.
+local UserInputService = game:GetService("UserInputService")
+local TouchInput = require(lab:WaitForChild("TouchInput"))
+local touchControls = nil
+if TouchInput.isTouchDevice(UserInputService) then
+    -- The default Roblox thumbstick/jump button would fight our own controls.
+    task.spawn(function()
+        local scripts = player:WaitForChild("PlayerScripts", 20)
+        local module = scripts and scripts:WaitForChild("PlayerModule", 20)
+        if module then
+            pcall(function()
+                require(module):GetControls():Disable()
+            end)
+        end
+    end)
+    local touchGui = Instance.new("ScreenGui")
+    touchGui.Name = "SimpleSoccerTouch"
+    touchGui.ResetOnSpawn = false
+    touchGui.IgnoreGuiInset = true
+    touchGui.DisplayOrder = 30
+    touchGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+    touchGui.Parent = player:WaitForChild("PlayerGui")
+    touchControls = TouchInput.new(touchGui, UserInputService)
+end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
 local StadiumAudio = require(lab:WaitForChild("StadiumAudio"))
 local CrowdChantDirector = require(lab:WaitForChild("CrowdChantDirector"))
@@ -192,6 +218,15 @@ hudPanel.BackgroundColor3 = Color3.fromRGB(36, 57, 43)
 hudPanel.BackgroundTransparency = 0.10
 hudPanel.BorderSizePixel = 0
 hudPanel.Parent = matchHud
+-- Narrow phone screens: shrink the fixed-size scoreboard instead of letting it crowd the pitch.
+local hudScale = Instance.new("UIScale")
+local function updateHudScale()
+    local width = matchHud.AbsoluteSize.X
+    hudScale.Scale = width > 0 and math.clamp(width / 820, 0.72, 1) or 1
+end
+hudScale.Parent = hudPanel
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudScale)
+updateHudScale()
 local hudCorner = Instance.new("UICorner")
 hudCorner.CornerRadius = UDim.new(0, 10)
 hudCorner.Parent = hudPanel
@@ -600,14 +635,26 @@ local function sendCoreInput(move, kick, now)
 	return command
 end
 
-local function onKickEdge(kick)
-	if not (latest and latest.coreMode and ownSlot) then
-		return
-	end
+-- Keyboard/gamepad move merged with the touch stick (touch wins while a finger is on it).
+local function readMove()
 	local move = readAction(moveAction, Vector2.zero)
 	if typeof(move) ~= "Vector2" then
 		move = Vector2.zero
 	end
+	if touchControls and (touchControls.moveX ~= 0 or touchControls.moveY ~= 0) then
+		return Vector2.new(touchControls.moveX, touchControls.moveY)
+	end
+	return move
+end
+local function readKick()
+	return readAction(kickAction, false) == true or (touchControls ~= nil and touchControls.kick)
+end
+
+local function onKickEdge(kick)
+	if not (latest and latest.coreMode and ownSlot) then
+		return
+	end
+	local move = readMove()
 	local command = sendCoreInput(move, kick, os.clock())
 	if command then
 		prediction:recordKickEdge(command.mask)
@@ -618,8 +665,13 @@ kickAction.Pressed:Connect(function()
 	onKickEdge(true)
 end)
 kickAction.Released:Connect(function()
-	onKickEdge(false)
+	onKickEdge(readKick())
 end)
+if touchControls then
+	touchControls.onKick = function(down)
+		onKickEdge(down or readAction(kickAction, false) == true)
+	end
+end
 
 -- Camera focus is eased in logical space (frame-rate independent) and then clamped to the
 -- stadium by the renderer, so teleports after goals glide and walls never reveal empty space.
@@ -628,11 +680,8 @@ local cameraFocus = nil
 local shownRed, shownBlue, shownStatus = nil, nil, nil
 
 RunService.RenderStepped:Connect(function(dt)
-	local move = readAction(moveAction, Vector2.zero)
-	if typeof(move) ~= "Vector2" then
-		move = Vector2.zero
-	end
-	local kick = readAction(kickAction, false) == true
+	local move = readMove()
+	local kick = readKick()
 	local now = os.clock()
 	if mainMenu and not ownSlot then
 		mainMenu:update(dt)
@@ -646,6 +695,13 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 			if matchHud then
 				matchHud.Enabled = true
+			end
+			if touchControls then
+				-- The pitch is landscape; the menu may have been used in portrait.
+				pcall(function()
+					player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+				end)
+				touchControls:setEnabled(true)
 			end
 		end)
 		setBootStage("READY", "Conectado · partida 4v4 sincronizada")

@@ -10,6 +10,7 @@ local Plays = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePlays")
 local SealedCore = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Core")
 local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Profile")
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
+local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
 
 local passed = 0
 local function check(name, condition)
@@ -42,6 +43,57 @@ check("goal posts match reference RGB", table.concat(scene.palette.post, ",") ==
 check("center circle uses the 75-unit reference radius", #scene.circles == 1 and scene.circles[1].radius == 75)
 check("diagonal stripes are generated in a bounded count", #scene.stripes >= 18 and #scene.stripes <= 24)
 check("pitch and goal markings are generated", #scene.lines >= 20)
+
+-- Touch stick: 8-direction quantization with a deadzone and hysteresis (screen y grows downward).
+do
+	local R = 60
+	local function dir(dx, dy, prev)
+		local x, y, idx = TouchInput.direction(dx, dy, R, prev)
+		return x, y, idx
+	end
+	local x, y = dir(40, 0)
+	check("touch stick: right drag moves +X", x == 1 and y == 0)
+	x, y = dir(-40, 0)
+	check("touch stick: left drag moves -X", x == -1 and y == 0)
+	x, y = dir(0, -40)
+	check("touch stick: dragging up equals the W key (+Y)", x == 0 and y == 1)
+	x, y = dir(0, 40)
+	check("touch stick: dragging down is -Y", x == 0 and y == -1)
+	x, y = dir(30, -30)
+	check("touch stick: up-right diagonal", x == 1 and y == 1)
+	x, y = dir(-30, 30)
+	check("touch stick: down-left diagonal", x == -1 and y == -1)
+	x, y = dir(5, 5)
+	check("touch stick: deadzone ignores tiny drags", x == 0 and y == 0)
+	local _, _, idx = dir(40, 0)
+	x, y = dir(0.2 * R, 0, idx)
+	check("touch stick: release zone is smaller than the start zone", x == 1)
+	x, y = dir(0.1 * R, 0, idx)
+	check("touch stick: finger back near the centre stops", x == 0 and y == 0)
+	-- Hysteresis: just past the 22.5 degree boundary the previous direction is kept (no flicker).
+	local _, _, right = dir(40, 0)
+	x, y = dir(40, -19, right) -- about 25 degrees
+	check("touch stick: hysteresis keeps the previous direction near a boundary", x == 1 and y == 0)
+	x, y = dir(40, -40, right) -- 45 degrees: clearly the diagonal
+	check("touch stick: a clear turn changes direction", x == 1 and y == 1)
+	x, y = dir(40, -19)
+	check("touch stick: without history the same angle picks the nearer diagonal", x == 1 and y == 1)
+	local ok = true
+	for deg = 0, 359, 3 do
+		local a = math.rad(deg)
+		local mx, my = dir(math.cos(a) * 50, -math.sin(a) * 50)
+		local mask = Codec.mask(mx, my, false)
+		ok = ok and (mx ~= 0 or my ~= 0) and bit32.band(mask, 3) ~= 3 and bit32.band(mask, 12) ~= 12
+			and Codec.input(mask).x == mx and Codec.input(mask).y == my
+	end
+	check("touch stick: every angle yields a valid wire mask that decodes back", ok)
+	local fx, fy, fd = dir(0 / 0, 10)
+	check("touch stick: NaN input is neutral", fx == 0 and fy == 0 and fd == nil)
+	local cx, cy, d = TouchInput.kickButtonLayout(844, 390, 47, 21)
+	check("kick button stays inside the safe area", cx + d / 2 <= 844 - 47 and cy + d / 2 <= 390 - 21 and d >= 72)
+	cx, cy, d = TouchInput.kickButtonLayout(2000, 1500, 0, 0)
+	check("kick button is capped on large screens", d <= 140)
+end
 
 for _, stripe in ipairs(scene.stripes) do
     check("stripe endpoints remain inside grass: " .. stripe.id,

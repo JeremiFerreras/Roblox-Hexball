@@ -133,10 +133,12 @@
     "ReplicatedStorage/HaxballLab/StadiumAudioCatalog",
     "ReplicatedStorage/HaxballLab/StadiumAudio",
     "ReplicatedStorage/HaxballLab/CrowdChantDirector",
-    "ReplicatedStorage/HaxballLab/ShowcasePhysics"
+    "ReplicatedStorage/HaxballLab/ShowcasePhysics",
+    "ReplicatedStorage/HaxballLab/TouchInput"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
