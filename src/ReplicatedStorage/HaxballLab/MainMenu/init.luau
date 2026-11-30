@@ -308,7 +308,7 @@ function MainMenu:_buildLobby()
 	self.lobbyStatus = label(floor, "LobbyStatus", "", 0.43, 0.55, 0.38, 0.07, rgb(66, 48, 34), 16)
 	if self.options.settings then
 		local inset = game:GetService("GuiService"):GetGuiInset()
-		self.options.settings:gameButton(page, UDim2.fromOffset(112, math.max(4, math.floor((inset.Y - 44) / 2))))
+		self.options.settings:gameButton(page, UDim2.fromOffset(112, inset.Y + 4))
 	end
 end
 
