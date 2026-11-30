@@ -13,6 +13,8 @@ import sys
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+# A class the game depends on; a dump without it is older than the game.
+SENTINEL_CLASS = "UnreliableRemoteEvent"
 
 
 def fetch(url):
@@ -21,21 +23,31 @@ def fetch(url):
         return response.read()
 
 
+def version_dump():
+    """Dump of the Studio release Roblox is shipping right now."""
+    info = json.loads(fetch("https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64"))
+    return "https://setup.rbxcdn.com/%s-API-Dump.json" % info["clientVersionUpload"]
+
+
+def mirror_dump():
+    return "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/API-Dump.json"
+
+
 def load_dump(path):
     if path:
         return json.loads(pathlib.Path(path).read_text(encoding="utf-8")), str(path)
     failures = []
-    try:
-        version = fetch("https://setup.rbxcdn.com/versionQTStudio").decode().strip()
-        url = "https://setup.rbxcdn.com/%s-API-Dump.json" % version
-        return json.loads(fetch(url)), url
-    except Exception as error:  # noqa: BLE001 - any network problem falls through to the mirror
-        failures.append(str(error))
-    try:
-        url = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/API-Dump.json"
-        return json.loads(fetch(url)), url
-    except Exception as error:  # noqa: BLE001
-        failures.append(str(error))
+    for source in (version_dump, mirror_dump):
+        try:
+            url = source()
+            dump = json.loads(fetch(url))
+            # Roblox still serves outdated dumps from some old addresses; validating against one
+            # would pass or fail for the wrong reasons.
+            if not any(entry["Name"] == SENTINEL_CLASS for entry in dump["Classes"]):
+                raise ValueError("%s is outdated (no %s)" % (url, SENTINEL_CLASS))
+            return dump, url
+        except Exception as error:  # noqa: BLE001 - any problem falls through to the next source
+            failures.append(str(error))
     raise RuntimeError("; ".join(failures))
 
 
