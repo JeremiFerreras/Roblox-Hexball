@@ -386,6 +386,13 @@ check("global black-white theme recolours the red side charcoal",
 check("global black-white theme recolours the blue side white",
     mountedRenderer.playerTokens[5].frame.BackgroundColor3.R == 232
     and mountedRenderer.goalZoneFrames[2].frame.BackgroundColor3.R == 232)
+local blackPost, whitePost
+for _, entry in ipairs(mountedRenderer.postFrames) do
+    if entry.source.x < 0 then blackPost = entry.frame else whitePost = entry.frame end
+end
+check("goal posts use the shared black-white team palette",
+    blackPost ~= nil and blackPost.BackgroundColor3.R == 35
+    and whitePost ~= nil and whitePost.BackgroundColor3.R == 232)
 local blackGoalLine, whiteGoalLine
 for _, entry in ipairs(mountedRenderer.lineFrames) do
     if entry.source.id == "goal-mouth-left" then blackGoalLine = entry.frame end
