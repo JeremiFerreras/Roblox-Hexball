@@ -172,6 +172,23 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         table.insert(self.stripeFrames, { frame = frame, source = stripe })
     end
 
+    -- Faint team-coloured floor inside each goal; sits under the lines and posts.
+    self.goalZoneFrames = {}
+    for _, zone in ipairs(scene.goalZones or {}) do
+        local frame = create(ui, "Frame", self.world, {
+            Name = zone.id,
+            AnchorPoint = ui.vector(0, 0),
+            BackgroundColor3 = colorFrom(ui, scene.palette, zone.team),
+            BackgroundTransparency = 0.72,
+            BorderSizePixel = 0,
+            Position = ui.offset(0, 0),
+            Size = ui.offset(0, 0),
+            Visible = false,
+            ZIndex = 3,
+        })
+        table.insert(self.goalZoneFrames, { frame = frame, source = zone })
+    end
+
     self.lineFrames = {}
     for _, line in ipairs(scene.lines) do
         local frame = makeLine(ui, self.world, line.id,
@@ -267,6 +284,13 @@ function Renderer:_placeStatic(layout)
             line.a.x * scale, -line.a.y * scale,
             line.b.x * scale, -line.b.y * scale,
             line.thickness * scale)
+    end
+
+    for _, entry in ipairs(self.goalZoneFrames) do
+        local zone = entry.source
+        entry.frame.Position = self.ui.offset(zone.minX * scale, -zone.maxY * scale)
+        entry.frame.Size = self.ui.offset((zone.maxX - zone.minX) * scale, (zone.maxY - zone.minY) * scale)
+        entry.frame.Visible = true
     end
 
     local circle = self.scene.circles[1]

@@ -41,6 +41,14 @@ Profile.Goals = {
     scoringTeams = { left = "blue", right = "red" },
 }
 
+-- Match length and ending rules (seconds). Used by the server (MatchTiming.config) and the HUD clock.
+Profile.MatchRules = {
+    timeLimitSeconds = 270, -- 4:30 of ball-in-play time
+    overtimeSeconds = 60,   -- tied at the limit: golden goal for one minute, then a draw
+    mercyLead = 5,          -- a lead of 5 goals or more (5-0) wins at once
+    restartSeconds = 10,    -- result stays on screen, then a new match starts
+}
+
 Profile.CollisionGroups = {
     -- Reference collision flag bit values.
     ball = 1,

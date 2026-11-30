@@ -22,6 +22,10 @@ Simple Soccer Game is a **faithful inspiration** from the pace and readability o
 - **Moving the demos to new physics (optional):** copy the live sources over the three sealed `init.luau` files, run `python tools/showcase_seal.py --reseal` and then the tests; plays that no longer score need to be retuned.
 - **Loading screen:** a short ReplicatedFirst loader in the menu palette that closes as soon as the menu is ready.
 
+### Match length and ending
+
+`Profile.MatchRules` (seconds): 4:30 of ball-in-play time, golden goal for 60 s if tied, a 5-goal lead wins at once, and the result stays up 10 s before a new match starts (kickoff alternates). The decision logic is the pure `MatchTiming` module (server: `LocalMatch2D` via `MatchRules2D.evaluateEnd`; HUD: clock pill under the scoreboard), covered by the plain-Luau tests. The clock only runs once the kickoff has been taken. Each goal is tinted with the colour of the team that defends it (posts, a line across the mouth, a faint net floor): attack the other team's colour.
+
 ### Settings window
 
 A gear button under **JUGAR** (menu) and beside the chat icon (match HUD) opens an animated settings window (`SettingsPanel`): the home page recedes behind a dimming scrim, the window scales/fades in. **Sonidos** expands to a master slider plus Ambiente, Goles, Silbato, Toque de balón and Hinchada sliders. These drive `SoundGroup`s created in `StadiumAudio` (`Audio:SetMixVolume`), so cue fades are untouched. A **Códigos** footer is always last; the only code today is `test` ("¡Ha funcionado!", see `SettingsModel.Codes`). Volumes last for the session (no DataStore yet). Roblox cannot blur GUI layers, so the background is dimmed and shrunk instead.

@@ -12,6 +12,7 @@ local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePh
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
 local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
 local SettingsModel = require("../../src/ReplicatedStorage/HaxballLab/SettingsModel")
+local MatchTiming = require("../../src/ReplicatedStorage/HaxballLab/MatchTiming")
 
 local passed = 0
 local function check(name, condition)
@@ -153,6 +154,94 @@ do
 		count += 1
 	end
 	check("code: only the test code exists", count == 1)
+end
+
+-- Match timing: 4:30 limit, golden goal for one minute, 5-goal mercy rule, HUD clock.
+do
+	local cfg = MatchTiming.config(Profile.MatchRules)
+	local LIMIT, OVERTIME = 270 * 60, 60 * 60
+	check("timing: limit is 4:30 and overtime is one minute", cfg.timeLimitTicks == LIMIT and cfg.overtimeTicks == OVERTIME)
+	check("timing: mercy lead is five goals", cfg.mercyLead == 5 and Profile.MatchRules.mercyLead == 5)
+	local function verdict(red, blue, elapsed)
+		return MatchTiming.evaluate({ red = red, blue = blue }, elapsed, cfg)
+	end
+	local v = verdict(0, 0, 100)
+	check("timing: a fresh match keeps playing", v.finished == false and v.overtime == false)
+	v = verdict(5, 0, 600)
+	check("timing: 5-0 ends the match for red", v.finished and v.winner == "red" and v.reason == "mercy")
+	v = verdict(0, 5, 600)
+	check("timing: 0-5 ends the match for blue", v.finished and v.winner == "blue" and v.reason == "mercy")
+	v = verdict(7, 2, 600)
+	check("timing: a 5-goal lead counts at any score (7-2)", v.finished and v.winner == "red")
+	v = verdict(4, 0, 600)
+	check("timing: 4-0 is not enough", v.finished == false)
+	v = verdict(6, 2, 600)
+	check("timing: 6-2 (lead 4) keeps playing", v.finished == false)
+	v = verdict(2, 1, LIMIT - 1)
+	check("timing: one tick before the limit nothing ends", v.finished == false and v.overtime == false)
+	v = verdict(2, 1, LIMIT)
+	check("timing: leader wins at the limit", v.finished and v.winner == "red" and v.reason == "time")
+	v = verdict(1, 3, LIMIT)
+	check("timing: blue wins at the limit when ahead", v.finished and v.winner == "blue")
+	v = verdict(1, 1, LIMIT)
+	check("timing: tied at the limit starts golden goal", v.finished == false and v.overtime == true)
+	v = verdict(1, 1, LIMIT + OVERTIME - 1)
+	check("timing: golden goal lasts the whole minute", v.finished == false and v.overtime == true)
+	v = verdict(1, 1, LIMIT + OVERTIME)
+	check("timing: no goal in the extra minute is a draw", v.finished and v.winner == nil and v.reason == "draw")
+	v = verdict(2, 1, LIMIT + 600)
+	check("timing: a golden goal wins immediately", v.finished and v.winner == "red" and v.reason == "time")
+	local off = MatchTiming.config({ timeLimitSeconds = 0, overtimeSeconds = 0, restartSeconds = 0 })
+	v = MatchTiming.evaluate({ red = 9, blue = 0 }, 999999, off)
+	check("timing: with no rules configured nothing ends", v.finished == false)
+	check("timing: time format", MatchTiming.format(0) == "0:00" and MatchTiming.format(65) == "1:05"
+		and MatchTiming.format(270) == "4:30")
+	local c = MatchTiming.clock(135 * 60, "playing", { red = 0, blue = 0 }, cfg)
+	check("clock: shows elapsed time with the 4:30 limit", c.main == "2:15" and c.suffix == "/ 4:30" and c.mode == "regular")
+	c = MatchTiming.clock((270 - 20) * 60, "playing", { red = 0, blue = 0 }, cfg)
+	check("clock: warns during the last 30 seconds", c.mode == "warning")
+	c = MatchTiming.clock(LIMIT + 18 * 60, "playing", { red = 1, blue = 1 }, cfg)
+	check("clock: golden goal shows the remaining extra time", c.mode == "overtime" and c.main == "GOL DE ORO"
+		and c.suffix == "0:42")
+	c = MatchTiming.clock(LIMIT + 60 * 60, "finished", { red = 1, blue = 1 }, cfg)
+	check("clock: a finished match freezes at the limit", c.mode == "final" and c.main == "4:30")
+	c = MatchTiming.clock(30 * 60, "finished", { red = 5, blue = 0 }, cfg)
+	check("clock: mercy finish keeps the time reached", c.mode == "final" and c.main == "0:30")
+	local ok = pcall(MatchTiming.config, nil)
+	check("timing: config requires rules", ok == false)
+end
+
+-- Goals are tinted with the colour of the team that defends them.
+do
+	check("goal tint: one zone per goal", #scene.goalZones == 2)
+	local left, right
+	for _, zone in ipairs(scene.goalZones) do
+		if zone.side == "left" then
+			left = zone
+		else
+			right = zone
+		end
+	end
+	check("goal tint: red defends the left goal, blue the right",
+		left ~= nil and right ~= nil and left.team == "red" and right.team == "blue")
+	check("goal tint: zones span the goal mouth and the net depth",
+		left.minX == -Profile.Goals.netBackX and left.maxX == Profile.Goals.leftX
+		and right.minX == Profile.Goals.rightX and right.maxX == Profile.Goals.netBackX
+		and left.maxY == Profile.Goals.halfHeight and left.minY == -Profile.Goals.halfHeight)
+	local postsOk = #scene.posts == 4
+	for _, post in ipairs(scene.posts) do
+		local expected = post.x < 0 and "red" or "blue"
+		postsOk = postsOk and post.fill == expected
+	end
+	check("goal tint: posts wear their defending team's colour", postsOk)
+	local mouth = 0
+	for _, line in ipairs(scene.lines) do
+		if line.id:sub(1, 10) == "goal-mouth" then
+			mouth += 1
+			check("goal tint: mouth line is a team colour", line.color == "red" or line.color == "blue")
+		end
+	end
+	check("goal tint: both goal mouths are marked", mouth == 2)
 end
 
 for _, stripe in ipairs(scene.stripes) do

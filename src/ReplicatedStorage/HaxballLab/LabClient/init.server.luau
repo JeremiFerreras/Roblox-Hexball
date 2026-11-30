@@ -170,6 +170,7 @@ end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
 local StadiumAudio = require(lab:WaitForChild("StadiumAudio"))
 local SettingsModel = require(lab:WaitForChild("SettingsModel"))
+local MatchTiming = require(lab:WaitForChild("MatchTiming"))
 local SettingsPanel = require(lab:WaitForChild("SettingsPanel"))
 local CrowdChantDirector = require(lab:WaitForChild("CrowdChantDirector"))
 -- Developer tooling (debug panel, probes and status attributes) exists only behind this flag.
@@ -467,6 +468,39 @@ end
 local redScoreLabel = makeHudLabel("RedScore", "ROJO  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(213, 139, 128), 19)
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
 local blueScoreLabel = makeHudLabel("BlueScore", "0  AZUL", UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), Color3.fromRGB(143, 172, 210), 19)
+-- Match clock: a highlighted pill under the scoreboard ("2:15 / 4:30", "GOL DE ORO 0:42").
+local clockPill = Instance.new("Frame")
+clockPill.Name = "MatchClock"
+clockPill.AnchorPoint = Vector2.new(0.5, 0)
+clockPill.Position = UDim2.new(0.5, 0, 1, 8)
+clockPill.Size = UDim2.fromOffset(190, 36)
+clockPill.BackgroundColor3 = Color3.fromRGB(24, 38, 28)
+clockPill.BackgroundTransparency = 0.08
+clockPill.BorderSizePixel = 0
+clockPill.Parent = hudPanel
+Instance.new("UICorner", clockPill).CornerRadius = UDim.new(1, 0)
+local clockStroke = Instance.new("UIStroke")
+clockStroke.Color = Color3.fromRGB(199, 235, 187)
+clockStroke.Transparency = 0.45
+clockStroke.Thickness = 1.5
+clockStroke.Parent = clockPill
+local clockLabel = Instance.new("TextLabel")
+clockLabel.Name = "Time"
+clockLabel.Size = UDim2.fromScale(1, 1)
+clockLabel.BackgroundTransparency = 1
+clockLabel.Font = Enum.Font.GothamBlack
+clockLabel.TextSize = 22
+clockLabel.RichText = true
+clockLabel.TextColor3 = Color3.fromRGB(244, 247, 232)
+clockLabel.Text = "0:00"
+clockLabel.Parent = clockPill
+local CLOCK_STYLE = {
+    regular = { text = Color3.fromRGB(244, 247, 232), fill = Color3.fromRGB(24, 38, 28), soft = "#B9D3A8" },
+    warning = { text = Color3.fromRGB(255, 214, 120), fill = Color3.fromRGB(52, 38, 18), soft = "#E8C98A" },
+    overtime = { text = Color3.fromRGB(43, 32, 8), fill = Color3.fromRGB(236, 190, 70), soft = "#5A4410" },
+    final = { text = Color3.fromRGB(220, 232, 205), fill = Color3.fromRGB(40, 58, 44), soft = "#B9D3A8" },
+}
+local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
 local snapshotAge = 0
 local lastSentX, lastSentY, lastSentKick = 0, 0, false
@@ -722,18 +756,26 @@ local CAMERA_SMOOTHING_SECONDS = 0.1
 local cameraFocus = nil
 local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
+local shownDetail = nil
 local TEAM_NAMES = { red = "ROJO", blue = "AZUL" }
-local function matchStatusText(phase, team, seconds)
+local function matchStatusText(phase, team, seconds, detail)
 	local name = team and TEAM_NAMES[team]
 	if phase == "finished" then
-		return name and ("FINAL · GANA " .. name) or "FINAL"
+		if not name then
+			return "FINAL · EMPATE"
+		end
+		return "FINAL · GANA " .. name .. (detail == "mercy" and " POR GOLEADA" or "")
 	elseif phase == "goalPause" then
 		return name and ("¡GOL DEL " .. name .. "!") or "¡GOL!"
 	elseif phase == "kickoff" then
 		return string.format("SAQUE %s EN %d", name or "-", seconds)
 	end
+	if detail == "overtime" then
+		return "GOL DE ORO · EL PRIMERO GANA"
+	end
 	return name and ("SACA " .. name) or "EN JUEGO"
 end
+local shownClock = nil
 -- Rewritten only when something visible changes, not on every rendered frame.
 local function updateStatus(s)
 	local phase = s.matchPhase
@@ -744,10 +786,27 @@ local function updateStatus(s)
 		team = s.lastGoal and s.lastGoal.team
 	end
 	local seconds = phase == "kickoff" and math.ceil(s.pauseTicksRemaining / 60) or 0
-	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds then
-		shownPhase, shownTeam, shownSeconds = phase, team, seconds
-		matchStatus = matchStatusText(phase, team, seconds)
+	local elapsed = s.elapsedMatchTicks or 0
+	local clock = MatchTiming.clock(elapsed, phase, s.score, MATCH_TIMING)
+	-- A finished match ended by the mercy rule if time was still left on the clock.
+	local detail = nil
+	if phase == "finished" and elapsed < MATCH_TIMING.timeLimitTicks then
+		detail = "mercy"
+	elseif phase ~= "finished" and clock.overtime then
+		detail = "overtime"
+	end
+	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail then
+		shownPhase, shownTeam, shownSeconds, shownDetail = phase, team, seconds, detail
+		matchStatus = matchStatusText(phase, team, seconds, detail)
 		statusLabel.Text = matchStatus
+	end
+	local clockKey = clock.mode .. "|" .. clock.main .. "|" .. clock.suffix
+	if clockKey ~= shownClock then
+		shownClock = clockKey
+		local style = CLOCK_STYLE[clock.mode]
+		clockPill.BackgroundColor3 = style.fill
+		clockLabel.TextColor3 = style.text
+		clockLabel.Text = clock.suffix ~= "" and string.format('%s <font size="14" color="%s">%s</font>', clock.main, style.soft, clock.suffix) or clock.main
 	end
 end
 

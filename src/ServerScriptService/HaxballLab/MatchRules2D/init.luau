@@ -1,6 +1,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Profile = require(ReplicatedStorage:WaitForChild("SimpleSoccerGame"):WaitForChild("StadiumReference2D"))
+local MatchTiming = require(ReplicatedStorage:WaitForChild("SimpleSoccerGame"):WaitForChild("MatchTiming"))
 local Rules = {}
+
+-- Time limit / golden goal / mercy rule (pure logic shared with the HUD, unit-tested in CI).
+Rules.endConfig = MatchTiming.config(Profile.MatchRules)
+Rules.evaluateEnd = MatchTiming.evaluate
 
 Rules.GoalLines = {
 	{ side = "left", x = Profile.Goals.leftX, team = Profile.Goals.scoringTeams.left },

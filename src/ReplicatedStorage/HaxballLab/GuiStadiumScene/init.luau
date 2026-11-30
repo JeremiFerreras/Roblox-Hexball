@@ -17,6 +17,7 @@ type StadiumProfile = {
     PlayArea: { minX: number, maxX: number, minY: number, maxY: number },
     StadiumProperties: { bg: { width: number, height: number, kickOffRadius: number } },
     CollisionGroups: { wall: number },
+    Goals: { leftX: number, rightX: number, halfHeight: number, netBackX: number, goalOwnerTeams: { left: string, right: string } },
     PlayerCount: number,
     PlayersPerTeam: number,
     SpawnPoints: { Point },
@@ -29,10 +30,13 @@ type Stripe = { id: string, a: Point, b: Point, thickness: number, color: string
 type SceneLine = { id: string, a: Point, b: Point, thickness: number, color: string, layer: string }
 type Circle = { id: string, x: number, y: number, radius: number, thickness: number, color: string }
 type Post = { id: string, x: number, y: number, radius: number, fill: string, stroke: string }
+-- Tinted floor of a goal (goal line to the back of the net) in the colour of the team that defends it.
+type GoalZone = { id: string, side: string, team: string, minX: number, maxX: number, minY: number, maxY: number }
 type SceneData = {
     width: number, height: number, bounds: Rect, grass: Rect, palette: Palette,
     playerCount: number, playersPerTeam: number,
     stripes: { Stripe }, lines: { SceneLine }, circles: { Circle }, posts: { Post },
+    goalZones: { GoalZone },
 }
 type Layout = { width: number, height: number, scale: number }
 type Camera = { x: number?, y: number? }
@@ -174,6 +178,7 @@ function Scene.build(profile: StadiumProfile, reference: StadiumReference): Scen
         lines = {},
         circles = {},
         posts = {},
+        goalZones = {},
     }
 
     -- Diagonal mowing bands use the same clipped rectangle for every resolution.
@@ -236,13 +241,38 @@ function Scene.build(profile: StadiumProfile, reference: StadiumReference): Scen
         color = "line",
     })
 
+    -- Each goal is tinted with the colour of the team that DEFENDS it (red defends the left goal),
+    -- so the target is obvious: attack the other team's colour. Posts, a thin line across the mouth
+    -- and a faint floor tint inside the net all use that colour.
+    local goals = profile.Goals
+    local owners = goals.goalOwnerTeams
+    for _, goal in ipairs({
+        { side = "left", x = goals.leftX, backX = -goals.netBackX },
+        { side = "right", x = goals.rightX, backX = goals.netBackX },
+    }) do
+        local team = owners[goal.side]
+        table.insert(scene.goalZones, {
+            id = "goal-zone-" .. goal.side,
+            side = goal.side,
+            team = team,
+            minX = math.min(goal.x, goal.backX),
+            maxX = math.max(goal.x, goal.backX),
+            minY = -goals.halfHeight,
+            maxY = goals.halfHeight,
+        })
+        appendLine(scene.lines, "goal-mouth-" .. goal.side,
+            { x = goal.x, y = -goals.halfHeight }, { x = goal.x, y = goals.halfHeight },
+            3, team, "goal")
+    end
+
     for index, post in ipairs(reference.posts) do
         table.insert(scene.posts, {
             id = post.id or ("post-" .. index),
             x = post.x,
             y = post.y,
             radius = post.radius,
-            fill = "post",
+            -- Posts wear the colour of the team defending that side; the dark ring keeps them crisp.
+            fill = post.x < 0 and owners.left or owners.right,
             stroke = "goal",
         })
     end

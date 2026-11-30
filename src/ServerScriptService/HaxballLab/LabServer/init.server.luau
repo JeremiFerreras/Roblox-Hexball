@@ -428,7 +428,10 @@ local function newState(pairEnabled, crowdEnabled, legacyPhysicsEnabled, startWi
 	matchId += 1
 	-- Control request timestamps use match ticks, which start over here.
 	table.clear(controlRequests)
-	localMatch = new.coreWorld and LocalMatch2D.attach(new, { startWithKickoff = startWithKickoff == true }) or nil
+	localMatch = new.coreWorld and LocalMatch2D.attach(new, {
+		startWithKickoff = startWithKickoff == true,
+		endRules = MatchRules2D.endConfig,
+	}) or nil
 	matchState = localMatch and localMatch.match or MatchRules2D.newMatch()
 	matchAudioEvents = localMatch
 		and MatchAudioEvents.new(StadiumProfile2D, { ballSoundGate = BallSoundGate })

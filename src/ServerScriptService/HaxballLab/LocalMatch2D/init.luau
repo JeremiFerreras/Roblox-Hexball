@@ -38,6 +38,11 @@ function Match.attach(state, options)
 	self.kickoffTicks = duration(options.kickoffTicks, Rules.KickoffTicks)
 	self.kickoffWaitTicks = duration(options.kickoffWaitTicks, Rules.KickoffPossessionTimeoutTicks)
 	self.scoreLimit = duration(options.scoreLimit, 0)
+	-- Optional time limit, golden goal, mercy rule and auto-restart (MatchTiming.config). Off by default.
+	self.endRules = options.endRules
+	self.overtime = false
+	self.finishedTicks = 0
+	self.nextStartingTeam = nil
 	assert(self.goalPauseTicks > 0 and self.kickoffTicks > 0 and self.kickoffWaitTicks > 0,
 		"pause, kickoff and kickoff possession durations must be at least one tick")
 	self.startingTeam = options.startingTeam or "red"
@@ -96,9 +101,36 @@ function Match:_resetRound(team)
 	s.coreWorld.motionSegments = {}
 	self:_masks()
 end
+-- Ends the match now. winner == nil is a draw.
+function Match:_finish(winner, reason, event)
+	local m = self.match
+	m.phase, m.remainingTicks, m.kickoffTeam = "finished", 0, nil
+	m.winner = winner
+	m.endReason = reason
+	m.lastTouch = nil
+	self.finishedTicks = 0
+	stop(self.state)
+	event("matchFinished", { winner = winner, reason = reason, draw = winner == nil })
+end
+function Match:_verdict()
+	if not self.endRules then
+		return { finished = false, overtime = false }
+	end
+	return Rules.evaluateEnd(self.state.score, self.elapsedTicks, self.endRules)
+end
+-- Golden goal starts the moment regular time ends level.
+function Match:_noteOvertime(verdict, event)
+	if verdict.overtime and not self.overtime then
+		self.overtime = true
+		event("overtimeStarted", { elapsedTicks = self.elapsedTicks })
+	end
+end
 function Match:restart(team)
 	team = team or self.startingTeam
 	assert(team == "red" or team == "blue", "invalid starting team")
+	self.overtime = false
+	self.finishedTicks = 0
+	self.match.endReason = nil
 	self.state.score.red, self.state.score.blue = 0, 0
 	self.elapsedTicks = 0
 	self.match.lastGoal = nil
@@ -150,16 +182,26 @@ function Match:step(rawInputs)
 		s.coreWorld.motionSegments = {}
 		s.coreWorld.lastSubsteps = 0
 		if phase == "goalPause" and Rules.advancePause(m) then
+			local verdict = self:_verdict()
 			if self.scoreLimit > 0 and (s.score.red >= self.scoreLimit or s.score.blue >= self.scoreLimit) then
-				m.phase, m.remainingTicks, m.kickoffTeam = "finished", 0, nil
-				m.winner = s.score.red > s.score.blue and "red" or "blue"
-				m.lastTouch = nil
-				event("matchFinished", { winner = m.winner })
+				self:_finish(s.score.red > s.score.blue and "red" or "blue", "scoreLimit", event)
+			elseif verdict.finished then
+				self:_finish(verdict.winner, verdict.reason, event)
 			else
+				self:_noteOvertime(verdict, event)
 				local team = m.lastGoal.team == "red" and "blue" or "red"
 				self:_resetRound(team)
 				result.roundChanged = true
 				event("kickoffReset", { teamToKick = team, lockTicks = m.remainingTicks, round = self.round })
+			end
+		elseif phase == "finished" and self.endRules and self.endRules.restartTicks > 0 then
+			-- The result stays up for a while, then a fresh 0-0 match starts (kickoff alternates).
+			self.finishedTicks += 1
+			if self.finishedTicks >= self.endRules.restartTicks then
+				self.startingTeam = self.startingTeam == "red" and "blue" or "red"
+				self:restart(self.startingTeam)
+				result.roundChanged = true
+				event("kickoffReset", { teamToKick = self.startingTeam, lockTicks = m.remainingTicks, round = self.round })
 			end
 		elseif phase == "kickoff" and Rules.advanceKickoff(m) then
 			Rules.resume(m)
@@ -212,6 +254,14 @@ function Match:step(rawInputs)
 				self.needsKickRelease[slot] = true
 			end
 			event("goalScored", { team = goal.team, side = goal.side, x = goal.x, y = goal.y, lastTouch = lastTouch })
+		elseif self.endRules then
+			-- No goal this tick: regular time may have run out.
+			local verdict = self:_verdict()
+			if verdict.finished then
+				self:_finish(verdict.winner, verdict.reason, event)
+			else
+				self:_noteOvertime(verdict, event)
+			end
 		end
 	end
 	s.tick = s.coreWorld.tick

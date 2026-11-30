@@ -137,10 +137,12 @@
     "ReplicatedStorage/HaxballLab/TouchInput",
     "ReplicatedStorage/HaxballLab/BallSoundGate",
     "ReplicatedStorage/HaxballLab/SettingsModel",
-    "ReplicatedStorage/HaxballLab/SettingsPanel"
+    "ReplicatedStorage/HaxballLab/SettingsPanel",
+    "ReplicatedStorage/HaxballLab/MatchTiming"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
