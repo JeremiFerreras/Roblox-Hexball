@@ -264,36 +264,48 @@ function MainMenu:_buildHome()
 end
 
 function MainMenu:_buildLobby()
-	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(46, 73, 51), 0)
+	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(216, 190, 142), 0)
 	page.Visible = false
 	self.lobbyPage = page
-	local centerLine = frame(page, "CenterLine", 0.5, 0.54, 0.003, 0.56, Palette.line, 0.76)
-	centerLine.ZIndex = 1
-	local centerCircle = frame(page, "CenterCircle", 0.5, 0.54, 0.16, 0.29, Palette.line, 1)
-	centerCircle.BackgroundTransparency = 1
-	create("UIAspectRatioConstraint", centerCircle, { AspectRatio = 1 })
-	outline(centerCircle, Palette.line, 0.76, 2)
-	label(page, "LobbyTitle", "LOBBY", 0.5, 0.16, 0.68, 0.1, Palette.text, 44, Enum.Font.GothamBlack)
-	label(page, "LobbySubtitle", "ÚNETE A LA PARTIDA", 0.5, 0.245, 0.72, 0.05, Palette.muted, 16,
+	local floor = frame(page, "LobbyFloor", 0.5, 0.49, 0.94, 0.72, rgb(207, 177, 125), 0)
+	round(floor, 14)
+	outline(floor, rgb(66, 48, 34), 0.08, 4)
+	floor.ZIndex = 1
+	for index = 1, 11 do
+		local plank = frame(floor, "FloorPlank" .. index, index / 12, 0.5, 0.0015, 0.92, rgb(117, 83, 51), 0.82)
+		plank.ZIndex = 1
+	end
+	label(floor, "LobbyTitle", "LOBBY", 0.18, 0.20, 0.27, 0.12, rgb(66, 48, 34), 40, Enum.Font.GothamBlack)
+	label(floor, "LobbySubtitle", "ESPERA Y ÚNETE A LA PARTIDA", 0.18, 0.29, 0.3, 0.06, rgb(86, 65, 45), 16,
 		Enum.Font.GothamMedium)
+	local court = frame(floor, "PracticeCourt", 0.82, 0.55, 0.29, 0.53, rgb(93, 132, 80), 0)
+	outline(court, rgb(244, 236, 205), 0.16, 2)
+	local courtMidline = frame(court, "Midline", 0.5, 0.5, 0.006, 0.9, rgb(244, 236, 205), 0.28)
+	local courtCircle = frame(court, "CenterCircle", 0.5, 0.5, 0.24, 0.44, rgb(244, 236, 205), 1)
+	courtCircle.BackgroundTransparency = 1
+	create("UIAspectRatioConstraint", courtCircle, { AspectRatio = 1 })
+	outline(courtCircle, rgb(244, 236, 205), 0.28, 1.5)
+	local courtTitle = label(court, "PracticeTitle", "CANCHA DE PRÁCTICA", 0.5, 0.12, 0.92, 0.14,
+		rgb(250, 246, 225), 15, Enum.Font.GothamBold)
+	courtTitle.ZIndex = 5
 	self.lobbyCards = {}
 	for _, team in ipairs({ "red", "blue" }) do
 		local style = TEAMS[team]
-		local x = team == "red" and 0.27 or 0.73
-		local card, colorState = button(page, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.55,
-			0.34, 0.40, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
+		local x = team == "red" and 0.43 or 0.58
+		local card, colorState = button(floor, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.27,
+			0.115, 0.27, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
 		local stroke = outline(card, style.ink, 0.62, 2)
-		local teamName = label(card, "TeamName", style.name, 0.5, 0.39, 0.88, 0.24, style.ink, 42,
+		local teamName = label(card, "TeamName", style.name, 0.5, 0.31, 0.88, 0.24, style.ink, 26,
 			Enum.Font.GothamBlack)
-		local count = label(card, "TeamCount", "0 / 4", 0.5, 0.65, 0.8, 0.12, style.ink, 22)
-		local action = label(card, "TeamAction", "UNIRME", 0.5, 0.84, 0.62, 0.15, style.ink, 18)
+		local count = label(card, "TeamCount", "0 / 4", 0.5, 0.62, 0.8, 0.16, style.ink, 18)
+		local action = label(card, "TeamAction", "UNIRME", 0.5, 0.84, 0.84, 0.17, style.ink, 15)
 		self.lobbyCards[team] = { card = card, colorState = colorState, stroke = stroke, teamName = teamName,
 			count = count, action = action, players = 0 }
 		card.Activated:Connect(function()
 			self:chooseTeam(team)
 		end)
 	end
-	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.89, 0.65, 0.05, Palette.text, 16)
+	self.lobbyStatus = label(floor, "LobbyStatus", "", 0.43, 0.55, 0.38, 0.07, rgb(66, 48, 34), 16)
 	if self.options.settings then
 		local inset = game:GetService("GuiService"):GetGuiInset()
 		self.options.settings:gameButton(page, UDim2.fromOffset(112, math.max(4, math.floor((inset.Y - 44) / 2))))

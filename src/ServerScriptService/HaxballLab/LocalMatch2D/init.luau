@@ -5,6 +5,12 @@ local KickoffTimer = require(script.Parent:WaitForChild("KickoffPossessionTimer"
 local Match = {}
 Match.__index = Match
 
+-- Eight waiting spots across the room's open half; the practice court sits to the right.
+local LOBBY_SPAWNS = {
+	{ x = -330, y = -62 }, { x = -250, y = -62 }, { x = -170, y = -62 }, { x = -90, y = -62 },
+	{ x = -330, y = 62 }, { x = -250, y = 62 }, { x = -170, y = 62 }, { x = -90, y = 62 },
+}
+
 local function duration(value, fallback)
 	value = value == nil and fallback or value
 	assert(
@@ -126,6 +132,12 @@ function Match:_finish(winner, reason, event)
 	self.finishedTicks = 0
 	stop(self.state)
 	self:_setIntermission(true)
+	for slot, player in ipairs(self.state.players) do
+		local spawn = LOBBY_SPAWNS[slot]
+		if spawn then
+			player.x, player.y = spawn.x, spawn.y
+		end
+	end
 	event("matchFinished", { winner = winner, reason = reason, draw = winner == nil })
 end
 function Match:_verdict()

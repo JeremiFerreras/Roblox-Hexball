@@ -448,7 +448,8 @@ updateHudScale()
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
-    settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, top))
+    -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
+    settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, guiInset.Y + top))
 end
 local lobbyGui = Instance.new("ScreenGui")
 lobbyGui.Name = "SimpleSoccerLobby"
@@ -492,8 +493,8 @@ local function makeLobbyPlaque(team, x)
     local plaque = Instance.new("Frame")
     plaque.Name = team == "red" and "RedLobbyPlaque" or "BlueLobbyPlaque"
     plaque.AnchorPoint = Vector2.new(0.5, 0)
-    plaque.Position = UDim2.new(x, 0, 0, 82)
-    plaque.Size = UDim2.fromOffset(230, 58)
+	plaque.Position = UDim2.new(x, 0, 0, 82)
+	plaque.Size = UDim2.fromOffset(154, 58)
     plaque.BorderSizePixel = 0
     plaque.BackgroundColor3 = Color3.fromRGB(170, 88, 77)
     plaque.Parent = lobbyGui
@@ -513,11 +514,12 @@ local function makeLobbyPlaque(team, x)
     lobbyPlaques[team] = { frame = plaque, label = title }
     addLobbyScale(plaque)
 end
-makeLobbyPlaque("red", 0.22)
-makeLobbyPlaque("blue", 0.78)
+makeLobbyPlaque("red", 0.43)
+makeLobbyPlaque("blue", 0.57)
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
-    settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, math.max(4, math.floor((guiInset.Y - 44) / 2))))
+    local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
+    settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, guiInset.Y + top))
 end
 local lobbyModeVisible = false
 local shownLobbyTheme = nil

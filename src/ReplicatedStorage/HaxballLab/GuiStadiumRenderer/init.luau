@@ -140,6 +140,81 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ZIndex = 0,
     })
 
+    -- The lobby is a warm waiting room. Keep its simple room/court UI separate from
+    -- the pitch geometry so the entire match field can be released from view.
+    self.lobbyRoomFrame = create(ui, "Frame", self.root, {
+        Name = "LobbyRoomFrame",
+        AnchorPoint = ui.vector(0.5, 0.5),
+        Position = ui.scale(0.5, 0.5),
+        Size = ui.scale(0.95, 0.90),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 2,
+    })
+    self.lobbyRoomStroke = makeStroke(ui, self.lobbyRoomFrame, ui.color(69, 48, 31), 4)
+    self.lobbyFloorLines = {}
+    for index = 1, 13 do
+        local plank = create(ui, "Frame", self.lobbyRoomFrame, {
+            Name = "FloorPlank" .. index,
+            AnchorPoint = ui.vector(0.5, 0.5),
+            Position = ui.scale(index / 14, 0.5),
+            Size = ui.scale(0.0015, 0.98),
+            BackgroundColor3 = ui.color(117, 83, 51),
+            BackgroundTransparency = 0.78,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 2,
+        })
+        table.insert(self.lobbyFloorLines, plank)
+    end
+    self.lobbyCourt = create(ui, "Frame", self.lobbyRoomFrame, {
+        Name = "PracticeCourt",
+        AnchorPoint = ui.vector(0.5, 0.5),
+        Position = ui.scale(0.79, 0.52),
+        Size = ui.scale(0.29, 0.59),
+        BackgroundColor3 = ui.color(91, 128, 79),
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 3,
+    })
+    makeStroke(ui, self.lobbyCourt, ui.color(239, 235, 211), 2)
+    create(ui, "Frame", self.lobbyCourt, {
+        Name = "Midline",
+        AnchorPoint = ui.vector(0.5, 0.5),
+        Position = ui.scale(0.5, 0.5),
+        Size = ui.scale(0.006, 0.96),
+        BackgroundColor3 = ui.color(239, 235, 211),
+        BackgroundTransparency = 0.25,
+        BorderSizePixel = 0,
+        ZIndex = 4,
+    })
+    self.lobbyCourtCircle = create(ui, "Frame", self.lobbyCourt, {
+        Name = "CenterCircle",
+        AnchorPoint = ui.vector(0.5, 0.5),
+        Position = ui.scale(0.5, 0.5),
+        Size = ui.scale(0.28, 0.28),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 4,
+    })
+    create(ui, "UICorner", self.lobbyCourtCircle, { CornerRadius = ui.circleCorner })
+    makeStroke(ui, self.lobbyCourtCircle, ui.color(239, 235, 211), 1.5)
+    create(ui, "TextLabel", self.lobbyRoomFrame, {
+        Name = "PracticeCourtTitle",
+        AnchorPoint = ui.vector(0.5, 0.5),
+        Position = ui.scale(0.79, 0.20),
+        Size = ui.scale(0.26, 0.08),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "CANCHA DE PRÁCTICA",
+        TextColor3 = ui.color(69, 48, 31),
+        TextScaled = true,
+        Font = ui.boldFont,
+        Visible = false,
+        ZIndex = 5,
+    })
+
     -- Static pitch geometry lives in one container positioned at the logical origin.
     -- Following the camera then moves a single Frame instead of re-laying out every
     -- stripe, line and post on every rendered frame.
@@ -287,8 +362,15 @@ function Renderer:setLobbyMode(enabled)
     self.lobbyMode = enabled
     self.world.Visible = not enabled
     self.root.BackgroundColor3 = enabled
-        and self.ui.color(34, 48, 39)
+        and self.ui.color(207, 177, 125)
         or colorFrom(self.ui, self.scene.palette, "outerGrass")
+    self.lobbyRoomFrame.Visible = enabled
+    for _, plank in ipairs(self.lobbyFloorLines) do
+        plank.Visible = enabled
+    end
+    self.lobbyCourt.Visible = enabled
+    self.lobbyCourtCircle.Visible = enabled
+    self.lobbyRoomFrame.PracticeCourtTitle.Visible = enabled
     if enabled and self.ballToken then
         self.ballToken.Visible = false
     end

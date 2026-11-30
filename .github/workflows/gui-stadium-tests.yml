@@ -155,6 +155,9 @@ jobs:
           assert 'self:showLobby()' in main_menu and 'Name = "LobbyPage"' in main_menu
           assert 'RedLobbyPlate' in main_menu and 'BlueLobbyPlate' in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
+          assert 'Name = "LobbyFloor"' in main_menu and 'Name = "PracticeCourt"' in main_menu
+          assert 'Name = "LobbyRoomFrame"' in renderer and 'CANCHA DE PRÁCTICA' in renderer
+          assert "LOBBY_SPAWNS" in match and "player.x, player.y = spawn.x, spawn.y" in match
           assert "restartSeconds = 20" in profile_rules and "self.endRules.restartTicks - self.finishedTicks" in match
           assert "Core.stepWorld(s.coreWorld, inputs)" in match and "state.ball.enabled = not active" in match
           assert "player.bCoef = active" in match and "setLobbyMode" in renderer
