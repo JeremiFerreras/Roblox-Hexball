@@ -262,7 +262,7 @@ function Scene.build(profile: StadiumProfile, reference: StadiumReference): Scen
         { side = "left", x = goals.leftX, backX = -goals.netBackX },
         { side = "right", x = goals.rightX, backX = goals.netBackX },
     }) do
-        local team = owners[goal.side]
+        local team = goal.side == "left" and owners.left or owners.right
         table.insert(scene.goalZones, {
             id = "goal-zone-" .. goal.side,
             side = goal.side,
