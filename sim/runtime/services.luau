@@ -314,6 +314,42 @@ function Services.install(system, types, enum, scheduler, layout)
 			return types.Vector2.new(0, record(self).world.inset), types.Vector2.new(0, 0)
 		end,
 	}
+	methods.TextService = {
+		GetTextSize = function(_, value, textSize, font, maxBounds)
+			-- A stable width estimate for headless layout. Roblox uses its real font rasterizer;
+			-- the simulator only needs a close bound so clipping and positioning can be tested.
+			local text = tostring(value or "")
+			local size = math.max(1, tonumber(textSize) or 14)
+			local units = 0
+			for _, codepoint in utf8.codes(text) do
+				local factor = 0.56
+				if codepoint == 32 then
+					factor = 0.32
+				elseif codepoint < 128 then
+					local character = string.char(codepoint)
+					if string.find("ilI.,'!:;|", character, 1, true) then
+						factor = 0.28
+					elseif string.find("MW@#%&", character, 1, true) then
+						factor = 0.82
+					elseif codepoint >= 65 and codepoint <= 90 then
+						factor = 0.64
+					end
+				else
+					factor = 0.58
+				end
+				units = units + factor
+			end
+			local rawWidth = units * size
+			local maxWidth = maxBounds and maxBounds.X or rawWidth
+			local maxHeight = maxBounds and maxBounds.Y or math.huge
+			maxWidth = math.max(0, maxWidth)
+			local lines = maxWidth > 0 and math.max(1, math.ceil(rawWidth / maxWidth)) or 1
+			return types.Vector2.new(
+				math.min(rawWidth, maxWidth),
+				math.min(size * 1.2 * lines, maxHeight)
+			)
+		end,
+	}
 	methods.Players = {
 		GetPlayers = function(self)
 			local out = {}
