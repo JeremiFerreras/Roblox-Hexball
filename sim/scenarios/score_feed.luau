@@ -94,6 +94,7 @@ function Scenario.run(sim)
         sim:check("feed: identical award labels with different sequences are not collapsed",
             repeated ~= nil and repeated.Text == "+8")
     end
+    sim:screenshot(desktop, "feed-3-notifications")
 
     -- The feed retains only three items and removes the oldest one first.
     sendAward(stadiumEvent, desktop, 4, "Autogol", -35)
@@ -137,6 +138,7 @@ function Scenario.run(sim)
             phoneFeed:FindFirstChildOfClass("UIScale").Scale >= 0.75
                 and phoneFeed:FindFirstChildOfClass("UIScale").Scale < 1)
     end
+    sim:screenshot(phone, "feed-mobile")
     stadiumEvent:FireClient(phone.serverPlayer, "performanceReset", { players = {} })
     sim:run(0.1)
     local _, phoneAfterReset = rows(sim, phone)
