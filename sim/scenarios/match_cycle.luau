@@ -65,6 +65,41 @@ function Scenario.run(sim)
 		local hud = sim:findGui(watcher, "SimpleSoccerHUD")
 		sim:check("visual: the intermission shows the lobby and hides the scoreboard",
 			lobby ~= nil and lobby.Enabled and hud ~= nil and not hud.Enabled)
+		local mvp = sim:findGui(watcher, "MatchMVPBoard")
+		sim:check("visual: MVP board is mounted inside the intermission lobby",
+			mvp ~= nil and lobby ~= nil and mvp.Parent == lobby and mvp.Visible)
+		local visibleRanks = 0
+		if mvp then
+			for index = 1, 8 do
+				local row = mvp:FindFirstChild("Rank_" .. tostring(index))
+				if row and row.Visible then visibleRanks += 1 end
+			end
+		end
+		sim:check("visual: MVP table displays all four match positions", visibleRanks == 4,
+			"visible ranks: " .. tostring(visibleRanks))
+		if mvp then
+			local x, y, width, height = sim.layout.rect(mvp)
+			sim:check("visual: MVP board fits inside the desktop screen",
+				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
+				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
+			local plaques = {}
+			for _, name in ipairs({ "RedLobbyPlaque", "BlueLobbyPlaque" }) do
+				local plaque = sim:findGui(watcher, name)
+				if plaque then table.insert(plaques, plaque) end
+			end
+			local clearOfPlaques = true
+			for _, plaque in ipairs(plaques) do
+				local px, py, pw, ph = sim.layout.rect(plaque)
+				if not (x + width <= px or px + pw <= x or y + height <= py or py + ph <= y) then
+					clearOfPlaques = false
+				end
+			end
+			sim:check("visual: MVP board does not cover the team plaques", clearOfPlaques)
+			sim:check("visual: four-player MVP board stays compact", height <= 200,
+				string.format("height %.1f", height))
+			sim:check("visual: MVP board stays on the side opposite the practice court",
+				x + width < watcher.viewport.X * 0.45)
+		end
 		local ball = sim:findGui(watcher, "Ball")
 		if ball then
 			sim:check("visual: no ball during the intermission", ball.Visible == false)

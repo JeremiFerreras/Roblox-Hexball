@@ -453,8 +453,22 @@ local function updateAwardFeedScale()
     -- AnchorPoint.Y = 0 keeps the top edge at the safe-area offset while scaling.
     awardFeedScale.Scale = scale
 end
-matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
+local function updateAwardFeedPosition()
+    local width = matchHud.AbsoluteSize.X
+    local top = awardGuiInset.Y + 8
+    -- On narrow screens the centered clock drops into the top-right toast's old safe-area row.
+    -- Keep the feed on the right, but below the scoreboard/clock instead of overlapping it.
+    if width > 0 and width <= 600 then
+        top = math.max(top, 112)
+    end
+    awardToastContainer.Position = UDim2.new(1, -10, 0, top)
+end
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    updateAwardFeedScale()
+    updateAwardFeedPosition()
+end)
 updateAwardFeedScale()
+updateAwardFeedPosition()
 
 local awardToastLayout = Instance.new("UIListLayout")
 awardToastLayout.FillDirection = Enum.FillDirection.Vertical
@@ -746,8 +760,8 @@ makeLobbyPlaque("blue", 0.57)
 
 local mvpPanel = Instance.new("Frame")
 mvpPanel.Name = "MatchMVPBoard"
-mvpPanel.AnchorPoint = Vector2.new(1, 0)
-mvpPanel.Position = UDim2.new(1, -18, 0, 76)
+mvpPanel.AnchorPoint = Vector2.new(0, 0)
+mvpPanel.Position = UDim2.fromOffset(18, 156)
 mvpPanel.Size = UDim2.fromOffset(274, 310)
 mvpPanel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 mvpPanel.BackgroundTransparency = 0.06
@@ -850,6 +864,9 @@ local function renderMvpBoard()
     if renderedMvpRevision == performanceRevision and renderedMvpTheme == currentTeamTheme then return end
     renderedMvpRevision = performanceRevision
     renderedMvpTheme = currentTeamTheme
+    local visibleRowCount = math.min(#performancePlayers, #mvpRows)
+    -- Keep short rosters compact; expand only when more match players need ranking rows.
+    mvpPanel.Size = UDim2.fromOffset(274, 64 + math.max(1, visibleRowCount) * 30)
     for index, widgets in ipairs(mvpRows) do
         local record = performancePlayers[index]
         widgets.frame.Visible = record ~= nil

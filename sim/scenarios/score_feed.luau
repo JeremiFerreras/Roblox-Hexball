@@ -132,9 +132,16 @@ function Scenario.run(sim)
         local x, y, w, h = sim.layout.rect(phoneFeed)
         sim:check("feed mobile: scaled feed remains inside the right edge", x + w <= phone.viewport.X - 8,
             string.format("right %.1f / viewport %.1f", x + w, phone.viewport.X))
-        sim:check("feed mobile: UIScale preserves the 8 px safe-area margin",
-            math.abs(y - (phone.inset + 8)) < 0.1,
-            string.format("top %.1f / expected %.1f", y, phone.inset + 8))
+        local expectedTop = math.max(phone.inset + 8, 112)
+        sim:check("feed mobile: notification sits below the score clock and safe area",
+            math.abs(y - expectedTop) < 0.1,
+            string.format("top %.1f / expected %.1f", y, expectedTop))
+        local clock = sim:findGui(phone, "MatchClock")
+        if clock then
+            local cx, cy, cw, ch = sim.layout.rect(clock)
+            local overlapsClock = not (x + w <= cx or cx + cw <= x or y + h <= cy or cy + ch <= y)
+            sim:check("feed mobile: notification does not overlap the match clock", not overlapsClock)
+        end
         sim:check("feed mobile: scale is reduced but remains legible",
             phoneFeed:FindFirstChildOfClass("UIScale").Scale >= 0.75
                 and phoneFeed:FindFirstChildOfClass("UIScale").Scale < 1)
