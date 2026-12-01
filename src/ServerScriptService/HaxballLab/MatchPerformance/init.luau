@@ -150,8 +150,9 @@ function Performance:Snapshot()
     return { players = players }
 end
 
-function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldownTicks)
+function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldownTicks, expectedUserId)
     local userId = self.slotUsers[slot]
+    if expectedUserId and userId ~= expectedUserId then return nil end
     local record = userId and self.records[userId]
     if not record or points == 0 then
         return nil
@@ -238,7 +239,7 @@ local function isOnTargetShot(profile, ball, shooter)
     }
 end
 
-function Performance:_penalizeDangerousLoss(slot, player, tick, awards)
+function Performance:_penalizeDangerousLoss(slot, player, tick, awards, expectedUserId)
     if not player then return end
     local direction = player.team == "red" and 1 or -1
     local ownTerritory = player.x * direction
@@ -251,7 +252,7 @@ function Performance:_penalizeDangerousLoss(slot, player, tick, awards)
         label = "Pérdida crítica"
         amount = Performance.Points.CriticalLoss
     end
-    local award = self:_award(slot, label, amount, tick, "dangerousLoss", self.tickRate * 4)
+    local award = self:_award(slot, label, amount, tick, "dangerousLoss", self.tickRate * 4, expectedUserId)
     if award then table.insert(awards, award) end
 end
 
@@ -270,7 +271,7 @@ function Performance:_finishInterception(flight, tick, awards)
             label = "Intercepción clave"
             amount += 4
         end
-        local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", self.tickRate * 2)
+        local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", self.tickRate * 2, flight.opponentTouchUserId)
         if award then table.insert(awards, award) end
     end
 
@@ -279,7 +280,7 @@ function Performance:_finishInterception(flight, tick, awards)
         self:_penalizeDangerousLoss(flight.passerSlot, {
             team = flight.team,
             x = flight.startX,
-        }, tick, awards)
+        }, tick, awards, flight.passerUserId)
     end
 
     local opponent = flight.opponentTouchTeam
@@ -317,7 +318,7 @@ function Performance:_completePass(flight, receiverSlot, receiver, tick, awards)
     end
 
     if eventName then
-        local award = self:_award(flight.passerSlot, eventName, points, tick)
+        local award = self:_award(flight.passerSlot, eventName, points, tick, nil, nil, flight.passerUserId)
         if award then table.insert(awards, award) end
         self.possessionFrontier = math.max(frontier, receiverProgress)
     end
@@ -356,12 +357,12 @@ function Performance:_recordGoal(event, tick, awards)
             and tick - last.tick <= self.tickRate * 4 then
             local assistLabel = last.indirect and "Asistencia indirecta" or "Asistencia directa"
             local assistPoints = last.indirect and Performance.Points.IndirectAssist or Performance.Points.DirectAssist
-            local assist = self:_award(last.passerSlot, assistLabel, assistPoints, tick)
+            local assist = self:_award(last.passerSlot, assistLabel, assistPoints, tick, nil, nil, last.passerUserId)
             if assist then table.insert(awards, assist) end
             local previous = self.passChain[#self.passChain - 1]
             if previous and previous.qualifying and previous.receiverUserId == last.passerUserId
                 and previous.passerUserId ~= scorerUserId and previous.passerUserId ~= last.passerUserId then
-                local pre = self:_award(previous.passerSlot, "Preasistencia", Performance.Points.PreAssist, tick)
+                local pre = self:_award(previous.passerSlot, "Preasistencia", Performance.Points.PreAssist, tick, nil, nil, previous.passerUserId)
                 if pre then table.insert(awards, pre) end
             end
         end
@@ -383,6 +384,7 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
     local flight = self.pendingPass
     local shot = self.pendingShot
     local blockedThisContact = false
+    local deflectionOnly = false
 
     if shot and not shot.blocked and shot.shooterTeam ~= player.team and tick - shot.tick <= self.tickRate * 2
         and (approach >= 0.65 or impulse >= 0.2) then
@@ -399,6 +401,7 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
         self.passChain = {}
         self.lastPossessionTeam = player.team
         self.lastPossessionSlot = slot
+        self.possessionFrontier = player.x * (player.team == "red" and 1 or -1)
         blockedThisContact = true
     elseif shot and shot.shooterTeam == player.team then
         self.pendingShot = nil
@@ -423,9 +426,11 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
             else
                 flight.deflected = true
                 flight.opponentTouchSlot = slot
+                flight.opponentTouchUserId = self.slotUsers[slot]
                 flight.opponentTouchTeam = player.team
                 flight.opponentTouchTick = tick
                 flight.opponentX = player.x
+                deflectionOnly = true
             end
         end
     elseif not blockedThisContact and not flight and self.lastPossessionTeam and self.lastPossessionTeam ~= player.team then
@@ -458,8 +463,13 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
             end
         end
     end
-    self.lastPossessionTeam = player.team
-    self.lastPossessionSlot = slot
+    if not deflectionOnly then
+        if self.lastPossessionTeam ~= player.team then
+            self.possessionFrontier = player.x * (player.team == "red" and 1 or -1)
+        end
+        self.lastPossessionTeam = player.team
+        self.lastPossessionSlot = slot
+    end
 end
 
 function Performance:Observe(result, state)
