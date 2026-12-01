@@ -53,7 +53,7 @@ jobs:
                   names.setdefault(name, []).append(item)
 
           assert "SimpleSoccerGame" in names, "SimpleSoccerGame model/folder missing"
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue"):
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "MatchPerformance"):
               assert required in names, f"{required} missing from place XML"
 
           scripts = []
