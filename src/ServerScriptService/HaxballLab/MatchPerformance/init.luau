@@ -22,6 +22,39 @@ Performance.Points = {
     ProgressiveCarry = 10,
 }
 
+-- Rewards are based on the match's final points, with additive achievement bonuses.
+-- Percentages stack; the own-goal deduction applies once per match.
+function Performance.CalculateMoney(record, context)
+    record = record or {}
+    context = context or {}
+    local points = math.max(0, tonumber(record.points) or 0)
+    local base = points / 4 + (record.playedFullMatch == true and 80 or 0)
+    local bonusPercent = 0
+    local penaltyPercent = 0
+
+    if context.won == true then bonusPercent += 0.15 end
+    if context.isMvp == true then bonusPercent += 0.10 end
+    if (record.goals or 0) >= 1 then bonusPercent += 0.05 end
+    if (record.assists or 0) > 1 then bonusPercent += 0.03 end
+    if (record.preAssists or 0) >= 1 then bonusPercent += 0.02 end
+    if (record.passes or 0) >= 5 then bonusPercent += 0.02 end
+    if (record.interceptions or 0) >= 2 then bonusPercent += 0.03 end
+    if (record.defensiveActions or 0) >= 2 then bonusPercent += 0.02 end
+    if (record.keyPasses or 0) >= 1 then bonusPercent += 0.02 end
+    if (record.recoveries or 0) >= 2 then bonusPercent += 0.01 end
+    if (record.progressiveCarries or 0) >= 2 then bonusPercent += 0.01 end
+    if (record.ownGoals or 0) >= 1 then penaltyPercent = 0.12 end
+
+    local multiplier = math.max(0, 1 + bonusPercent - penaltyPercent)
+    local earned = math.floor(base * multiplier + 0.5)
+    return earned, {
+        base = base,
+        bonusPercent = bonusPercent,
+        penaltyPercent = penaltyPercent,
+        multiplier = multiplier,
+    }
+end
+
 local function magnitude(x, y)
     return math.sqrt((x or 0) * (x or 0) + (y or 0) * (y or 0))
 end
@@ -60,7 +93,7 @@ function Performance.new(profile, options)
     }, Performance)
 end
 
-function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot)
+function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot, playedFullMatch)
     if type(userId) ~= "number" or type(slot) ~= "number" then
         return false
     end
@@ -85,6 +118,10 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
             passes = 0,
             interceptions = 0,
             defensiveActions = 0,
+            keyPasses = 0,
+            recoveries = 0,
+            progressiveCarries = 0,
+            playedFullMatch = playedFullMatch == true,
         }
         self.records[userId] = record
     else
@@ -102,6 +139,10 @@ function Performance:UnregisterSlot(slot, userId, removeRecord)
     local ownsSlot = self.slotUsers[slot] == userId
     if ownsSlot then
         self.slotUsers[slot] = nil
+        local departingRecord = self.records[userId]
+        if departingRecord and not removeRecord then
+            departingRecord.playedFullMatch = false
+        end
         -- The departing player keeps their historical record unless explicitly
         -- removed, but live state belongs to the slot and must not leak to its
         -- next occupant (which may be a balancing bot).
@@ -153,7 +194,7 @@ function Performance:Reset(roster)
     self.cooldowns = {}
     self.awardSequence = 0
     for _, player in ipairs(roster or {}) do
-        self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team, player.isBot)
+        self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team, player.isBot, true)
     end
     return self:Snapshot()
 end
@@ -177,6 +218,10 @@ function Performance:Snapshot()
             passes = record.passes,
             interceptions = record.interceptions,
             defensiveActions = record.defensiveActions,
+            keyPasses = record.keyPasses,
+            recoveries = record.recoveries,
+            progressiveCarries = record.progressiveCarries,
+            playedFullMatch = record.playedFullMatch == true,
         })
     end
     table.sort(players, function(a, b)
@@ -209,6 +254,13 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
     end
 
     record.points += points
+    if eventName == "Pase clave" then
+        record.keyPasses += 1
+    elseif eventName == "Recuperación" then
+        record.recoveries += 1
+    elseif eventName == "Conducción progresiva" then
+        record.progressiveCarries += 1
+    end
     if eventName == "Gol" then
         record.goals += 1
     elseif eventName == "Autogol" then
@@ -246,6 +298,9 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
         passes = record.passes,
         interceptions = record.interceptions,
         defensiveActions = record.defensiveActions,
+        keyPasses = record.keyPasses,
+        recoveries = record.recoveries,
+        progressiveCarries = record.progressiveCarries,
         tick = tick,
     }
 end

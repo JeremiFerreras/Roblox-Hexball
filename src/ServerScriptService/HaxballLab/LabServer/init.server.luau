@@ -1,6 +1,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 local remotes = lab:WaitForChild("Remotes")
@@ -31,6 +33,173 @@ local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local matchPerformance = MatchPerformance.new(StadiumProfile2D)
+local walletStore = DataStoreService:GetDataStore("SimpleSoccerWallet_v1")
+local walletProfiles = {}
+local paidMatchTransactions = {}
+local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
+
+local function walletKey(userId)
+    return "player:" .. tostring(userId)
+end
+
+local function readWalletBalance(value)
+    local raw = type(value) == "table" and value.balance or value
+    return math.max(0, math.floor(tonumber(raw) or 0))
+end
+
+local function syncWalletAttributes(userId)
+    local profile = walletProfiles[userId]
+    local target = Players:GetPlayerByUserId(userId)
+    if profile and target then
+        target:SetAttribute("SimpleSoccerMoney", profile.balance)
+        target:SetAttribute("SimpleSoccerMoneyReady", profile.loaded == true)
+    end
+end
+
+local function startWalletLoad(player)
+    local userId = player.UserId
+    local existing = walletProfiles[userId]
+    if existing then
+        if existing.loaded then
+            syncWalletAttributes(userId)
+        end
+        return
+    end
+
+    local profile = { balance = 0, loaded = false, pendingRewards = {}, queuedTransactions = {}, saving = false }
+    walletProfiles[userId] = profile
+    player:SetAttribute("SimpleSoccerMoney", 0)
+    player:SetAttribute("SimpleSoccerMoneyReady", false)
+
+    task.spawn(function()
+        local lastFailure
+        for attempt = 1, 4 do
+            local ok, saved = pcall(function()
+                return walletStore:GetAsync(walletKey(userId))
+            end)
+            if ok then
+                profile.balance = readWalletBalance(saved)
+                profile.loaded = true
+                syncWalletAttributes(userId)
+                return
+            end
+            lastFailure = saved
+            task.wait(attempt)
+        end
+
+        -- Keep the server usable if Studio/API services are unavailable. Payouts still
+        -- use UpdateAsync, so a later successful write reads the existing stored balance.
+        profile.loaded = true
+        profile.loadFailed = true
+        syncWalletAttributes(userId)
+        warn("Simple Soccer wallet load failed for " .. tostring(userId) .. ": " .. tostring(lastFailure))
+    end)
+end
+
+local function flushWalletQueue(userId, profile)
+    if profile.saving or #profile.pendingRewards == 0 then
+        return
+    end
+    profile.saving = true
+
+    task.spawn(function()
+        local attempts = 0
+        while #profile.pendingRewards > 0 and attempts < 4 do
+            local batch = table.clone(profile.pendingRewards)
+            local ok, saved = pcall(function()
+                return walletStore:UpdateAsync(walletKey(userId), function(previous)
+                    local data = type(previous) == "table" and previous or {
+                        balance = readWalletBalance(previous),
+                        recentTransactions = {},
+                    }
+                    local recent = type(data.recentTransactions) == "table" and data.recentTransactions or {}
+                    for _, payout in ipairs(batch) do
+                        local alreadyApplied = false
+                        for _, existingId in ipairs(recent) do
+                            if existingId == payout.id then
+                                alreadyApplied = true
+                                break
+                            end
+                        end
+                        if not alreadyApplied then
+                            data.balance = readWalletBalance(data.balance) + payout.amount
+                            table.insert(recent, payout.id)
+                        end
+                    end
+                    while #recent > 128 do
+                        table.remove(recent, 1)
+                    end
+                    data.recentTransactions = recent
+                    return data
+                end)
+            end)
+
+            if ok and type(saved) == "table" then
+                profile.balance = math.max(profile.balance, readWalletBalance(saved))
+                local completed = {}
+                for _, payout in ipairs(batch) do
+                    completed[payout.id] = true
+                    profile.queuedTransactions[payout.id] = nil
+                end
+                local remaining = {}
+                for _, payout in ipairs(profile.pendingRewards) do
+                    if not completed[payout.id] then
+                        table.insert(remaining, payout)
+                    end
+                end
+                profile.pendingRewards = remaining
+                attempts = 0
+                syncWalletAttributes(userId)
+            else
+                attempts += 1
+                task.wait(attempts)
+            end
+        end
+
+        profile.saving = false
+        if #profile.pendingRewards > 0 then
+            warn("Simple Soccer wallet save is pending for " .. tostring(userId)
+                .. "; the balance remains available in this server session")
+        end
+    end)
+end
+
+local function awardWallet(userId, amount, transactionId)
+    if type(userId) ~= "number" or type(amount) ~= "number" or amount <= 0 then
+        return
+    end
+    local profile = walletProfiles[userId]
+    if not profile then
+        local onlinePlayer = Players:GetPlayerByUserId(userId)
+        if not onlinePlayer then
+            warn("Simple Soccer could not load wallet for offline player " .. tostring(userId))
+            return
+        end
+        startWalletLoad(onlinePlayer)
+        profile = walletProfiles[userId]
+    end
+
+    task.spawn(function()
+        while not profile.loaded do
+            task.wait(0.05)
+        end
+        if profile.queuedTransactions[transactionId] then
+            return
+        end
+
+        profile.queuedTransactions[transactionId] = true
+        table.insert(profile.pendingRewards, { id = transactionId, amount = amount })
+        -- Show the authoritative server balance immediately; UpdateAsync persists the queued award.
+        profile.balance += amount
+        syncWalletAttributes(userId)
+        flushWalletQueue(userId, profile)
+    end)
+end
+
+Players.PlayerAdded:Connect(startWalletLoad)
+for _, existingPlayer in ipairs(Players:GetPlayers()) do
+    startWalletLoad(existingPlayer)
+end
 local MatchBotAI = require(script.Parent:WaitForChild("MatchBotAI"))
 local botController = MatchBotAI.new(StadiumProfile2D)
 local AdminCommandConfig = require(script.Parent:WaitForChild("AdminCommandConfig"))
@@ -292,7 +461,8 @@ local function assignMatchSlot(player, preferredTeam)
 	participants[player.UserId] = player
 	matchPerformance:RegisterPlayer(
 		player.UserId, player.Name, player.DisplayName, slot,
-		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", false
+		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", false,
+        localMatch ~= nil and localMatch.elapsedTicks == 0 and matchState.phase == "kickoff"
 	)
 	player:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
 	if state.players and state.players[slot] then
@@ -548,6 +718,7 @@ local function handleAdminChatCommand(player, message)
 end
 
 local function onPlayerAdded(player)
+	startWalletLoad(player)
 	setController(player)
 	player.Chatted:Connect(function(message)
 		handleAdminChatCommand(player, message)
@@ -1104,6 +1275,32 @@ local function publishAll(audioEvents)
 		publishStadiumEvent(audioEvent.kind, audioEvent, audioEvent.tick)
 	end
 end
+local function awardMatchMoney(result)
+    local transactionId = string.format(
+        "%s:%d:%d",
+        serverSessionId,
+        matchId,
+        result.round or (localMatch and localMatch.round or 0)
+    )
+    if paidMatchTransactions[transactionId] then
+        return
+    end
+    paidMatchTransactions[transactionId] = true
+
+    local standings = matchPerformance:Snapshot().players
+    local topRecord = standings[1]
+    local mvpUserId = topRecord and not topRecord.isBot and topRecord.userId or nil
+    for _, record in ipairs(standings) do
+        if not record.isBot and type(record.userId) == "number" then
+            local reward = MatchPerformance.CalculateMoney(record, {
+                won = matchState.winner ~= nil and record.team == matchState.winner,
+                isMvp = record.userId == mvpUserId,
+            })
+            awardWallet(record.userId, reward, transactionId)
+        end
+    end
+end
+
 local function publishMatchAudio(result)
 	for _, ruleEvent in ipairs(result.ruleEvents or {}) do
 		if ruleEvent.kind == "matchStarted" then
@@ -1132,14 +1329,21 @@ local function publishMatchAudio(result)
 			end
 		end
 	end
+    local matchFinished = false
 	for _, event in ipairs(result.ruleEvents) do
 		if debugEnabled then
 			logEvent(event.kind, table.clone(event), event.tick)
 		end
+        if event.kind == "matchFinished" then
+            matchFinished = true
+        end
 		if SOUND_RULE_EVENTS[event.kind] then
 			publishStadiumEvent(event.kind, event, event.tick)
 		end
 	end
+    if matchFinished then
+        awardMatchMoney(result)
+    end
 	publishAll(matchAudioEvents:Step(ball, result.phase, state.tick))
 end
 

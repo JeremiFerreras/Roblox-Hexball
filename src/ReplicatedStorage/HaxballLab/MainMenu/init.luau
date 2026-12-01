@@ -48,6 +48,15 @@ local TEAM_THEMES = {
 		blue = { name = "BLANCO", color = rgb(232, 237, 225), hover = rgb(250, 252, 246), ink = rgb(35, 39, 38) },
 	},
 }
+local function formatMoney(amount)
+	local digits = tostring(math.max(0, math.floor(tonumber(amount) or 0)))
+	local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if grouped:sub(1, 1) == "," then
+		grouped = grouped:sub(2)
+	end
+	return grouped
+end
+
 local THEME_HINT = "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA"
 local TEAMS = TEAM_THEMES.redBlue
 
@@ -272,6 +281,9 @@ function MainMenu:_buildLobby()
 	self.lobbyCards = {}
 	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
 	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
+	self.lobbyMoney = label(page, "LobbyMoney", "💵 CARGANDO...", 0.15, 0.07, 0.26, 0.055,
+		Palette.text, 20, Enum.Font.GothamBlack)
+	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
 	local inset = game:GetService("GuiService"):GetGuiInset()
 	local back = create("TextButton", page, {
 		Name = "LobbyBackButton",
@@ -305,6 +317,18 @@ function MainMenu:_buildLobby()
 		lobby.onFailed = function()
 			self:_lobbyNotice("No se pudo entrar a la sala. Vuelve e inténtalo otra vez.")
 		end
+	end
+end
+
+function MainMenu:_refreshMoney()
+	if not self.lobbyMoney or not self.options.player then
+		return
+	end
+	local player = self.options.player
+	if player:GetAttribute("SimpleSoccerMoneyReady") ~= true then
+		self.lobbyMoney.Text = "💵 CARGANDO..."
+	else
+		self.lobbyMoney.Text = "💵 $" .. formatMoney(player:GetAttribute("SimpleSoccerMoney"))
 	end
 end
 
@@ -519,6 +543,16 @@ function MainMenu.new(options)
 		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
 	end
 	refreshRoster()
+	if options.player then
+		local function refreshMoney()
+			self:_refreshMoney()
+		end
+		table.insert(self.connections,
+			options.player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(refreshMoney))
+		table.insert(self.connections,
+			options.player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshMoney))
+		self:_refreshMoney()
+	end
 	return self
 end
 

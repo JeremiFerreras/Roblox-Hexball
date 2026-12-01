@@ -337,4 +337,59 @@ do
     check("intermission collisions cannot award points", #awards == 0 and p:Snapshot().players[1].points == 0)
 end
 
+-- Money rewards use the final score and achievements, with a one-time own-goal penalty.
+do
+    local earned, details = Performance.CalculateMoney({
+        points = 400,
+        playedFullMatch = true,
+        goals = 1,
+        assists = 2,
+        preAssists = 1,
+        passes = 5,
+        interceptions = 2,
+        defensiveActions = 2,
+        keyPasses = 1,
+        recoveries = 2,
+        progressiveCarries = 2,
+        ownGoals = 1,
+    }, { won = true, isMvp = true })
+    check("money formula stacks positive match bonuses and the own-goal penalty", earned == 241
+        and details.base == 180 and details.bonusPercent == 0.46 and details.penaltyPercent == 0.12)
+end
+
+do
+    local earned = Performance.CalculateMoney({
+        points = 80,
+        playedFullMatch = false,
+        ownGoals = 1,
+    }, {})
+    check("mid-match joiners do not receive the full-match base", earned == 18)
+    local zero = Performance.CalculateMoney({ points = -35, playedFullMatch = false, ownGoals = 1 }, {})
+    check("negative match points never create a negative wallet balance", zero == 0)
+end
+
+-- The $80 full-match reward requires staying from match start until the final whistle.
+do
+    local p = newPerformance()
+    local before = p:Snapshot()
+    check("players present at match reset qualify for the full-match base",
+        before.players[1].playedFullMatch == true)
+    p:UnregisterSlot(1, 101)
+    local afterLeave = p:Snapshot()
+    local leftRecord
+    for _, record in ipairs(afterLeave.players) do
+        if record.userId == 101 then leftRecord = record end
+    end
+    check("leaving before the final whistle removes full-match eligibility",
+        leftRecord ~= nil and leftRecord.playedFullMatch == false)
+    p:RegisterPlayer(106, "Late Joiner", "Late Joiner", 4, "red", false)
+    local afterJoin = p:Snapshot()
+    local lateRecord
+    for _, record in ipairs(afterJoin.players) do
+        if record.userId == 106 then lateRecord = record end
+    end
+    check("players joining after match start do not qualify for the full-match base",
+        lateRecord ~= nil and lateRecord.playedFullMatch == false)
+end
+
 print(string.format("PASS %d match performance checks", passed))

@@ -747,6 +747,48 @@ local function addLobbyScale(parent)
     table.insert(lobbyScales, scale)
 end
 
+-- Cash is only shown on the waiting-room screen, never on the in-match HUD.
+local function formatWalletMoney(amount)
+    local digits = tostring(math.max(0, math.floor(tonumber(amount) or 0)))
+    local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    if grouped:sub(1, 1) == "," then
+        grouped = grouped:sub(2)
+    end
+    return grouped
+end
+
+local lobbyWalletLabel = Instance.new("TextLabel")
+lobbyWalletLabel.Name = "LobbyWalletBalance"
+lobbyWalletLabel.AnchorPoint = Vector2.new(0, 1)
+lobbyWalletLabel.Position = UDim2.new(0, 18, 1, -18)
+lobbyWalletLabel.Size = UDim2.fromOffset(204, 42)
+lobbyWalletLabel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
+lobbyWalletLabel.BackgroundTransparency = 0.08
+lobbyWalletLabel.BorderSizePixel = 0
+lobbyWalletLabel.Font = Enum.Font.GothamBlack
+lobbyWalletLabel.Text = "💵 CARGANDO..."
+lobbyWalletLabel.TextColor3 = Color3.fromRGB(244, 247, 232)
+lobbyWalletLabel.TextSize = 21
+lobbyWalletLabel.TextXAlignment = Enum.TextXAlignment.Center
+lobbyWalletLabel.ZIndex = 80
+lobbyWalletLabel.Parent = lobbyGui
+Instance.new("UICorner", lobbyWalletLabel).CornerRadius = UDim.new(0, 10)
+local walletStroke = Instance.new("UIStroke", lobbyWalletLabel)
+walletStroke.Color = Color3.fromRGB(157, 181, 139)
+walletStroke.Transparency = 0.35
+addLobbyScale(lobbyWalletLabel)
+
+local function refreshLobbyWallet()
+    if player:GetAttribute("SimpleSoccerMoneyReady") ~= true then
+        lobbyWalletLabel.Text = "💵 CARGANDO..."
+    else
+        lobbyWalletLabel.Text = "💵 $" .. formatWalletMoney(player:GetAttribute("SimpleSoccerMoney"))
+    end
+end
+player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(refreshLobbyWallet)
+player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshLobbyWallet)
+refreshLobbyWallet()
+
 local mvpPanel = Instance.new("Frame")
 mvpPanel.Name = "MatchMVPBoard"
 mvpPanel.AnchorPoint = Vector2.new(1, 0)
@@ -1226,6 +1268,7 @@ else
     end
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     mainMenu = MainMenu.new({
+        player = player,
         lobby = lobbyClient,
         LobbyView = LobbyViewModule,
         nameOf = nameOfPlayer,

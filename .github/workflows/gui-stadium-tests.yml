@@ -210,6 +210,16 @@ jobs:
           sealed = Path("src/ReplicatedStorage/HaxballLab/ShowcasePhysics/init.luau").read_text()
           assert all(f'require(script:WaitForChild("{name}"))' in sealed for name in ("Core", "Profile", "Reference"))
           assert "hostFrame" in Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
+          performance = Path("src/ServerScriptService/HaxballLab/MatchPerformance/init.luau").read_text()
+          assert "function Performance.CalculateMoney" in performance
+          assert "playedFullMatch" in performance and "ownGoals" in performance
+          assert 'DataStoreService:GetDataStore("SimpleSoccerWallet_v1")' in server
+          assert 'if event.kind == "matchFinished" then' in server and "awardMatchMoney(result)" in server
+          assert "recentTransactions" in server and "UpdateAsync" in server
+          assert 'label(page, "LobbyMoney"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
+          assert 'Name = "LobbyWalletBalance"' in client and "lobbyWalletLabel.Parent = lobbyGui" in client
+          assert "player = player," in client
+          print("PASS: server-authoritative match rewards and lobby-only USD wallet")
           print("PASS: early event listeners, correct input path, 4v4 roster and 400-byte codec")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
