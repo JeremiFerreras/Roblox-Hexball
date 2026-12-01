@@ -55,6 +55,8 @@ local slotUserIds = {}
 local slotBotIds = {}
 -- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 local forcedFullTeams = { red = false, blue = false }
+-- /nobot disables automatic balancing too, until an admin explicitly adds bots again.
+local botBalancingEnabled = true
 local nextBotIdentity = -100000
 local teamPreferences = {}
 -- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
@@ -363,7 +365,9 @@ local function removeBotSlot(slot)
 end
 
 local function reconcileBots()
-	if not state.coreWorld or not state.players then return false end
+	if not state.coreWorld or not state.players or not botBalancingEnabled then
+		return false
+	end
 	local humans = { red = 0, blue = 0 }
 	for slot, userId in pairs(slotUserIds) do
 		if slotBotIds[slot] == nil and userId ~= nil then
@@ -422,10 +426,41 @@ end
 
 local adminCommandTicks = {}
 
+local function addBotsToTeam(team, requestedCount)
+	if (team ~= "red" and team ~= "blue") or not state.coreWorld or not state.players then
+		return 0
+	end
+	local count = math.clamp(math.floor(tonumber(requestedCount) or 0), 0, StadiumProfile2D.PlayersPerTeam)
+	if count <= 0 then
+		return 0
+	end
+
+	botBalancingEnabled = true
+	local first = team == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
+	local last = first + StadiumProfile2D.PlayersPerTeam - 1
+	local added = 0
+	for slot = first, last do
+		if added >= count then
+			break
+		end
+		if slotUserIds[slot] == nil and addBotSlot(slot) then
+			added += 1
+		end
+	end
+
+	if added > 0 then
+		publishRoster()
+		publishTeamTheme()
+		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
+	end
+	return added
+end
+
 local function fillTeamWithBots(team)
 	if (team ~= "red" and team ~= "blue") or not state.coreWorld or not state.players then
 		return 0
 	end
+	botBalancingEnabled = true
 	forcedFullTeams[team] = true
 	local first = team == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
 	local last = first + StadiumProfile2D.PlayersPerTeam - 1
@@ -453,26 +488,63 @@ local function fillTeamWithBots(team)
 	return added
 end
 
+local function removeAllBots()
+	if not state.coreWorld or not state.players then
+		return 0
+	end
+
+	botBalancingEnabled = false
+	forcedFullTeams.red = false
+	forcedFullTeams.blue = false
+
+	local removed = 0
+	for slot = 1, StadiumProfile2D.PlayerCount do
+		if removeBotSlot(slot) then
+			removed += 1
+		end
+	end
+
+	if removed > 0 then
+		publishRoster()
+		publishTeamTheme()
+		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
+	end
+	return removed
+end
+
 local function handleAdminChatCommand(player, message)
 	if not AdminCommandConfig.IsAuthorized(player.Name) then
 		return
 	end
 	local parsed = AdminCommandConfig.Parse(message)
-	if not parsed then
+	if not parsed or not state.coreWorld then
 		return
 	end
-	local targetTeam = AdminCommandConfig.ResolveTargetTeam(
-		parsed.team, playerUserSlots[player.UserId], StadiumProfile2D.PlayersPerTeam
-	)
-	if not targetTeam or not state.coreWorld then
-		return
-	end
+
 	local previous = adminCommandTicks[player.UserId]
 	if previous and state.tick - previous < 15 then
 		return
 	end
 	adminCommandTicks[player.UserId] = state.tick
-	fillTeamWithBots(targetTeam)
+
+	-- /nobot is independent of the admin's team slot.
+	if parsed.action == "removeAll" then
+		removeAllBots()
+		return
+	end
+
+	local targetTeam = AdminCommandConfig.ResolveTargetTeam(
+		parsed.team, playerUserSlots[player.UserId], StadiumProfile2D.PlayersPerTeam
+	)
+	if not targetTeam then
+		return
+	end
+
+	if parsed.action == "fill" then
+		fillTeamWithBots(targetTeam)
+	elseif parsed.action == "add" then
+		addBotsToTeam(targetTeam, parsed.count)
+	end
 end
 
 local function onPlayerAdded(player)
