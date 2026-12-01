@@ -1409,6 +1409,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if lobbyActive then
 		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
 		lobbyTitle.Text = string.format("INTERMEDIO · SIGUIENTE PARTIDO EN %02d", seconds)
+		renderMvpBoard()
 		if shownLobbyTheme ~= currentTeamTheme then
 			shownLobbyTheme = currentTeamTheme
 			for team, entry in pairs(lobbyPlaques) do
