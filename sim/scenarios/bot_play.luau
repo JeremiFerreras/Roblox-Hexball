@@ -37,7 +37,36 @@ function Scenario.run(sim)
 	local botPath,humanPath=0,0
 	local teammateDistance,closeSamples,botClosest,humanClosest,samples=0,0,0,0,0
 	local rivalDistanceTotal,rivalCloseSamples=0,0
+	local botHumanContactEpisodes,botRivalContactEpisodes=0,0
+	local lastBotContactTick={}
 	local previousBot,previousHuman=nil,nil
+	local previousOnTick=sim.onTick
+	sim.onTick=function(match,result)
+		if previousOnTick then previousOnTick(match,result) end
+		for _,event in ipairs(result.physicsEvents or {}) do
+			if event.kind=="discContact"
+				and type(event.discA)=="number" and type(event.discB)=="number" then
+				local other
+				if event.discA==botSlot then other=event.discB
+				elseif event.discB==botSlot then other=event.discA end
+				if other then
+					local tick=event.tick or match.state.tick
+					local last=lastBotContactTick[other]
+					if not last or tick-last>15 then
+						if other==blueSlot then
+							botHumanContactEpisodes+=1
+						else
+							local opponent=match.state.players[other]
+							if opponent and opponent.team~=match.state.players[botSlot].team then
+								botRivalContactEpisodes+=1
+							end
+						end
+					end
+					lastBotContactTick[other]=tick
+				end
+			end
+		end
+	end
 	blue1.script=function(harness,client)
 		frameCount+=1
 		local state=harness.match.state
@@ -86,6 +115,7 @@ function Scenario.run(sim)
 
 	sim:record("ai-companion-human",blue1,18,15)
 	blue1.script=nil
+	sim.onTick=previousOnTick
 	local averageSeparation=samples>0 and teammateDistance/samples or 0
 	local closeRatio=samples>0 and closeSamples/samples or 1
 	local botClosestRatio=samples>0 and botClosest/samples or 0
@@ -100,6 +130,8 @@ function Scenario.run(sim)
 	sim:metric("bot gameplay","human closer to ball",humanClosestRatio*100,"%")
 	sim:metric("bot gameplay","average nearest rival gap",averageRivalGap,"field units")
 	sim:metric("bot gameplay","samples within 50 units of rival",rivalCloseRatio*100,"%")
+	sim:metric("bot gameplay","bot-human contact episodes",botHumanContactEpisodes)
+	sim:metric("bot gameplay","bot-rival contact episodes",botRivalContactEpisodes)
 	sim:metric("bot gameplay","sample count",samples,"samples")
 
 	sim:check("bot-play: the human input driver actually plays the ball",humanPath>100,
