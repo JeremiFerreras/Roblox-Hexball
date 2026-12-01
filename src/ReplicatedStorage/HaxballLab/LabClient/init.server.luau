@@ -436,8 +436,8 @@ local TextService = game:GetService("TextService")
 local awardToastContainer = Instance.new("Frame")
 awardToastContainer.Name = "MatchAwardFeed"
 awardToastContainer.AnchorPoint = Vector2.new(1, 0)
-awardToastContainer.Position = UDim2.new(1, -18, 0, 12)
-awardToastContainer.Size = UDim2.fromOffset(340, 202)
+awardToastContainer.Position = UDim2.new(1, -10, 0, 8)
+awardToastContainer.Size = UDim2.fromOffset(220, 106)
 awardToastContainer.BackgroundTransparency = 1
 awardToastContainer.Parent = matchHud
 
@@ -446,17 +446,8 @@ awardToastLayout.FillDirection = Enum.FillDirection.Vertical
 awardToastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 awardToastLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 awardToastLayout.SortOrder = Enum.SortOrder.LayoutOrder
-awardToastLayout.Padding = UDim.new(0, 4)
+awardToastLayout.Padding = UDim.new(0, 3)
 awardToastLayout.Parent = awardToastContainer
-
-local awardFeedScale = Instance.new("UIScale")
-awardFeedScale.Parent = awardToastContainer
-local function updateAwardFeedScale()
-    local width = matchHud.AbsoluteSize.X
-    awardFeedScale.Scale = width > 0 and math.clamp(width / 920, 0.52, 1) or 1
-end
-matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
-updateAwardFeedScale()
 
 -- Small right-aligned stack: at most three active notices, each sized to its label.
 local awardToastSequence = 0
@@ -490,8 +481,8 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
         for column = 1, columns do
             local dot = Instance.new("Frame")
             dot.Name = "TextureDot"
-            dot.Size = UDim2.fromOffset(6, 6)
-            dot.Position = UDim2.fromOffset(7 + (column - 1) * spacing, 7 + (row - 1) * spacing)
+            dot.Size = UDim2.fromOffset(3, 3)
+            dot.Position = UDim2.fromOffset(5 + (column - 1) * spacing, 5 + (row - 1) * spacing)
             dot.BackgroundColor3 = dotColor
             dot.BackgroundTransparency = dotTransparency
             dot.BorderSizePixel = 0
@@ -526,21 +517,21 @@ local function createAwardToast(award)
     awardToastSequence += 1
     local eventName = tostring(award.eventName or "Acción")
     local eventLength = #eventName
-    local eventFontSize = eventLength >= 21 and 24 or (eventLength >= 15 and 28 or 33)
+    local eventFontSize = eventLength >= 21 and 13 or (eventLength >= 15 and 14 or 16)
     local textBounds = TextService:GetTextSize(
         eventName,
         eventFontSize,
         Enum.Font.GothamBold,
-        Vector2.new(300, 40)
+        Vector2.new(170, 22)
     )
-    local leftWidth = math.clamp(math.ceil(textBounds.X + 48), 164, 242)
-    local pointsWidth = 86
+    local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 152)
+    local pointsWidth = 48
     local totalWidth = leftWidth + pointsWidth
     local positiveAward = (award.points or 0) > 0
 
     local wrapper = Instance.new("Frame")
     wrapper.Name = "AwardRow_" .. tostring(awardToastSequence)
-    wrapper.Size = UDim2.fromOffset(totalWidth, 62)
+    wrapper.Size = UDim2.fromOffset(totalWidth, 28)
     wrapper.BackgroundTransparency = 1
     wrapper.BorderSizePixel = 0
     wrapper.LayoutOrder = -awardToastSequence
@@ -550,7 +541,7 @@ local function createAwardToast(award)
     toast.Name = "Card"
     toast.AnchorPoint = Vector2.new(1, 0)
     toast.Position = UDim2.new(1, 18, 0, 0)
-    toast.Size = UDim2.fromOffset(totalWidth, 62)
+    toast.Size = UDim2.fromOffset(totalWidth, 28)
     toast.BackgroundColor3 = Color3.fromRGB(29, 46, 34)
     toast.BackgroundTransparency = 0
     toast.GroupTransparency = 1
@@ -558,7 +549,7 @@ local function createAwardToast(award)
     toast.ClipsDescendants = true
     toast.Parent = wrapper
 
-    Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 4)
     local outline = Instance.new("UIStroke", toast)
     outline.Color = Color3.fromRGB(21, 35, 26)
     outline.Transparency = 0.18
@@ -566,31 +557,31 @@ local function createAwardToast(award)
 
     local creamPanel = Instance.new("Frame")
     creamPanel.Name = "EventPanel"
-    creamPanel.Size = UDim2.fromOffset(leftWidth, 62)
+    creamPanel.Size = UDim2.fromOffset(leftWidth, 28)
     creamPanel.BackgroundColor3 = Color3.fromRGB(246, 240, 218)
     creamPanel.BorderSizePixel = 0
     creamPanel.ClipsDescendants = true
     creamPanel.Parent = toast
-    addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.62, math.ceil(leftWidth / 15), 3, 15)
+    addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.66, math.ceil(leftWidth / 9), 2, 9)
 
     local pointsPanel = Instance.new("Frame")
     pointsPanel.Name = "PointsPanel"
     pointsPanel.Position = UDim2.fromOffset(leftWidth, 0)
-    pointsPanel.Size = UDim2.fromOffset(pointsWidth, 62)
+    pointsPanel.Size = UDim2.fromOffset(pointsWidth, 28)
     pointsPanel.BackgroundColor3 = Color3.fromRGB(27, 45, 33)
     pointsPanel.BorderSizePixel = 0
     pointsPanel.ClipsDescendants = true
     pointsPanel.Parent = toast
-    addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.74, 6, 3, 15)
+    addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
 
     local eventIcon = Instance.new("TextLabel")
     eventIcon.Name = "EventIcon"
     eventIcon.Position = UDim2.fromOffset(10, 0)
-    eventIcon.Size = UDim2.fromOffset(20, 62)
+    eventIcon.Size = UDim2.fromOffset(16, 28)
     eventIcon.BackgroundTransparency = 1
     eventIcon.Font = Enum.Font.GothamBold
     eventIcon.Text = awardIcons[eventName] or "◆"
-    eventIcon.TextSize = 24
+    eventIcon.TextSize = 14
     eventIcon.TextColor3 = Color3.fromRGB(38, 43, 35)
     eventIcon.TextXAlignment = Enum.TextXAlignment.Center
     eventIcon.TextYAlignment = Enum.TextYAlignment.Center
@@ -598,8 +589,8 @@ local function createAwardToast(award)
 
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(34, 0)
-    eventLabel.Size = UDim2.new(1, -40, 1, 0)
+    eventLabel.Position = UDim2.fromOffset(25, 0)
+    eventLabel.Size = UDim2.new(1, -29, 1, 0)
     eventLabel.BackgroundTransparency = 1
     eventLabel.Font = Enum.Font.GothamBold
     eventLabel.Text = eventName
@@ -617,7 +608,7 @@ local function createAwardToast(award)
     pointsLabel.BackgroundTransparency = 1
     pointsLabel.Font = Enum.Font.GothamBlack
     pointsLabel.Text = positiveAward and ("+" .. tostring(award.points)) or tostring(award.points or 0)
-    pointsLabel.TextSize = 36
+    pointsLabel.TextSize = 17
     pointsLabel.TextColor3 = positiveAward and Color3.fromRGB(76, 225, 133) or Color3.fromRGB(222, 143, 119)
     pointsLabel.TextXAlignment = Enum.TextXAlignment.Center
     pointsLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -668,7 +659,7 @@ local function showAwardToast(award)
     enter:Play()
 
     local holdSeconds = award.eventName == "Gol" and 2.65
-        or ((award.points or 0) <= -30 and 2.5 or 2.0)
+        or ((award.points or 0) <= -30 and 2.35 or 1.8)
     task.delay(0.16 + holdSeconds, function()
         if not wrapper.Parent then return end
         local leave = TweenService:Create(
