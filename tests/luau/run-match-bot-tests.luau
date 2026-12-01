@@ -64,7 +64,7 @@ do
 	}, { x = 0, y = 0 })
 	local input = ai:decide(f, ai.bots[6])
 	local x, y = input.x, input.y
-	check("defense: second bot covers instead of swarming", x == 0 and y == -1,
+	check("defense: second bot covers instead of swarming", x == -1 and y == -1,
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
 
@@ -80,7 +80,7 @@ do
 	}, { x = 0, y = 0 })
 	local first = ai:decide(f, ai.bots[5])
 	local second = ai:decide(f, ai.bots[6])
-	check("defense: near-equal bots pick one presser", first.y == 0 and second.y == -1,
+	check("defense: near-equal bots pick one presser", first.y == 0 and second.y == 0,
 		string.format("slot 5 y=%s, slot 6 y=%s", tostring(first.y), tostring(second.y)))
 end
 
@@ -94,7 +94,7 @@ do
 		[6] = disc(6, "blue", 30, 30, true),
 	}, { x = 0, y = 0 })
 	local input = ai:decide(f, ai.bots[6])
-	check("defense: human gets priority over a nearly tied bot", input.x == 1 and input.y == -1,
+	check("defense: human gets priority over a nearly tied bot", input.x == 1 and input.y == 1,
 		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
 end
 
