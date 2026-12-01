@@ -103,7 +103,24 @@ function Performance:UnregisterSlot(slot, userId, removeRecord)
     if removeRecord then
         self.records[userId] = nil
         self.cooldowns[userId] = nil
-        if self.pendingPass and self.pendingPass.passerUserId == userId then self.pendingPass = nil end
+        -- A replacement human inherits the physical slot, not the previous bot's
+        -- possession, dribble, pass, shot or scoring history.
+        self.dribbles[slot] = nil
+        if self.lastPossessionSlot == slot then
+            self.lastPossessionSlot = nil
+            self.lastPossessionTeam = nil
+            self.possessionFrontier = nil
+        end
+        if self.pendingPass and (
+            self.pendingPass.passerUserId == userId
+            or self.pendingPass.passerSlot == slot
+            or self.pendingPass.opponentTouchSlot == slot
+        ) then
+            self.pendingPass = nil
+        end
+        if self.pendingShot and self.pendingShot.shooterSlot == slot then
+            self.pendingShot = nil
+        end
         for index = #self.passChain, 1, -1 do
             if self.passChain[index].passerUserId == userId or self.passChain[index].receiverUserId == userId then
                 table.remove(self.passChain, index)
