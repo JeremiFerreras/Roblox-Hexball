@@ -75,8 +75,8 @@ do
 	ai:AddBot(6, "blue", -6)
 	local f = frame({
 		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", -30, 0, true),
-		[6] = disc(6, "blue", 0, 33, true),
+		[5] = disc(5, "blue", -60, 0, true),
+		[6] = disc(6, "blue", 0, 63, true),
 	}, { x = 0, y = 0 })
 	local first = ai:decide(f, ai.bots[5])
 	local second = ai:decide(f, ai.bots[6])
