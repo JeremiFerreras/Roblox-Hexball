@@ -127,4 +127,38 @@ do
 		"first movement tick " .. tostring(firstMovingTick))
 end
 
+-- Removing a bot must not leak its match history into a human who takes the same slot.
+do
+	local performance = Performance.new(Profile)
+	performance:RegisterPlayer(-5, "BOT", "BOT", 5, "blue", true)
+	performance.slotUsers[5] = -5
+	performance.lastPossessionSlot = 5
+	performance.lastPossessionTeam = "blue"
+	performance.possessionFrontier = 140
+	performance.dribbles[5] = { startX = 20, awarded = true }
+	performance.cooldowns[-5] = { tackle = true }
+	performance.pendingPass = { passerSlot = 5, passerUserId = -5 }
+	performance.pendingShot = { shooterSlot = 5, shooterTeam = "blue" }
+	performance.passChain = {
+		{ passerSlot = 5, passerUserId = -5, receiverUserId = 201 },
+		{ passerSlot = 1, passerUserId = 101, receiverUserId = -5 },
+	}
+	performance:UnregisterSlot(5, -5, true)
+	check("replacement: bot statistics and possession state are cleared",
+		performance.records[-5] == nil and performance.slotUsers[5] == nil
+			and performance.lastPossessionSlot == nil and performance.lastPossessionTeam == nil
+			and performance.possessionFrontier == nil and performance.dribbles[5] == nil
+			and performance.cooldowns[-5] == nil and performance.pendingPass == nil
+			and performance.pendingShot == nil and #performance.passChain == 0)
+end
+
+do
+	local performance = Performance.new(Profile)
+	performance:RegisterPlayer(-6, "BOT", "BOT", 6, "blue", true)
+	performance.slotUsers[6] = -6
+	performance.pendingPass = { passerSlot = 1, passerUserId = 101, opponentTouchSlot = 6 }
+	performance:UnregisterSlot(6, -6, true)
+	check("replacement: stale opponent deflection is discarded", performance.pendingPass == nil)
+end
+
 print(string.format("PASS %d match bot checks", passed))
