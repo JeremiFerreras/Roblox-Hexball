@@ -29,7 +29,18 @@ function Scenario.run(sim)
 	sim:check("flow: choosing a team puts the player on the pitch", inside, "móvil")
 	phone.joined = inside
 	sim:check("touch: the default Roblox controls are disabled", phone.controlsDisabled == true)
+	-- This scenario tests the phone's input mapping, not an AI opponent's match
+	-- pressure. Joining red replaces the balancing bot before joystick checks.
+	local rival = sim:addPlayer("Rival")
+	sim:join(rival, "red", "play")
+	rival.bot = true
 	sim:run(3.5)
+	local botCount = 0
+	for _, disc in ipairs(sim.match.state.players) do
+		if disc.isBot then botCount += 1 end
+	end
+	sim:check("touch: joystick test is isolated from balancing bots", botCount == 0,
+		tostring(botCount) .. " balancing bots")
 
 	local function me()
 		local slot = require("../runtime/bots").ownSlot(phone)

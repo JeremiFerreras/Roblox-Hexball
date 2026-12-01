@@ -28,6 +28,12 @@ function Scenario.run(sim)
 	for slot, player in ipairs(sim.match.state.players) do
 		if player.isBot then botSlot = slot break end
 	end
+	local initialBot = sim.match.state.players[botSlot]
+	local botStartX, botStartY = initialBot.x, initialBot.y
+	sim:run(3)
+	local botMovement = math.sqrt((initialBot.x - botStartX)^2 + (initialBot.y - botStartY)^2)
+	sim:check("bots: the balancing bot actually moves on the pitch", botMovement > 18,
+		string.format("bot moved %.1f units", botMovement))
 	local blue1 = sim:addPlayer("Azul 1")
 	sim:join(blue1, "blue", "play")
 	sim:run(0.3)
