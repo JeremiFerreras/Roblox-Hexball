@@ -227,6 +227,8 @@ processStadiumCue = function(isKick, ballSpeed)
 end
 local stadiumRenderer = nil
 local mainMenu = nil
+-- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
+local lobbyClient = nil
 local matchHud = nil
 local firstRenderReady = false
 
@@ -1206,8 +1208,62 @@ else
     if stadiumRenderer.gui then
         stadiumRenderer.gui.Enabled = false
     end
+    local lobbyOk, lobbyFailure = pcall(function()
+        local function lobbyRemote(name, className)
+            local remote = remotes:WaitForChild(name, 10)
+            assert(remote and remote:IsA(className), "lobby remote " .. name .. " missing")
+            return remote
+        end
+        local lobbyControl = lobbyRemote("LobbyControl", "RemoteEvent")
+        local lobbyInput = lobbyRemote("LobbyInput", "UnreliableRemoteEvent")
+        local lobbyState = lobbyRemote("LobbyState", "UnreliableRemoteEvent")
+        local client = require(lab:WaitForChild("LobbyClient")).new({
+            remotes = { control = lobbyControl, input = lobbyInput, state = lobbyState },
+            userId = player.UserId,
+            Core = require(lab:WaitForChild("PhysicsCore2D")),
+            Profile = StadiumProfile2D,
+            LobbyWorld = require(lab:WaitForChild("LobbyWorld")),
+            Codec = NetCodec,
+            NetInputClient = NetInputClient,
+            NetPrediction = NetPrediction,
+            SnapshotBuffer = SnapshotBuffer,
+        })
+        client.playerRadius = StadiumProfile2D.PhysicsBaseline.active.player.radius
+        client.ballRadius = StadiumProfile2D.PhysicsBaseline.active.ball.radius
+        client.onChanged = function(active)
+            if touchControls and not ownSlot then
+                touchControls:setEnabled(active)
+            end
+            -- The room is landscape; the menu may have been used in portrait.
+            pcall(function()
+                if active then
+                    if touchControls then
+                        player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+                    end
+                elseif not ownSlot then
+                    player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Sensor
+                end
+            end)
+        end
+        lobbyControl.OnClientEvent:Connect(function(kind, value)
+            client:handleControl(kind, value)
+        end)
+        lobbyState.OnClientEvent:Connect(function(bytes)
+            client:handleState(bytes)
+        end)
+        lobbyClient = client
+    end)
+    if not lobbyOk then
+        warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
+    end
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     mainMenu = MainMenu.new({
+        lobby = lobbyClient,
+        LobbyView = require(lab:WaitForChild("LobbyView")),
+        nameOf = function(userId)
+            local other = Players:GetPlayerByUserId(userId)
+            return other and (other.DisplayName ~= "" and other.DisplayName or other.Name) or "Jugador"
+        end,
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
@@ -1274,6 +1330,10 @@ local function readKick()
 end
 
 local function onKickEdge(kick)
+	if lobbyClient and lobbyClient.active and not ownSlot then
+		lobbyClient:onKickEdge(readMove(), kick)
+		return
+	end
 	if not (latest and latest.coreMode and ownSlot) then
 		return
 	end
@@ -1377,6 +1437,9 @@ RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
 	if mainMenu and not ownSlot then
 		mainMenu:update(dt)
+		if lobbyClient then
+			lobbyClient:update(dt, move, kick)
+		end
 		return
 	elseif mainMenu then
 		local closingMenu = mainMenu

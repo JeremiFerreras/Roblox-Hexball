@@ -1,0 +1,271 @@
+-- Client side of the shared waiting room: enter/leave, state decoding, local prediction and the
+-- interpolated frame handed to LobbyView. It mirrors what LabClient does for the match, but for the
+-- lobby world, and it never touches the match state. Dependencies are injected so it runs headless.
+--
+-- deps: remotes = { control, input, state }, userId, Core, Profile, LobbyWorld, Codec,
+--       NetInputClient, NetPrediction, SnapshotBuffer, clock (default os.clock)
+local Client = {}
+Client.__index = Client
+
+local ENTER_TIMEOUT = 8
+local STALE_AFTER = 1
+
+function Client.new(deps)
+	assert(deps and deps.remotes and deps.userId and deps.Codec and deps.LobbyWorld, "LobbyClient dependencies are required")
+	local self = setmetatable({
+		deps = deps,
+		clock = deps.clock or os.clock,
+		active = false, -- inside the room
+		entering = false, -- asked to enter, waiting for the answer
+		slot = nil,
+		view = nil,
+		bootstrap = nil,
+		latest = nil,
+		lastAuthorityAt = 0,
+		nextReadyAt = 0,
+		enteredAt = 0,
+		-- Callbacks the UI can set: onChanged(active), onFull(), onBusy(), onFailed(reason).
+		onChanged = nil,
+		onFull = nil,
+		onBusy = nil,
+		onFailed = nil,
+	}, Client)
+	self:_resetNet()
+	return self
+end
+
+function Client:_resetNet()
+	local deps = self.deps
+	self.netInput = deps.NetInputClient.new()
+	self.presentation = deps.SnapshotBuffer.new()
+	self.prediction = deps.NetPrediction.new({
+		build = function()
+			return (deps.LobbyWorld.newWorld(deps.Core, deps.Profile))
+		end,
+		playerBase = 0,
+	})
+	self.bootstrap, self.latest, self.slot = nil, nil, nil
+	self.lastAuthorityAt = 0
+end
+
+function Client:_notify(name, ...)
+	local callback = self[name]
+	if callback then
+		local ok, failure = pcall(callback, ...)
+		if not ok then
+			warn("Lobby callback " .. name .. " failed: " .. tostring(failure))
+		end
+	end
+end
+
+function Client:attachView(view)
+	self.view = view
+	if view then
+		view:setLocalSlot(self.slot)
+	end
+end
+
+function Client:detachView()
+	self.view = nil
+end
+
+function Client:isInside()
+	return self.active or self.entering
+end
+
+function Client:enter()
+	if self.active or self.entering then
+		return false
+	end
+	self:_resetNet()
+	self.entering = true
+	self.enteredAt = self.clock()
+	self.deps.remotes.control:FireServer("enter")
+	return true
+end
+
+function Client:leave()
+	if not (self.active or self.entering) then
+		return
+	end
+	self.deps.remotes.control:FireServer("leave")
+	self:_finish()
+end
+
+function Client:_finish()
+	local wasActive = self.active
+	self.active, self.entering = false, false
+	self:_resetNet()
+	if self.view then
+		self.view:setLocalSlot(nil)
+	end
+	if wasActive then
+		self:_notify("onChanged", false)
+	end
+end
+
+-- Same ordering and resync rules as the match client, specialised to one never-restarting world.
+function Client:_accept(s)
+	local latest = self.latest
+	if latest and (s.matchId < latest.matchId or (s.matchId == latest.matchId and s.round == latest.round and s.tick < latest.tick)) then
+		return false
+	end
+	local reset = latest ~= nil and (s.matchId ~= latest.matchId or s.round ~= latest.round or s.tick < latest.tick)
+	local unique = latest == nil or reset or s.tick > latest.tick
+	self.latest = s
+	local now = self.clock()
+	if unique then
+		self.lastAuthorityAt = now
+		self.presentation:push(s, now)
+	end
+	local slot
+	for index, disc in ipairs(s.players or {}) do
+		if disc.ownerUserId == self.deps.userId then
+			slot = index
+			break
+		end
+	end
+	if slot then
+		local netInput = self.netInput
+		local sameEpoch = netInput.matchId == s.matchId and netInput.round == s.round
+		if self.slot == slot and sameEpoch then
+			netInput:confirm(s.players[slot].ack or 0, now)
+		end
+		if reset or s.resync or self.slot ~= slot or not sameEpoch then
+			netInput:reset(s.matchId, s.round, s.players[slot].ack or 0)
+		end
+		if unique or self.slot ~= slot then
+			self.prediction:restore(s, slot)
+		end
+	end
+	if slot ~= self.slot then
+		self.slot = slot
+		if self.view then
+			self.view:setLocalSlot(slot)
+		end
+	end
+	return true
+end
+
+function Client:handleControl(kind, value)
+	if kind == "entered" then
+		if not self.entering then
+			-- We gave up (or left) before the answer arrived: undo it on the server.
+			self.deps.remotes.control:FireServer("leave")
+			return
+		end
+		self.entering, self.active = false, true
+		self.slot = type(value) == "number" and value or self.slot
+		if self.view then
+			self.view:setLocalSlot(self.slot)
+		end
+		self.nextReadyAt = self.clock() + STALE_AFTER
+		self:_notify("onChanged", true)
+	elseif kind == "snapshot" then
+		if type(value) ~= "table" or not (self.active or self.entering) then
+			return
+		end
+		self.bootstrap = value
+		self:_accept(value)
+	elseif kind == "full" then
+		if self.entering then
+			self.entering = false
+			self:_notify("onFull")
+		end
+	elseif kind == "busy" then
+		if self.entering then
+			self.entering = false
+			self:_notify("onBusy")
+		end
+	elseif kind == "left" then
+		if self.active or self.entering then
+			self:_finish()
+		end
+	end
+end
+
+function Client:handleState(bytes)
+	if not (self.active or self.entering) or not self.bootstrap then
+		return
+	end
+	local s = self.deps.Codec.decodeState(bytes, self.bootstrap)
+	if s and (not self.latest or s.matchId ~= self.latest.matchId or s.round ~= self.latest.round or s.tick > self.latest.tick) then
+		self:_accept(s)
+	end
+end
+
+function Client:_send(move, kick, now)
+	local latest = self.latest
+	local mask = self.deps.Codec.mask(move.X, move.Y, kick)
+	local tick = latest.tick + math.floor(math.max(0, now - self.lastAuthorityAt) * 60)
+	local command = self.netInput:sample(mask, tick, now)
+	local bytes = self.netInput:packet(now)
+	if bytes then
+		self.deps.remotes.input:FireServer(bytes)
+	end
+	return command
+end
+
+-- A press or release between rendered frames: send it immediately and let the prediction know.
+function Client:onKickEdge(move, kick)
+	if not (self.active and self.latest and self.slot) then
+		return
+	end
+	local command = self:_send(move, kick, self.clock())
+	if command then
+		self.prediction:recordKickEdge(command.mask)
+	end
+end
+
+-- Called every rendered frame. move: anything with X and Y. Returns true while the player is inside.
+function Client:update(dt, move, kick)
+	local now = self.clock()
+	if self.entering and now - self.enteredAt > ENTER_TIMEOUT then
+		self.deps.remotes.control:FireServer("leave")
+		self:_finish()
+		self:_notify("onFailed", "timeout")
+		return false
+	end
+	if not self.active then
+		return false
+	end
+	if now >= self.nextReadyAt then
+		self.nextReadyAt = now + STALE_AFTER
+		if not self.latest or now - self.lastAuthorityAt > STALE_AFTER then
+			self.deps.remotes.control:FireServer("ready")
+		end
+	end
+	local latest = self.latest
+	if not (latest and self.slot) then
+		return true
+	end
+	self:_send(move, kick, now)
+
+	local poses = self.presentation:sample(now)
+	local predictedActor, predictedBall
+	if self.prediction.world then
+		local targetTick = latest.tick + math.floor(math.max(0, now - self.lastAuthorityAt) * 60)
+		local mask = self.deps.Codec.mask(move.X, move.Y, kick)
+		local actor, ball = self.prediction:advance(targetTick, mask)
+		if actor and ball then
+			predictedActor, predictedBall = self.prediction:visual(actor, ball, dt)
+		end
+	end
+	if self.view and poses then
+		local players = {}
+		for slot, disc in ipairs(latest.players) do
+			if disc.ownerUserId then
+				local pose = poses.players[slot] or disc
+				local x, y = pose.x, pose.y
+				if predictedActor and slot == self.slot then
+					x, y = predictedActor.x, predictedActor.y
+				end
+				players[slot] = { x = x, y = y, ownerUserId = disc.ownerUserId, kickHeld = disc.kickHeld }
+			end
+		end
+		self.view:render({ players = players, ball = predictedBall or poses.ball, lastGoal = latest.lastGoal }, now)
+	end
+	return true
+end
+
+return Client

@@ -34,11 +34,18 @@ on:
       - "src/ReplicatedStorage/HaxballLab/SettingsModel/**"
       - "src/ReplicatedStorage/HaxballLab/SettingsPanel/**"
       - "src/ServerScriptService/HaxballLab/MatchAudioEvents/**"
+      - "src/ServerScriptService/HaxballLab/MatchPerformance/**"
       - "src/ServerScriptService/HaxballLab/LocalMatch2D/**"
       - "src/ServerScriptService/HaxballLab/KickoffPossessionTimer/**"
       - "tests/luau/run-stadium-audio-tests.luau"
+      - "tests/luau/run-match-performance-tests.luau"
       - "src/ServerScriptService/HaxballLab/LabServer/**"
       - "src/ServerScriptService/HaxballLab/NetServer/**"
+      - "src/ReplicatedStorage/HaxballLab/LobbyWorld/**"
+      - "src/ReplicatedStorage/HaxballLab/LobbyView/**"
+      - "src/ReplicatedStorage/HaxballLab/LobbyClient/**"
+      - "src/ServerScriptService/HaxballLab/LobbyRoom/**"
+      - "src/ServerScriptService/HaxballLab/LobbyServer/**"
       - "src/ServerScriptService/HaxballLab/MatchRules2D/**"
       - "src/ServerScriptService/HaxballLab/LabRegression/**"
       - "src/ReplicatedFirst/**"
@@ -55,6 +62,7 @@ on:
     branches:
       - "Visual-procces-haxball-(phase-6)"
       - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
+      - "AI-workspace-simulation"
   workflow_dispatch:
 
 permissions:
@@ -81,6 +89,8 @@ jobs:
       - name: Analyze pure Luau scene and tests
         run: |
           luau-analyze src/ReplicatedStorage/HaxballLab/GuiStadiumScene/init.luau
+          luau-analyze src/ReplicatedStorage/HaxballLab/LobbyWorld/init.luau
+          luau-analyze src/ServerScriptService/HaxballLab/LobbyRoom/init.luau
 
       - name: Compile every Luau source (syntax and register limits)
         shell: bash
@@ -156,7 +166,17 @@ jobs:
           assert 'self:showLobby()' in main_menu and '"LobbyPage"' in main_menu
           assert 'RedLobbyPlate' in main_menu and 'BlueLobbyPlate' in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
-          assert '"LobbyFloor"' in main_menu and '"PracticeCourt"' in main_menu
+          lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
+          lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
+          lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
+          assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
+          # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
+          assert "self:_mountLobby()" in main_menu and "options.lobby:enter()" in main_menu and "leaveLobby" in main_menu
+          assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client
+          assert 'SetAttribute("SimpleSoccerInMatch", true)' in server and 'IN_MATCH = "SimpleSoccerInMatch"' in lobby_server
+          assert "if room:count() == 0 then" in lobby_server, "the lobby must not simulate an empty room"
+          assert ":FireAllClients(" not in lobby_server, "lobby traffic goes only to the people inside"
+          assert "playerBase = 0" in lobby_client and "LobbyWorld.newWorld" in lobby_client
           assert 'Name = "LobbyRoomFrame"' in renderer and 'CANCHA DE PRÁCTICA' in renderer
           assert "LOBBY_SPAWNS" in match and "player.x, player.y = spawn.x, spawn.y" in match
           assert "restartSeconds = 20" in profile_rules and "self.endRules.restartTicks - self.finishedTicks" in match
@@ -194,3 +214,7 @@ jobs:
         run: |
           luau tests/luau/run-gui-stadium-tests.luau
           luau tests/luau/run-stadium-audio-tests.luau
+          luau tests/luau/run-match-performance-tests.luau
+          luau tests/luau/run-lobby-tests.luau
+          luau tests/luau/run-lobby-view-tests.luau
+          luau tests/luau/run-lobby-client-tests.luau

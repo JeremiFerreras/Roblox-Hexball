@@ -124,10 +124,14 @@
     "ServerScriptService/HaxballLab/DebugState",
     "ServerScriptService/HaxballLab/MatchAudioEvents",
     "ServerScriptService/HaxballLab/KickoffPossessionTimer",
-    "ServerScriptService/HaxballLab/MatchPerformance"
+    "ServerScriptService/HaxballLab/MatchPerformance",
+    "ServerScriptService/HaxballLab/LobbyRoom",
+    "ServerScriptService/HaxballLab/LobbyServer"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,

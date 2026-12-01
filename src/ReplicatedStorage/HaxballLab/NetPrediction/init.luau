@@ -6,14 +6,22 @@ local Geometry = require(script.Parent:WaitForChild("ClassicReference230"))
 local Codec = require(script.Parent:WaitForChild("NetCodec"))
 local Prediction = {}
 Prediction.__index = Prediction
-function Prediction.new()
+-- options.build() -> world replaces the match world (the waiting room predicts its own world) and
+-- options.playerBase is how many discs sit between the ball and the first player (0 in the lobby). Player `slot` is
+-- world.discs[1 + playerBase + slot]; without options this is the 4v4 match.
+function Prediction.new(options)
 	local self = setmetatable(
 		{ world = nil, history = {}, forecasts = {}, epoch = nil, correction = 0, reconciliations = 0 },
 		Prediction
 	)
+	self.build = options and options.build or nil
+	self.playerBase = options and options.playerBase or #Geometry.posts
 	return self
 end
 function Prediction:_world()
+	if self.build then
+		return (self.build())
+	end
 	local p = Profile.PhysicsBaseline.active
 	-- Same breakaway assist as the server world (LabServer.makeCoreState), otherwise predictions drift.
 	local w = Core.newWorld({
@@ -104,7 +112,7 @@ function Prediction:restore(s, slot)
 	self.lastMasks = {}
 	self.release = {}
 	for i, d in ipairs(s.players) do
-		local p = self.world.discs[1 + #Geometry.posts + i]
+		local p = self.world.discs[1 + self.playerBase + i]
 		for _, key in ipairs({ "x", "y", "vx", "vy", "kickHeld", "kickArmed", "kickCooldown", "collisionMask" }) do
 			p[key] = d[key]
 		end
@@ -168,16 +176,16 @@ function Prediction:advance(targetTick, mask)
 				if ball.vx ~= 0 or ball.vy ~= 0 then
 					self.kickoffTeam = nil
 					for i = 1, Profile.PlayerCount do
-						self.world.discs[1 + #Geometry.posts + i].collisionMask = Profile.CollisionMasks.player
+						self.world.discs[1 + self.playerBase + i].collisionMask = Profile.CollisionMasks.player
 					end
 				end
 			end
 		end
-		local actor = self.world.discs[1 + #Geometry.posts + self.slot]
+		local actor = self.world.discs[1 + self.playerBase + self.slot]
 		self.forecasts[self.world.tick] =
 			{ x = actor.x, y = actor.y, ballX = self.world.discs[1].x, ballY = self.world.discs[1].y }
 	end
-	local actor = self.world.discs[1 + #Geometry.posts + self.slot]
+	local actor = self.world.discs[1 + self.playerBase + self.slot]
 	return actor, self.world.discs[1]
 end
 function Prediction:visual(actor, ball, dt)

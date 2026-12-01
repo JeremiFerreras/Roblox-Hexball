@@ -263,53 +263,110 @@ function MainMenu:_buildHome()
 	end
 end
 
+-- The waiting room itself is mounted (LobbyView) only while this page is open; this builds the page frame
+-- that will hold it, plus the controls that live outside the room.
 function MainMenu:_buildLobby()
-	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(216, 190, 142), 0)
+	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(38, 42, 48), 0)
 	page.Visible = false
 	self.lobbyPage = page
-	local floor = frame(page, "LobbyFloor", 0.5, 0.49, 0.94, 0.72, rgb(207, 177, 125), 0)
-	round(floor, 14)
-	outline(floor, rgb(66, 48, 34), 0.08, 4)
-	floor.ZIndex = 1
-	for index = 1, 11 do
-		local plank = frame(floor, "FloorPlank" .. index, index / 12, 0.5, 0.0015, 0.92, rgb(117, 83, 51), 0.82)
-		plank.ZIndex = 1
+	self.lobbyCards = {}
+	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
+	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
+	local inset = game:GetService("GuiService"):GetGuiInset()
+	local back = create("TextButton", page, {
+		Name = "LobbyBackButton",
+		Position = UDim2.new(1, -176, 0, inset.Y + 8),
+		Size = UDim2.fromOffset(112, 44),
+		BackgroundColor3 = rgb(226, 238, 199),
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "VOLVER",
+		TextColor3 = Palette.buttonText,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		ZIndex = 5,
+	})
+	round(back, 12)
+	back.Activated:Connect(function()
+		self:leaveLobby()
+	end)
+	self.lobbyBack = back
+	if self.options.settings then
+		self.options.settings:gameButton(page, UDim2.new(1, -56, 0, inset.Y + 8))
 	end
-	label(floor, "LobbyTitle", "LOBBY", 0.18, 0.20, 0.27, 0.12, rgb(66, 48, 34), 40, Enum.Font.GothamBlack)
-	label(floor, "LobbySubtitle", "ESPERA Y ÚNETE A LA PARTIDA", 0.18, 0.29, 0.3, 0.06, rgb(86, 65, 45), 16,
-		Enum.Font.GothamMedium)
-	local court = frame(floor, "PracticeCourt", 0.82, 0.55, 0.29, 0.53, rgb(93, 132, 80), 0)
-	outline(court, rgb(244, 236, 205), 0.16, 2)
-	local courtMidline = frame(court, "Midline", 0.5, 0.5, 0.006, 0.9, rgb(244, 236, 205), 0.28)
-	local courtCircle = frame(court, "CenterCircle", 0.5, 0.5, 0.24, 0.44, rgb(244, 236, 205), 1)
-	courtCircle.BackgroundTransparency = 1
-	create("UIAspectRatioConstraint", courtCircle, { AspectRatio = 1 })
-	outline(courtCircle, rgb(244, 236, 205), 0.28, 1.5)
-	local courtTitle = label(court, "PracticeTitle", "CANCHA DE PRÁCTICA", 0.5, 0.12, 0.92, 0.14,
-		rgb(250, 246, 225), 15, Enum.Font.GothamBold)
-	courtTitle.ZIndex = 5
+	local lobby = self.options.lobby
+	if lobby then
+		lobby.onFull = function()
+			self:_lobbyNotice("SALA LLENA (8/8) · aun puedes unirte a la partida")
+		end
+		lobby.onBusy = function()
+			self:_lobbyNotice("")
+		end
+		lobby.onFailed = function()
+			self:_lobbyNotice("No se pudo entrar a la sala. Vuelve e inténtalo otra vez.")
+		end
+	end
+end
+
+function MainMenu:_lobbyNotice(message)
+	if self.lobbyStatus and not self.pendingTeam then
+		self.lobbyStatus.Text = message
+	end
+end
+
+-- Red/blue join buttons, equal size, in the top-left corner of the room (over the header band).
+function MainMenu:_buildLobbyCards(parent)
 	self.lobbyCards = {}
 	for _, team in ipairs({ "red", "blue" }) do
 		local style = TEAMS[team]
-		local x = team == "red" and 0.43 or 0.58
-		local card, colorState = button(floor, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.27,
-			0.115, 0.27, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
+		local x = team == "red" and 0.105 or 0.285
+		local card, colorState = button(parent, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.0625,
+			0.165, 0.098, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
+		card.ZIndex = 60
 		local stroke = outline(card, style.ink, 0.62, 2)
-		local teamName = label(card, "TeamName", style.name, 0.5, 0.31, 0.88, 0.24, style.ink, 26,
-			Enum.Font.GothamBlack)
-		local count = label(card, "TeamCount", "0 / 4", 0.5, 0.62, 0.8, 0.16, style.ink, 18)
-		local action = label(card, "TeamAction", "UNIRME", 0.5, 0.84, 0.84, 0.17, style.ink, 15)
+		local teamName = label(card, "TeamName", style.name, 0.3, 0.5, 0.5, 0.62, style.ink, 24, Enum.Font.GothamBlack)
+		local count = label(card, "TeamCount", "0 / 4", 0.78, 0.3, 0.38, 0.36, style.ink, 16)
+		local action = label(card, "TeamAction", "UNIRME", 0.78, 0.72, 0.4, 0.3, style.ink, 13)
+		teamName.ZIndex, count.ZIndex, action.ZIndex = 61, 61, 61
 		self.lobbyCards[team] = { card = card, colorState = colorState, stroke = stroke, teamName = teamName,
-			count = count, action = action, players = 0 }
+			count = count, action = action, players = team == "red" and (self.roster and self.roster.red or 0)
+				or (self.roster and self.roster.blue or 0) }
 		card.Activated:Connect(function()
 			self:chooseTeam(team)
 		end)
 	end
-	self.lobbyStatus = label(floor, "LobbyStatus", "", 0.43, 0.55, 0.38, 0.07, rgb(66, 48, 34), 16)
-	if self.options.settings then
-		local inset = game:GetService("GuiService"):GetGuiInset()
-		self.options.settings:gameButton(page, UDim2.fromOffset(112, inset.Y + 92))
+end
+
+function MainMenu:_mountLobby()
+	local lobby = self.options.lobby
+	local ok, failure = pcall(function()
+		local view = self.options.LobbyView.new(self.lobbyHost, {
+			nameOf = self.options.nameOf,
+			playerRadius = lobby and lobby.playerRadius,
+			ballRadius = lobby and lobby.ballRadius,
+		})
+		self.lobbyView = view
+		self:_buildLobbyCards(view.container)
+		if lobby then
+			lobby:attachView(view)
+		end
+	end)
+	if not ok then
+		warn("Simple Soccer lobby view failed: " .. tostring(failure))
+		self:_lobbyNotice("No se pudo preparar la sala")
 	end
+	return ok
+end
+
+function MainMenu:_unmountLobby()
+	if self.options.lobby then
+		self.options.lobby:detachView()
+	end
+	if self.lobbyView then
+		self.lobbyView:destroy()
+		self.lobbyView = nil
+	end
+	self.lobbyCards = {}
 end
 
 function MainMenu:_buildTeamCard(page, team, x)
@@ -399,7 +456,8 @@ function MainMenu:_applyOrientation()
 end
 
 --[[
-	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics, ballSoundGate,
+	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics, ballSoundGate, lobby (LobbyClient),
+	LobbyView, nameOf(userId),
 	onJoin(team) is called when the player picks a side; onBallImpact(event) plays preview physics kicks.
 ]]
 function MainMenu.new(options)
@@ -440,6 +498,26 @@ function MainMenu.new(options)
 	self:_buildLobby()
 	self:_applyOrientation()
 
+	self:_startShowcase()
+
+	local function refreshRoster()
+		self:setRoster(options.lab:GetAttribute("RosterRed"), options.lab:GetAttribute("RosterBlue"))
+	end
+	local function refreshTheme()
+		self:setTheme(options.lab:GetAttribute("TeamColorTheme"))
+	end
+	table.insert(self.connections, options.lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(refreshTheme))
+	refreshTheme()
+	for _, attribute in ipairs({ "RosterRed", "RosterBlue" }) do
+		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
+	end
+	refreshRoster()
+	return self
+end
+
+-- The home page's live demo. Released while other pages are open and rebuilt when coming back.
+function MainMenu:_startShowcase()
+	local options = self.options
 	local built, failure = pcall(function()
 		-- The demos run on their sealed physics and are drawn on the pitch that physics collides with.
 		local sealed = options.physics
@@ -456,24 +534,11 @@ function MainMenu.new(options)
 		self.playCaption.Text = "No se pudo preparar la demostración"
 		warn("Simple Soccer menu showcase failed: " .. tostring(failure))
 	else
+		self.shownPlay = nil
 		task.defer(function()
 			self:_prepareNext()
 		end)
 	end
-
-	local function refreshRoster()
-		self:setRoster(options.lab:GetAttribute("RosterRed"), options.lab:GetAttribute("RosterBlue"))
-	end
-	local function refreshTheme()
-		self:setTheme(options.lab:GetAttribute("TeamColorTheme"))
-	end
-	table.insert(self.connections, options.lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(refreshTheme))
-	refreshTheme()
-	for _, attribute in ipairs({ "RosterRed", "RosterBlue" }) do
-		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
-	end
-	refreshRoster()
-	return self
 end
 
 function MainMenu:_prepareNext()
@@ -590,8 +655,11 @@ function MainMenu:setRoster(red, blue)
 	red = type(red) == "number" and red or 0
 	blue = type(blue) == "number" and blue or 0
 	self.cards.red.players, self.cards.blue.players = red, blue
+	self.roster = { red = red, blue = blue }
 	for _, team in ipairs({ "red", "blue" }) do
-		if self.lobbyCards then self.lobbyCards[team].players = team == "red" and red or blue end
+		if self.lobbyCards and self.lobbyCards[team] then
+			self.lobbyCards[team].players = team == "red" and red or blue
+		end
 	end
 	self:_refreshCards()
 end
@@ -602,11 +670,37 @@ function MainMenu:showLobby()
 	self.pageChangedAt = os.clock()
 	if self.renderer then self.renderer:destroy(); self.renderer = nil end
 	self.show = nil
+	self.lobbyStatus.Text = ""
 	self.lobbyPage.Visible = true
 	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
+	if self:_mountLobby() and self.options.lobby then
+		self.options.lobby:enter()
+	end
 	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	self:_refreshCards()
+end
+
+-- VOLVER: leave the waiting room and bring the home page (and its demo) back.
+function MainMenu:leaveLobby()
+	if self.closed or self.page ~= "lobby" or self.pendingTeam then return end
+	self.page = "home"
+	self.pageChangedAt = os.clock()
+	if self.options.lobby then
+		self.options.lobby:leave()
+	end
+	self:_unmountLobby()
+	self.lobbyStatus.Text = ""
+	if not self.show then
+		self:_startShowcase()
+	end
+	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	local hiding = tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	hiding.Completed:Once(function()
+		if self.page ~= "lobby" and self.lobbyPage then
+			self.lobbyPage.Visible = false
+		end
+	end)
 end
 
 function MainMenu:showTeams()
@@ -742,6 +836,7 @@ function MainMenu:close(onCovered)
 		return
 	end
 	self.closed = true
+	self:_unmountLobby()
 	for _, connection in ipairs(self.connections) do
 		connection:Disconnect()
 	end

@@ -54,7 +54,7 @@ jobs:
                   names.setdefault(name, []).append(item)
 
           assert "SimpleSoccerGame" in names, "SimpleSoccerGame model/folder missing"
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue"):
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance"):
               assert required in names, f"{required} missing from place XML"
 
           scripts = []
@@ -67,7 +67,7 @@ jobs:
                       None,
                   )
                   scripts.append((name, source.text if source is not None else None))
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel"):
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer"):
               assert any(name == required and source for name, source in scripts), (
                   f"{required} script source missing or empty"
               )
