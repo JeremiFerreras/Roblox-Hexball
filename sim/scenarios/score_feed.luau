@@ -117,6 +117,32 @@ function Scenario.run(sim)
     sim:run(0.25)
     local _, afterFresh = rows(sim, desktop)
     sim:check("feed: awards work again after a match reset", #afterFresh == 1)
+
+    -- Long Spanish event names must remain complete inside the 220 px feed width.
+    local textService = sim.server.service("TextService")
+    for index, eventName in ipairs({ "Asistencia indirecta", "Cambio de orientación" }) do
+        local sequence = 5 + index
+        sendAward(stadiumEvent, desktop, sequence, eventName, index == 1 and 45 or 8)
+        sim:run(0.25)
+        local _, currentRows = rows(sim, desktop)
+        local newest = currentRows[1]
+        local card = newest and newest:FindFirstChild("Card")
+        local panel = card and card:FindFirstChild("EventPanel")
+        local label = panel and panel:FindFirstChild("EventName")
+        local labelFontSize = utf8.len(eventName) >= 21 and 12 or 13
+        local bounds = textService:GetTextSize(eventName, labelFontSize, Enum.Font.GothamBold, Vector2.new(170, 22))
+        if label and card then
+            local _, _, labelWidth = sim.layout.rect(label)
+            local _, _, cardWidth = sim.layout.rect(card)
+            sim:check("feed: long label fits completely (" .. eventName .. ")", labelWidth + 0.1 >= bounds.X,
+                string.format("%.1f px available / %.1f px needed", labelWidth, bounds.X))
+            sim:check("feed: long label stays within the compact 220 px card", cardWidth <= 220,
+                string.format("card width %.1f", cardWidth))
+        else
+            sim:check("feed: long label card exists (" .. eventName .. ")", false)
+        end
+    end
+    sim:screenshot(desktop, "feed-long-labels")
     sim:run(2.6)
     local _, expired = rows(sim, desktop)
     sim:check("feed: timed notification cleanup removes expired cards", #expired == 0)

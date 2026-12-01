@@ -524,14 +524,14 @@ local function createAwardToast(award)
     local eventName = tostring(award.eventName or "Acción")
     -- Count Unicode characters, not UTF-8 bytes (Spanish labels contain accents).
     local eventLength = utf8.len(eventName) or #eventName
-    local eventFontSize = eventLength >= 21 and 13 or (eventLength >= 15 and 14 or 16)
+    local eventFontSize = eventLength >= 21 and 12 or (eventLength >= 18 and 13 or (eventLength >= 15 and 14 or 16))
     local textBounds = TextService:GetTextSize(
         eventName,
         eventFontSize,
         Enum.Font.GothamBold,
         Vector2.new(170, 22)
     )
-    local leftWidth = math.clamp(math.ceil(textBounds.X + 20), 68, 152)
+    local leftWidth = math.clamp(math.ceil(textBounds.X + 20), 68, 172)
     local pointsWidth = 48
     local totalWidth = leftWidth + pointsWidth
     local positiveAward = (award.points or 0) > 0
