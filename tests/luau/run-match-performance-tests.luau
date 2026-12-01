@@ -169,16 +169,21 @@ do
     check("last-defender block awards decisive save", awardHas(block, "Parada decisiva", 105, 40))
 end
 
--- A body challenge only counts beside the current ball carrier.
+-- A body challenge only counts when the challenger actually wins the ball.
 do
     local p = newPerformance()
-    local tackle = observe(p, 500, {
+    observe(p, 500, {
         { kind = "discContact", discA = "ball", discB = 1, normalSpeedBefore = -0.8, impulse = 0.3 },
-        { kind = "discContact", discA = 1, discB = 5, normalSpeedBefore = -0.7, impulse = 0.2 },
     }, nil, state(500, -35, 0, 1, 0, {
         [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { -25, 0 },
     }))
-    check("near-ball defensive challenge awards won tackle", awardHas(tackle, "Entrada ganada", 105, 12))
+    local tackle = observe(p, 501, {
+        { kind = "discContact", discA = 1, discB = 5, normalSpeedBefore = -0.7, impulse = 0.2 },
+        { kind = "discContact", discA = "ball", discB = 5, normalSpeedBefore = -0.7, impulse = 0.3 },
+    }, nil, state(501, -28, 0, 0.5, 0, {
+        [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { -25, 0 },
+    }))
+    check("successful near-ball challenge awards won tackle", awardHas(tackle, "Entrada ganada", 105, 12))
 end
 
 -- Low-value safe passes still count, without awarding for ordinary ball contact.
@@ -209,6 +214,21 @@ do
     check("MVP snapshot sorts the highest point total first", before.players[1].userId == 101 and before.players[1].points == 125)
     local after = p:Reset(roster())
     check("new match resets every player to zero", #after.players == 4 and after.players[1].points == 0)
+end
+
+-- Intermission is scoreless even if the lobby produces player collisions.
+do
+    local p = newPerformance()
+    local awards = p:Observe({
+        phase = "finished",
+        physicsEvents = {
+            { kind = "discContact", discA = 1, discB = 5, normalSpeedBefore = -1, impulse = 1 },
+        },
+        ruleEvents = {},
+    }, state(800, -30, 0, 1, 0, {
+        [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { -25, 0 },
+    }))
+    check("intermission collisions cannot award points", #awards == 0 and p:Snapshot().players[1].points == 0)
 end
 
 print(string.format("PASS %d match performance checks", passed))
