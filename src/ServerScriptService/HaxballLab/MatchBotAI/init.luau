@@ -50,6 +50,11 @@ function BotAI.new(profile)
 end
 function BotAI:AddBot(slot,team,identity)
 	local seed=math.abs(math.floor(identity or slot*7919))%2147483646+1
+	-- A newly spawned bot must not read a delayed snapshot of the human (or
+	-- previous bot) that occupied this slot before the roster changed.
+	for _,observation in pairs(self.history) do
+		if observation.players then observation.players[slot]=nil end
+	end
 	self.bots[slot]={slot=slot,team=team,seed=seed,skill=0.50,pressure=0.25,
 		nextThink=0,nextKick=0,pending={},command={x=0,y=0},kickUntil=-1,lane=SUPPORT_LANES[((slot-1)%4)+1],restTarget=nil,restUntil=0}
 end
