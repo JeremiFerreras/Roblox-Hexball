@@ -262,6 +262,40 @@ do
     check("intercepting the advanced pass is rewarded", awardHas(interception, "Intercepción clave", 105, 22))
 end
 
+-- An opponent who immediately kicks after taking the ball still causes a recorded turnover.
+do
+    local p = newPerformance()
+    observe(p, 700, {
+        { kind = "discContact", discA = "ball", discB = 1, normalSpeedBefore = -0.8, impulse = 0.3 },
+    }, nil, state(700, -170, 0, 0.8, 0, {
+        [1] = { -180, 0 }, [2] = { -60, 0 }, [3] = { 80, 0 }, [5] = { -70, 0 },
+    }))
+    local turnover = observe(p, 701, {
+        { kind = "kick", targetId = "ball", playerId = 5 },
+    }, nil, state(701, -70, 0, 2, 0, {
+        [1] = { -180, 0 }, [2] = { -60, 0 }, [3] = { 80, 0 }, [5] = { -70, 0 },
+    }))
+    check("immediate kick confirms the recovery", awardHas(turnover, "Recuperación", 105, 8))
+    check("immediate kick in own third penalizes the previous carrier", awardHas(turnover, "Pérdida crítica", 101, -18))
+end
+
+-- Ordinary midfield loss is not punished.
+do
+    local p = newPerformance()
+    observe(p, 710, {
+        { kind = "discContact", discA = "ball", discB = 1, normalSpeedBefore = -0.8, impulse = 0.3 },
+    }, nil, state(710, 5, 0, 0.8, 0, {
+        [1] = { 0, 0 }, [2] = { 80, 0 }, [3] = { 180, 0 }, [5] = { 20, 0 },
+    }))
+    local turnover = observe(p, 711, {
+        { kind = "kick", targetId = "ball", playerId = 5 },
+    }, nil, state(711, 20, 0, 2, 0, {
+        [1] = { 0, 0 }, [2] = { 80, 0 }, [3] = { 180, 0 }, [5] = { 20, 0 },
+    }))
+    check("midfield loss does not deduct points", not awardHas(turnover, "Pérdida peligrosa", 101, -12)
+        and not awardHas(turnover, "Pérdida crítica", 101, -18))
+end
+
 -- An own goal is a fixed -35 deduction, not a goal award.
 do
     local p = newPerformance()
