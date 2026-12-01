@@ -36,6 +36,7 @@ function Scenario.run(sim)
 	local frameCount=0
 	local botPath,humanPath=0,0
 	local teammateDistance,closeSamples,botClosest,humanClosest,samples=0,0,0,0,0
+	local rivalDistanceTotal,rivalCloseSamples=0,0
 	local previousBot,previousHuman=nil,nil
 	blue1.script=function(harness,client)
 		frameCount+=1
@@ -69,6 +70,16 @@ function Scenario.run(sim)
 			local humanBall=distance(human,ball)
 			if botBall+7<humanBall then botClosest+=1
 			elseif humanBall+7<botBall then humanClosest+=1 end
+			local nearestRival=math.huge
+			for _,opponent in ipairs(state.players) do
+				if opponent and opponent.ownerUserId~=nil and opponent.team~=bot.team then
+					nearestRival=math.min(nearestRival,distance(bot,opponent))
+				end
+			end
+			if nearestRival<math.huge then
+				rivalDistanceTotal+=nearestRival
+				if nearestRival<50 then rivalCloseSamples+=1 end
+			end
 			samples+=1
 		end
 	end
@@ -79,23 +90,28 @@ function Scenario.run(sim)
 	local closeRatio=samples>0 and closeSamples/samples or 1
 	local botClosestRatio=samples>0 and botClosest/samples or 0
 	local humanClosestRatio=samples>0 and humanClosest/samples or 0
+	local averageRivalGap=samples>0 and rivalDistanceTotal/samples or 0
+	local rivalCloseRatio=samples>0 and rivalCloseSamples/samples or 0
 	sim:metric("bot gameplay","AI path length",botPath,"field units")
 	sim:metric("bot gameplay","human path length",humanPath,"field units")
 	sim:metric("bot gameplay","average teammate separation",averageSeparation,"field units")
 	sim:metric("bot gameplay","samples within 44 units",closeRatio*100,"%")
 	sim:metric("bot gameplay","bot closer to ball",botClosestRatio*100,"%")
 	sim:metric("bot gameplay","human closer to ball",humanClosestRatio*100,"%")
+	sim:metric("bot gameplay","average nearest rival gap",averageRivalGap,"field units")
+	sim:metric("bot gameplay","samples within 50 units of rival",rivalCloseRatio*100,"%")
 	sim:metric("bot gameplay","sample count",samples,"samples")
 
 	sim:check("bot-play: the human input driver actually plays the ball",humanPath>100,
 		string.format("human moved %.1f field units",humanPath))
 	sim:check("bot-play: AI moves instead of standing still",botPath>100,
 		string.format("bot moved %.1f field units",botPath))
-	sim:check("bot-play: AI stays within useful passing distance on average",averageSeparation<220,
+	sim:check("bot-play: AI stays within useful passing distance on average",averageSeparation<130,
 		string.format("average teammate gap %.1f units",averageSeparation))
-	sim:check("bot-play: AI does not constantly collide with its teammate",closeRatio<0.65,
+	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.45,
 		string.format("%.0f%% of samples within 44 units",closeRatio*100))
-	sim:check("bot-play: human still gets meaningful ball initiative",humanClosestRatio>0.05 or botClosestRatio<0.95,
+	sim:check("bot-play: human retains meaningful ball initiative",
+		humanClosestRatio>0.20 and botClosestRatio<0.70,
 		string.format("human closest %.0f%%, bot closest %.0f%%",humanClosestRatio*100,botClosestRatio*100))
 end
 
