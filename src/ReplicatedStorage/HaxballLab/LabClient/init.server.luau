@@ -474,7 +474,8 @@ local function showAwardToast(award)
     local accent = Instance.new("Frame")
     accent.Size = UDim2.new(0, 3, 1, -10)
     accent.Position = UDim2.fromOffset(0, 5)
-    accent.BackgroundColor3 = Color3.fromRGB(133, 220, 139)
+    local positiveAward = (award.points or 0) > 0
+    accent.BackgroundColor3 = positiveAward and Color3.fromRGB(133, 220, 139) or Color3.fromRGB(220, 104, 91)
     accent.BorderSizePixel = 0
     accent.Parent = toast
     local symbol = Instance.new("TextLabel")
@@ -484,7 +485,7 @@ local function showAwardToast(award)
     symbol.Font = Enum.Font.GothamBlack
     symbol.Text = "✦"
     symbol.TextSize = 13
-    symbol.TextColor3 = Color3.fromRGB(170, 224, 158)
+    symbol.TextColor3 = positiveAward and Color3.fromRGB(170, 224, 158) or Color3.fromRGB(244, 145, 132)
     symbol.Parent = toast
     local eventLabel = Instance.new("TextLabel")
     eventLabel.BackgroundTransparency = 1
@@ -501,7 +502,7 @@ local function showAwardToast(award)
     scoreBlock.AnchorPoint = Vector2.new(1, 0)
     scoreBlock.Position = UDim2.new(1, 0, 0, 0)
     scoreBlock.Size = UDim2.fromOffset(65, 34)
-    scoreBlock.BackgroundColor3 = Color3.fromRGB(44, 77, 51)
+    scoreBlock.BackgroundColor3 = positiveAward and Color3.fromRGB(44, 77, 51) or Color3.fromRGB(83, 43, 40)
     scoreBlock.BorderSizePixel = 0
     scoreBlock.Parent = toast
     Instance.new("UICorner", scoreBlock).CornerRadius = UDim.new(0, 8)
@@ -509,9 +510,9 @@ local function showAwardToast(award)
     scoreText.Size = UDim2.fromScale(1, 1)
     scoreText.BackgroundTransparency = 1
     scoreText.Font = Enum.Font.GothamBlack
-    scoreText.Text = "+" .. tostring(award.points or 0)
+    scoreText.Text = positiveAward and ("+" .. tostring(award.points)) or tostring(award.points or 0)
     scoreText.TextSize = 14
-    scoreText.TextColor3 = Color3.fromRGB(119, 239, 148)
+    scoreText.TextColor3 = positiveAward and Color3.fromRGB(119, 239, 148) or Color3.fromRGB(255, 145, 132)
     scoreText.Parent = scoreBlock
     local scale = Instance.new("UIScale")
     scale.Scale = 0.92
@@ -756,7 +757,9 @@ local function renderMvpBoard()
                 widgets.team.TextColor3 = record.team == "red"
                     and Color3.fromRGB(221, 143, 132) or Color3.fromRGB(150, 183, 224)
             end
-            widgets.points.Text = "+" .. tostring(record.points or 0)
+            widgets.points.Text = (record.points or 0) < 0
+                and tostring(record.points)
+                or ("+" .. tostring(record.points or 0))
         end
     end
 end
