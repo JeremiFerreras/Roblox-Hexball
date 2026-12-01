@@ -64,8 +64,9 @@ function Scenario.run(sim)
         fx, fy, fw, fh = sim.layout.rect(feed)
         sim:check("feed: right edge keeps a 10 px screen margin", fx + fw <= desktop.viewport.X - 8,
             string.format("right %.1f / viewport %.1f", fx + fw, desktop.viewport.X))
-        sim:check("feed: starts below the Roblox top inset", fy >= desktop.inset + 8,
-            string.format("top %.1f / inset %.1f", fy, desktop.inset))
+        sim:check("feed: top offset stays exactly 8 px below the desktop inset",
+            math.abs(fy - (desktop.inset + 8)) < 0.1,
+            string.format("top %.1f / expected %.1f", fy, desktop.inset + 8))
         sim:check("feed: three 28 px rows fit inside the 106 px container", fh >= 100,
             string.format("height %.1f", fh))
     end
@@ -132,8 +133,9 @@ function Scenario.run(sim)
         local x, y, w, h = sim.layout.rect(phoneFeed)
         sim:check("feed mobile: scaled feed remains inside the right edge", x + w <= phone.viewport.X - 8,
             string.format("right %.1f / viewport %.1f", x + w, phone.viewport.X))
-        sim:check("feed mobile: scaled feed remains below the top inset", y >= phone.inset + 8,
-            string.format("top %.1f / inset %.1f", y, phone.inset))
+        sim:check("feed mobile: UIScale preserves the 8 px safe-area margin",
+            math.abs(y - (phone.inset + 8)) < 0.1,
+            string.format("top %.1f / expected %.1f", y, phone.inset + 8))
         sim:check("feed mobile: scale is reduced but remains legible",
             phoneFeed:FindFirstChildOfClass("UIScale").Scale >= 0.75
                 and phoneFeed:FindFirstChildOfClass("UIScale").Scale < 1)
