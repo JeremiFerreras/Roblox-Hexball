@@ -37,7 +37,7 @@ local function observe(performance, tick, physicsEvents, ruleEvents, current)
     return performance:Observe({
         physicsEvents = physicsEvents or {},
         ruleEvents = ruleEvents or {},
-        phase = "playing",
+        phase = ruleEvents and #ruleEvents > 0 and "goalPause" or "playing",
     }, current or state(tick, 0, 0, 0, 0, {
         [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 180, 0 }, [5] = { 340, 0 },
     }))
