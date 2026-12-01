@@ -128,6 +128,18 @@ do
 		"first movement tick " .. tostring(firstMovingTick))
 end
 
+-- A new bot must not consume delayed observations from the previous owner of its slot.
+do
+	local ai = BotAI.new(Profile)
+	ai.history[100] = {
+		tick = 100,
+		players = { [5] = disc(5, "blue", -120, 40, false) },
+	}
+	ai:AddBot(5, "blue", -5)
+	check("roster: new bot cannot see the previous slot owner's delayed position",
+		ai.history[100].players[5] == nil)
+end
+
 -- Removing a bot must not leak its match history into a human who takes the same slot.
 do
 	local performance = Performance.new(Profile)
