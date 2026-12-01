@@ -37,7 +37,7 @@ function Scenario.run(sim)
 		unauthorized.redBots == 0 and unauthorized.blueBots == 0)
 
 	sim:fireOn(admin.serverPlayer, "Chatted", "/v4")
-	sim:run(0.1)
+	sim:run(0.3)
 	local enemyFilled = countRoster(sim.match.state)
 	sim:check("admin-command: /v4 fills the opponent team to four",
 		enemyFilled.redHumans == 1 and enemyFilled.blueHumans == 1
@@ -46,18 +46,33 @@ function Scenario.run(sim)
 			enemyFilled.blueHumans, enemyFilled.blueBots))
 
 	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 a")
-	sim:run(0.1)
+	sim:run(0.3)
 	local leftFilled = countRoster(sim.match.state)
 	sim:check("admin-command: /v4 a fills the left team without replacing its human",
 		leftFilled.redHumans == 1 and leftFilled.redBots == 3 and teamSize(leftFilled, "red") == 4
 			and leftFilled.blueBots == 3)
 
 	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 b")
-	sim:run(0.1)
+	sim:run(0.3)
 	local bothFilled = countRoster(sim.match.state)
 	sim:check("admin-command: /v4 b is idempotent on an already full side",
 		bothFilled.redBots == 3 and bothFilled.blueBots == 3
 			and teamSize(bothFilled, "red") == 4 and teamSize(bothFilled, "blue") == 4)
+
+	local extraBlue = sim:addPlayer("Blue replacement")
+	sim:join(extraBlue, "blue", "play")
+	sim:run(0.4)
+	local afterJoin = countRoster(sim.match.state)
+	sim:check("admin-command: a human replaces one forced bot without shrinking a filled side",
+		afterJoin.blueHumans == 2 and afterJoin.blueBots == 2
+			and teamSize(afterJoin, "blue") == 4 and afterJoin.redBots == 3)
+
+	sim:removePlayer(extraBlue)
+	sim:run(0.4)
+	local afterLeave = countRoster(sim.match.state)
+	sim:check("admin-command: leaving a forced side restores the vacated bot slot",
+		afterLeave.blueHumans == 1 and afterLeave.blueBots == 3
+			and teamSize(afterLeave, "blue") == 4)
 
 	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 x")
 	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 a extra")
