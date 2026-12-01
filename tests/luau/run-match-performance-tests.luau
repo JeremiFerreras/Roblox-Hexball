@@ -186,7 +186,7 @@ do
     check("successful near-ball challenge awards won tackle", awardHas(tackle, "Entrada ganada", 105, 12))
 end
 
--- Low-value safe passes still count, without awarding for ordinary ball contact.
+-- A safe pass is still a useful football action, but it earns no standalone points.
 do
     local p = newPerformance()
     observe(p, 600, {
@@ -199,7 +199,79 @@ do
     }, nil, state(601, -90, 0, 1.1, 0, {
         [1] = { -100, 0 }, [2] = { -90, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
     }))
-    check("safe pass awards three points", awardHas(safe, "Pase seguro", 101, 3))
+    check("short horizontal pass earns no points", #safe == 0 and p:Snapshot().players[1].points == 0)
+end
+
+-- A -> B -> A -> B cannot score repeatedly for reaching the same forward point.
+do
+    local p = newPerformance()
+    observe(p, 650, {
+        { kind = "kick", targetId = "ball", playerId = 1 },
+    }, nil, state(650, -95, 0, 2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    local first = observe(p, 651, {
+        { kind = "discContact", discA = "ball", discB = 2, normalSpeedBefore = -0.8, impulse = 0.3 },
+    }, nil, state(651, -40, 0, 2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    check("first real forward pass earns points", awardHas(first, "Pase progresivo", 101, 9))
+    observe(p, 660, {
+        { kind = "kick", targetId = "ball", playerId = 2 },
+    }, nil, state(660, -40, 0, -2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    local returnPass = observe(p, 661, {
+        { kind = "discContact", discA = "ball", discB = 1, normalSpeedBefore = -0.8, impulse = 0.3 },
+    }, nil, state(661, -100, 0, -2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    check("backward return pass earns no points", #returnPass == 0)
+    observe(p, 670, {
+        { kind = "kick", targetId = "ball", playerId = 1 },
+    }, nil, state(670, -100, 0, 2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    local repeated = observe(p, 671, {
+        { kind = "discContact", discA = "ball", discB = 2, normalSpeedBefore = -0.8, impulse = 0.3 },
+    }, nil, state(671, -40, 0, 2, 0, {
+        [1] = { -100, 0 }, [2] = { -40, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    check("repeating the same forward lane earns no extra points", #repeated == 0)
+end
+
+-- An intercepted pass in the defensive third is penalized, while a midfield loss is not.
+do
+    local p = newPerformance()
+    observe(p, 680, {
+        { kind = "kick", targetId = "ball", playerId = 1 },
+    }, nil, state(680, -170, 0, 3, 0, {
+        [1] = { -180, 0 }, [2] = { -60, 0 }, [3] = { 80, 0 }, [5] = { -70, 0 },
+    }))
+    observe(p, 681, {
+        { kind = "discContact", discA = "ball", discB = 5, normalSpeedBefore = -1, impulse = 0.4 },
+    }, nil, state(681, -70, 0, 2, 0, {
+        [1] = { -180, 0 }, [2] = { -60, 0 }, [3] = { 80, 0 }, [5] = { -70, 0 },
+    }))
+    local interception = observe(p, 690, {
+        { kind = "kick", targetId = "ball", playerId = 5 },
+    }, nil, state(690, -60, 0, 2, 0, {
+        [1] = { -180, 0 }, [2] = { -60, 0 }, [3] = { 80, 0 }, [5] = { -70, 0 },
+    }))
+    check("own-third loss gets a moderate deduction", awardHas(interception, "Pérdida crítica", 101, -18))
+    check("intercepting the advanced pass is rewarded", awardHas(interception, "Intercepción clave", 105, 22))
+end
+
+-- An own goal is a fixed -35 deduction, not a goal award.
+do
+    local p = newPerformance()
+    local ownGoal = observe(p, 695, {}, {
+        { kind = "goalScored", team = "red", tick = 695, lastTouch = { playerId = 5, team = "blue" } },
+    }, state(695, -370, 0, -4, 0, {
+        [1] = { -200, 0 }, [2] = { -100, 0 }, [3] = { 150, 0 }, [5] = { -340, 0 },
+    }))
+    check("own goal subtracts 35 points", awardHas(ownGoal, "Autogol", 105, -35))
+    check("own goal is not counted as a scored goal", p:Snapshot().players[4].goals == 0)
 end
 
 -- Match reset clears the scoreboard and the ranking remains points-first.
