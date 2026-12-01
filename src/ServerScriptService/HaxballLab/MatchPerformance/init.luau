@@ -513,9 +513,33 @@ function Performance:Observe(result, state)
             local shooter = players[shooterSlot]
             if shooter then
                 local previous = self.pendingPass
+                local confirmedInterception = false
                 if previous and previous.opponentTouchSlot and shooter.team == previous.opponentTouchTeam then
                     self:_finishInterception(previous, tick, awards)
                     self.pendingPass = nil
+                    confirmedInterception = true
+                end
+                -- A new opponent kick is itself confirmed control. Do not depend on a
+                -- second disc-contact event to record the turnover or its field position.
+                if self.lastPossessionTeam and self.lastPossessionTeam ~= shooter.team and not confirmedInterception then
+                    local previousSlot = self.lastPossessionSlot
+                    local previousPlayer = previousSlot and players[previousSlot]
+                    local recovery = self:_award(
+                        shooterSlot,
+                        "Recuperación",
+                        Performance.Points.Recovery,
+                        tick,
+                        "recovery",
+                        self.tickRate * 4
+                    )
+                    if recovery then table.insert(awards, recovery) end
+                    self:_penalizeDangerousLoss(
+                        previousSlot,
+                        previousPlayer,
+                        tick,
+                        awards,
+                        previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot])
+                    )
                 end
                 local chainLast = self.passChain[#self.passChain]
                 if chainLast and chainLast.receiverSlot ~= shooterSlot then
