@@ -55,6 +55,7 @@ tamaño) se lista en el informe sin fallar.
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
 | `bot_balance` | 1v0, movimiento, equilibrio automático, reemplazo humano y retirada de bots |
 | `bot_play` | Partido simulado para medir movilidad, separación de compañeros y participación en el balón |
+| `bot_squad` | 1v3 con dos bots, apoyo a un humano, separación, persecución del balón y contactos físicos |
 | `bad_network` | 120 ms ± 60 ms por sentido y 8 % de pérdida |
 | `mobile` | Pantalla vertical y horizontal, joystick y botón de tiro |
 | `physics` | Velocidad, aceleración, frenado, tiro, gol y rebote, con gráficas |
