@@ -1,7 +1,10 @@
 -- Server-side allowlist and parser for the small set of in-game admin commands.
 -- Commands:
---   /v4   fills the opposite team of the admin (admin must have joined a side).
---   /v4 a fills the left/red team; /v4 b fills the right/blue team.
+--   /v1, /v2, /v3: add that many bots to the administrator's opposing team.
+--   /v1 a, /v2 a, /v3 a: add that many bots to left/red.
+--   /v1 b, /v2 b, /v3 b: add that many bots to right/blue.
+--   /v4: fill the opposing team to four; /v4 a and /v4 b target a side directly.
+--   /nobot: remove every bot and disable automatic balancing until another /v command.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
 local AdminCommandConfig = {}
@@ -15,6 +18,7 @@ function AdminCommandConfig.IsAuthorized(username)
 	if type(username) ~= "string" then
 		return false
 	end
+
 	local normalized = string.lower(username)
 	for _, allowedName in ipairs(AdminCommandConfig.AUTHORIZED_USERNAMES) do
 		if type(allowedName) == "string" and string.lower(allowedName) == normalized then
@@ -28,17 +32,27 @@ function AdminCommandConfig.Parse(message)
 	if type(message) ~= "string" then
 		return nil
 	end
+
 	local normalized = string.lower(string.match(message, "^%s*(.-)%s*$") or "")
-	if normalized == "/v4" then
-		return { team = nil }
+	if normalized == "/nobot" then
+		return { action = "removeAll" }
 	end
-	local side = string.match(normalized, "^/v4%s+([ab])$")
-	if side == "a" then
-		return { team = "red" }
-	elseif side == "b" then
-		return { team = "blue" }
+
+	local version, side = string.match(normalized, "^/v([1-4])%s+([ab])$")
+	if not version then
+		version = string.match(normalized, "^/v([1-4])$")
 	end
-	return nil
+	if not version then
+		return nil
+	end
+
+	local count = tonumber(version)
+	local team = side == "a" and "red" or side == "b" and "blue" or nil
+	return {
+		action = count == 4 and "fill" or "add",
+		count = count,
+		team = team,
+	}
 end
 
 function AdminCommandConfig.ResolveTargetTeam(team, senderSlot, playersPerTeam)
