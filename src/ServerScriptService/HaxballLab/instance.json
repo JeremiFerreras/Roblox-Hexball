@@ -127,10 +127,12 @@
     "ServerScriptService/HaxballLab/MatchPerformance",
     "ServerScriptService/HaxballLab/LobbyRoom",
     "ServerScriptService/HaxballLab/LobbyServer",
-    "ServerScriptService/HaxballLab/MatchBotAI"
+    "ServerScriptService/HaxballLab/MatchBotAI",
+    "ServerScriptService/HaxballLab/AdminCommandConfig"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
