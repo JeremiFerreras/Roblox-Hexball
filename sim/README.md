@@ -53,6 +53,7 @@ tamaño) se lista en el informe sin fallar.
 | `smoke` | Carga, menú, configuración, JUGAR, VOLVER, LOBBY y un 1 contra 1 |
 | `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
+| `bot_balance` | 1v0, equilibrio automático, reemplazo humano y retirada de bots |
 | `bad_network` | 120 ms ± 60 ms por sentido y 8 % de pérdida |
 | `mobile` | Pantalla vertical y horizontal, joystick y botón de tiro |
 | `physics` | Velocidad, aceleración, frenado, tiro, gol y rebote, con gráficas |

@@ -1531,6 +1531,7 @@ RunService.RenderStepped:Connect(function(dt)
 					id = slot,
 					team = disc.team,
 					userId = disc.ownerUserId,
+					isBot = disc.isBot == true,
 					x = px,
 					y = py,
 					radius = disc.radius or 15,
