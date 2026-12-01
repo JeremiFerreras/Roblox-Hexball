@@ -254,9 +254,14 @@ function BotAI:decide(frame,bot)
 	end
 
 	if rivalPossession then
-		-- Only the closest teammate presses the carrier. Other bots protect the
-		-- goal-side passing lane instead of collapsing onto the same opponent.
-		if mateDistance+10<myDistance then
+		-- Select a single presser. A nearby human gets priority; bots close
+		-- enough to be level use slot order as a stable tie-breaker.
+		local tiedWithMate=nearestMate~=nil and math.abs(mateDistance-myDistance)<=6
+		local shouldCover=nearestMate~=nil and (
+			mateDistance<myDistance-6
+			or (tiedWithMate and (not nearestMate.isBot or nearestMate.slot<bot.slot))
+		)
+		if shouldCover then
 			local cover={
 				x=clamp(carrier.x-attack*78,-335,335),
 				y=clamp(carrier.y+bot.lane*66,-142,142),
