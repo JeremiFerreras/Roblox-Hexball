@@ -442,8 +442,14 @@ function BotAI:teamPlan(frame, team, attack)
 					if receiver and receiver.team == team and receiver.isBot
 						and receiver.slot ~= keeperSlot
 						and (not frame.carrier or receiver.slot ~= frame.carrier.slot) then
-						local targetX = receiver.x + clamp((receiver.vx or 0) * 6, -22, 22)
-						local targetY = receiver.y + clamp((receiver.vy or 0) * 5, -18, 18)
+						local targetX = clamp(
+							receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
+							-self.playerBoundX, self.playerBoundX
+						)
+						local targetY = clamp(
+							receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
+							-self.playerBoundY, self.playerBoundY
+						)
 						local dx, dy = targetX - frame.ball.x, targetY - frame.ball.y
 						local d = dist(dx, dy)
 						if d > 1 then
@@ -633,7 +639,7 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
 		and (ball.vx * ux + ball.vy * uy) > 2.8
 
-	local aligned = forward > 2 and lateral <= 27 + (1 - bot.skill) * 6
+	local aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
 	local kick = gap <= me.radius + ball.radius + 4
 		and aligned
 		and frame.tick >= bot.nextKick
@@ -917,6 +923,8 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 			bot.attackIntent = {
 				kind = "pass",
 				receiverSlot = pass.receiverSlot,
+				sourceX = ball.x,
+				sourceY = ball.y,
 			}
 		elseif goalDistance <= 225 and shotClearance > 12 then
 			bot.attackIntent = { kind = "shot", y = shotY }
@@ -928,8 +936,9 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 			local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
 			bot.attackIntent = { kind = "dribble", side = dribble.side }
 		end
-			bot.attackIntentAt = frame.tick
-		bot.attackIntentUntil = frame.tick + (stuck and 12 or 18)
+		bot.attackIntentAt = frame.tick
+		bot.attackIntentUntil = frame.tick
+			+ (bot.attackIntent.kind == "pass" and 60 or (stuck and 12 or 18))
 		bot.attackStuckSamples = 0
 	end
 
@@ -937,8 +946,14 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	if intent and intent.kind == "pass" then
 		local receiver = frame.players[intent.receiverSlot]
 		if receiver and receiver.team == me.team then
-			local targetX = receiver.x + clamp((receiver.vx or 0) * 6, -22, 22)
-			local targetY = receiver.y + clamp((receiver.vy or 0) * 5, -18, 18)
+			local targetX = clamp(
+				receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
+				-self.playerBoundX, self.playerBoundX
+			)
+			local targetY = clamp(
+				receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
+				-self.playerBoundY, self.playerBoundY
+			)
 			return self:approachBall(frame, me, bot, targetX, targetY)
 		end
 	end
@@ -1042,8 +1057,11 @@ function BotAI:decide(frame, bot)
 		and frame.tick <= (bot.attackIntentUntil or 0)
 	local receiverHasBall = pendingPass and carrier
 		and carrier.slot == bot.attackIntent.receiverSlot
+	local passInterceptedByOther = pendingPass and carrier
+		and carrier.slot ~= bot.slot
+		and carrier.slot ~= bot.attackIntent.receiverSlot
 
-	if not isCarrier and (not pendingPass or receiverHasBall or rivalPossession) then
+	if not isCarrier and (not pendingPass or receiverHasBall or passInterceptedByOther or rivalPossession) then
 		bot.attackIntent = nil
 		bot.attackIntentAt = nil
 		bot.attackIntentUntil = 0
