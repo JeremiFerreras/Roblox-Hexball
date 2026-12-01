@@ -360,6 +360,14 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 			return out
 		end,
+		GetPlayerByUserId = function(self, userId)
+			for _, child in ipairs(record(self).children) do
+				if record(child).class == "Player" and child.UserId == userId then
+					return child
+				end
+			end
+			return nil
+		end,
 	}
 	methods.BindableFunction = {
 		Invoke = function(self, ...)
