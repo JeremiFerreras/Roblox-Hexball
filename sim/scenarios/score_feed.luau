@@ -129,8 +129,7 @@ function Scenario.run(sim)
         local card = newest and newest:FindFirstChild("Card")
         local panel = card and card:FindFirstChild("EventPanel")
         local label = panel and panel:FindFirstChild("EventName")
-        local labelFontSize = utf8.len(eventName) >= 21 and 12 or 13
-        local bounds = textService:GetTextSize(eventName, labelFontSize, Enum.Font.GothamBold, Vector2.new(170, 22))
+        local bounds = textService:GetTextSize(eventName, label.TextSize, label.Font, Vector2.new(170, 22))
         if label and card then
             local _, _, labelWidth = sim.layout.rect(label)
             local _, _, cardWidth = sim.layout.rect(card)
