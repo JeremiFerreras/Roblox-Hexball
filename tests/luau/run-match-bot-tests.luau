@@ -106,6 +106,10 @@ do
 		score = { red = 0, blue = 0 },
 		ball = { x = 0, y = 0, vx = 0, vy = 0, radius = 10, enabled = true },
 		players = {
+			[1] = disc(1, "red", 390, 160, false),
+			[2] = disc(2, "red", 390, 165, false),
+			[3] = disc(3, "red", 390, 170, false),
+			[4] = disc(4, "red", 390, 175, false),
 			[5] = disc(5, "blue", 300, 0, true),
 		},
 	}
