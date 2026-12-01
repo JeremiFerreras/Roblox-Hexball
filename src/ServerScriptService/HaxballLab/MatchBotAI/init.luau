@@ -370,9 +370,10 @@ function BotAI:teamPlan(frame, team, attack)
 	local humanBestEta = math.huge
 	local humanBestDistance = math.huge
 	for _, human in ipairs(humans) do
-		local target, _, eta = self:findInterception(frame, human)
+		local _, _, eta = self:findInterception(frame, human)
 		local initialDistance = dist(human.x - frame.ball.x, human.y - frame.ball.y)
-		if initialDistance < humanBestDistance then
+		if eta < humanBestEta - 1e-4
+			or (math.abs(eta - humanBestEta) <= 1e-4 and initialDistance < humanBestDistance) then
 			humanBestDistance = initialDistance
 			humanBestEta = eta
 			humanPressSlot = human.slot
@@ -738,7 +739,7 @@ end
 function BotAI:looseBallPlay(frame, me, bot, attack, plan)
 	local intercept = plan.pressTarget or frame.ball
 	local currentGap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
-	local contestRange = me.radius + frame.ball.radius + 18
+	local contestRange = me.radius + frame.ball.radius + 10
 
 	-- Get to the predicted crossing point first. Once close enough to contest
 	-- the actual ball, line up a deliberate clearance/pass/shot.
