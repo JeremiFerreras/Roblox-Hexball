@@ -68,6 +68,36 @@ do
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
 
+-- Two bots arriving within a few units of one another must not both press the same carrier.
+do
+	local ai = BotAI.new(Profile)
+	ai:AddBot(5, "blue", -5)
+	ai:AddBot(6, "blue", -6)
+	local f = frame({
+		[1] = disc(1, "red", 0, 0, false),
+		[5] = disc(5, "blue", -30, 0, true),
+		[6] = disc(6, "blue", 0, 33, true),
+	}, { x = 0, y = 0 })
+	local first = ai:decide(f, ai.bots[5])
+	local second = ai:decide(f, ai.bots[6])
+	check("defense: near-equal bots pick one presser", first.y == 0 and second.y == -1,
+		string.format("slot 5 y=%s, slot 6 y=%s", tostring(first.y), tostring(second.y)))
+end
+
+-- A human teammate wins a near-equal race to a rival carrier; the bot covers behind.
+do
+	local ai = BotAI.new(Profile)
+	ai:AddBot(6, "blue", -6)
+	local f = frame({
+		[1] = disc(1, "red", 0, 0, false),
+		[5] = disc(5, "blue", -20, 0, false),
+		[6] = disc(6, "blue", 30, 30, true),
+	}, { x = 0, y = 0 })
+	local input = ai:decide(f, ai.bots[6])
+	check("defense: human gets priority over a nearly tied bot", input.x == 1 and input.y == -1,
+		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
+end
+
 -- A nearby human teammate gets an outlet lane while the bots avoid racing into their feet.
 do
 	local ai = BotAI.new(Profile)
