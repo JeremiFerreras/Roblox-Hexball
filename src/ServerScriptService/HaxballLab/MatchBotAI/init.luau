@@ -25,7 +25,7 @@ local CONTROL_RADIUS = 31
 local POSSESSION_MEMORY_TICKS = 8
 local POSSESSION_MEMORY_RADIUS = 42
 local INTERCEPT_HORIZON = 48
-local INTERCEPT_SAMPLE_STEP = 3
+local INTERCEPT_SAMPLE_STEP = 1
 
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
@@ -60,6 +60,7 @@ local function capture(state, tick, match)
 				vx = p.vx or 0,
 				vy = p.vy or 0,
 				radius = p.radius or 15,
+				kickArmed = p.kickArmed == true,
 			}
 		end
 	end
@@ -144,7 +145,9 @@ function BotAI.new(profile)
 		thinkSeed = 9176,
 		possessionMemory = nil,
 		playerAcceleration = acceleration,
+		playerKickAcceleration = playerPhysics.kickAcceleration or acceleration,
 		playerDamping = damping,
+		playerHardMaxSpeed = playerPhysics.maxSpeed,
 		playerMaxSpeed = playerPhysics.maxSpeed or terminalSpeed,
 		playerBoundX = (bounds.halfWidth or 420) - (playerPhysics.radius or 15),
 		playerBoundY = (bounds.halfHeight or 200) - (playerPhysics.radius or 15),
@@ -219,29 +222,46 @@ end
 -- the target, so a nearby bot moving the wrong way is not treated as first.
 function BotAI:estimateArrivalTicks(player, target)
 	local dx, dy = target.x - player.x, target.y - player.y
-	-- The player arrives when its disc touches the target, not when their
-	-- centres overlap. Interception samples carry the ball's radius.
 	local contactRadius = (player.radius or 15) + (target.radius or 0)
-	local distance = math.max(0, dist(dx, dy) - contactRadius)
-	if distance <= 1 then
+	local distance = dist(dx, dy)
+	if distance <= contactRadius + 1 then
 		return 0
 	end
 
 	local ux, uy = dx / distance, dy / distance
-	local speed = (player.vx or 0) * ux + (player.vy or 0) * uy
-	speed = clamp(speed, -self.playerMaxSpeed, self.playerMaxSpeed)
-	local travelled = 0
+	local vx, vy = player.vx or 0, player.vy or 0
+	local travelledX, travelledY = 0, 0
 
+	-- Project both velocity components. A player sliding sideways must spend
+	-- time turning; scalar forward speed alone makes that player look too fast.
 	for tick = 1, INTERCEPT_HORIZON do
-		speed = clamp(speed + self.playerAcceleration, -self.playerMaxSpeed, self.playerMaxSpeed)
-		travelled += speed
-		speed *= self.playerDamping
-		if travelled >= distance then
+		local acceleration = tick == 1 and player.kickArmed
+			and self.playerKickAcceleration or self.playerAcceleration
+		vx += ux * acceleration
+		vy += uy * acceleration
+
+		if self.playerHardMaxSpeed then
+			local currentSpeed = dist(vx, vy)
+			if currentSpeed > self.playerHardMaxSpeed then
+				local scale = self.playerHardMaxSpeed / currentSpeed
+				vx, vy = vx * scale, vy * scale
+			end
+		end
+
+		-- Core moves with the accelerated velocity, then applies damping.
+		travelledX += vx
+		travelledY += vy
+		vx *= self.playerDamping
+		vy *= self.playerDamping
+
+		if dist(dx - travelledX, dy - travelledY) <= contactRadius then
 			return tick
 		end
 	end
 
-	return INTERCEPT_HORIZON + math.max(0, distance - travelled) / math.max(0.1, self.playerMaxSpeed)
+	local remaining = math.max(0,
+		dist(dx - travelledX, dy - travelledY) - contactRadius)
+	return INTERCEPT_HORIZON + remaining / math.max(0.1, self.playerMaxSpeed)
 end
 
 -- Simulate a ball-only copy of the live classic world. This includes the real
