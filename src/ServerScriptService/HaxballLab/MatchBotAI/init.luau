@@ -158,10 +158,15 @@ end
 function BotAI:defend(frame,me,bot,attack,carrier,mateDistance)
 	local b=frame.ball
 	local ownGoal=attack==1 and self.profile.Goals.leftX or self.profile.Goals.rightX
-	local tx=clamp(b.x-attack*82,ownGoal+attack*42,b.x)
+	-- Keep clamp bounds ordered for both attack directions. The previous
+	-- expression passed (higher, lower) on blue, which mirrored its defense
+	-- incorrectly and sent blue defenders toward their own goal.
+	local goalSide=ownGoal+attack*42
+	local tx=clamp(b.x-attack*82,math.min(goalSide,b.x),math.max(goalSide,b.x))
 	local ty=clamp(b.y+bot.lane*22,-135,135)
 	if carrier then
-		tx=clamp(carrier.x-attack*42,ownGoal+attack*34,carrier.x)
+		local carrierGoalSide=ownGoal+attack*34
+		tx=clamp(carrier.x-attack*42,math.min(carrierGoalSide,carrier.x),math.max(carrierGoalSide,carrier.x))
 		ty=clamp(carrier.y+bot.lane*18,-140,140)
 	end
 	if b.vx*attack < -0.35 then
@@ -170,7 +175,10 @@ function BotAI:defend(frame,me,bot,attack,carrier,mateDistance)
 		if t>0 and t<90 then tx=lineX;ty=clamp(b.y+b.vy*t,-145,145) end
 	end
 	if mateDistance<48 then
-		tx=clamp(b.x-attack*115,ownGoal+attack*55,b.x-attack*25)
+		local coverGoalSide=ownGoal+attack*55
+		local coverBallSide=b.x-attack*25
+		local coverTarget=b.x-attack*115
+		tx=clamp(coverTarget,math.min(coverGoalSide,coverBallSide),math.max(coverGoalSide,coverBallSide))
 		ty=clamp(b.y+bot.lane*72,-138,138)
 	end
 	return self:steer(me,{x=tx,y=ty},bot,frame.tick)
