@@ -82,12 +82,16 @@ Server-only chat commands for authorized users are configured in
 case-insensitively against the Roblox username (`Player.Name`), not the display name.
 The initial allowlist contains only `zeozatoyt`.
 
+- `/v1`, `/v2`, `/v3` add exactly 1, 2 or 3 bots to the opponent's team, based on the administrator's current side.
+- `/v1 a`, `/v2 a`, `/v3 a` add that many bots to the left/red team.
+- `/v1 b`, `/v2 b`, `/v3 b` add that many bots to the right/blue team.
 - `/v4` fills the opponent's team to four players, based on the administrator's current side.
-- `/v4 a` fills the left/red team to four.
-- `/v4 b` fills the right/blue team to four.
+- `/v4 a` fills the left/red team to four; `/v4 b` fills the right/blue team to four.
+- `/nobot` removes all bots from both teams and disables automatic bot balancing. A later `/v1`–`/v4` command enables bot balancing again.
 
+For `/v1`–`/v3`, only open slots on the selected team are filled, up to the requested number.
 Bots occupy open slots; a human joining a full team replaces a bot in that same slot.
-A team filled with an admin command stays full as players join or leave: a departing human's
+A team explicitly filled with `/v4` stays full as humans join or leave: a departing human's
 vacated slot is restored with a bot. Bot decisions and physics inputs run on the server;
 clients only receive and render the authoritative player positions.
 
