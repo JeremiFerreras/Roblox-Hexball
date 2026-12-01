@@ -240,7 +240,7 @@ local function isOnTargetShot(profile, ball, shooter)
 end
 
 function Performance:_penalizeDangerousLoss(slot, player, tick, awards, expectedUserId)
-    if not player then return end
+    if not player or not expectedUserId then return end
     local direction = player.team == "red" and 1 or -1
     local ownTerritory = player.x * direction
     -- Only punish a confirmed turnover in the defensive half. Midfield and attacking
@@ -264,7 +264,7 @@ function Performance:_finishInterception(flight, tick, awards)
     local direction = flight.team == "red" and 1 or -1
     local progress = (flight.opponentX - flight.startX) * direction
     -- A harmless ricochet or a pass that had not gained ground is not a scored interception.
-    if progress >= 50 then
+    if progress >= 50 and flight.opponentTouchUserId then
         local amount = Performance.Points.Interception
         local label = "Intercepción"
         if progress >= 110 then
@@ -318,8 +318,10 @@ function Performance:_completePass(flight, receiverSlot, receiver, tick, awards)
     end
 
     if eventName then
-        local award = self:_award(flight.passerSlot, eventName, points, tick, nil, nil, flight.passerUserId)
-        if award then table.insert(awards, award) end
+        if flight.passerUserId then
+            local award = self:_award(flight.passerSlot, eventName, points, tick, nil, nil, flight.passerUserId)
+            if award then table.insert(awards, award) end
+        end
         self.possessionFrontier = math.max(frontier, receiverProgress)
     end
 
@@ -353,14 +355,14 @@ function Performance:_recordGoal(event, tick, awards)
         end
         local scorerUserId = self.slotUsers[touch.playerId]
         local last = self.passChain[#self.passChain]
-        if touch.team == team and last and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
+        if touch.team == team and last and last.passerUserId and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
             and tick - last.tick <= self.tickRate * 4 then
             local assistLabel = last.indirect and "Asistencia indirecta" or "Asistencia directa"
             local assistPoints = last.indirect and Performance.Points.IndirectAssist or Performance.Points.DirectAssist
             local assist = self:_award(last.passerSlot, assistLabel, assistPoints, tick, nil, nil, last.passerUserId)
             if assist then table.insert(awards, assist) end
             local previous = self.passChain[#self.passChain - 1]
-            if previous and previous.qualifying and previous.receiverUserId == last.passerUserId
+            if previous and previous.qualifying and previous.passerUserId and previous.receiverUserId == last.passerUserId
                 and previous.passerUserId ~= scorerUserId and previous.passerUserId ~= last.passerUserId then
                 local pre = self:_award(previous.passerSlot, "Preasistencia", Performance.Points.PreAssist, tick, nil, nil, previous.passerUserId)
                 if pre then table.insert(awards, pre) end
