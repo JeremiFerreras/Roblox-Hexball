@@ -338,20 +338,19 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
     flight = self.pendingPass
     if not blockedThisContact and flight and tick - flight.tick <= self.tickRate * 4 then
         if player.team == flight.team then
-            if flight.opponentTouchSlot and tick - flight.opponentTouchTick > self.tickRate * 0.25 then
-                self:_finishInterception(flight, tick, awards)
-                self.pendingPass = nil
-                self.passChain = {}
-            else
-                self:_completePass(flight, slot, player, tick, awards)
-                self.pendingPass = nil
-                self.pendingShot = nil
-            end
+            -- A deflected ball that still reaches a teammate remains an indirect pass.
+            self:_completePass(flight, slot, player, tick, awards)
+            self.pendingPass = nil
+            self.pendingShot = nil
         elseif not flight.isShot then
-            if flight.opponentTouchSlot and flight.opponentTouchSlot ~= slot then
-                self:_finishInterception(flight, tick, awards)
-                self.pendingPass = nil
-            elseif not flight.opponentTouchSlot then
+            if flight.opponentTouchSlot then
+                local heldLongEnough = flight.opponentTouchSlot == slot
+                    and tick - flight.opponentTouchTick >= math.max(8, self.tickRate * 0.15)
+                if flight.opponentTouchSlot ~= slot or heldLongEnough then
+                    self:_finishInterception(flight, tick, awards)
+                    self.pendingPass = nil
+                end
+            else
                 flight.deflected = true
                 flight.opponentTouchSlot = slot
                 flight.opponentTouchTeam = player.team
