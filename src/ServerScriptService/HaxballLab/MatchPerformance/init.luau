@@ -9,9 +9,11 @@ Performance.Points = {
     PreAssist = 25,
     KeyPass = 15,
     ProgressivePass = 9,
-    SafePass = 3,
     SwitchPass = 8,
     Interception = 18,
+    OwnGoal = -35,
+    DangerousLoss = -12,
+    CriticalLoss = -18,
     Recovery = 8,
     KeyCut = 28,
     DecisiveSave = 40,
@@ -49,6 +51,9 @@ function Performance.new(profile, options)
         passChain = {},
         lastPossessionTeam = nil,
         lastPossessionSlot = nil,
+        -- Furthest confirmed forward point reached during the current possession.
+        -- Passing back to the same teammate cannot mint points again.
+        possessionFrontier = nil,
         dribbles = {},
         cooldowns = {},
         awardSequence = 0,
@@ -72,6 +77,8 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team)
             team = team,
             points = 0,
             goals = 0,
+            ownGoals = 0,
+            losses = 0,
             assists = 0,
             preAssists = 0,
             passes = 0,
@@ -103,6 +110,7 @@ function Performance:Reset(roster)
     self.passChain = {}
     self.lastPossessionTeam = nil
     self.lastPossessionSlot = nil
+    self.possessionFrontier = nil
     self.dribbles = {}
     self.cooldowns = {}
     self.awardSequence = 0
@@ -123,6 +131,8 @@ function Performance:Snapshot()
             team = record.team,
             points = record.points,
             goals = record.goals,
+            ownGoals = record.ownGoals,
+            losses = record.losses,
             assists = record.assists,
             preAssists = record.preAssists,
             passes = record.passes,
@@ -143,7 +153,7 @@ end
 function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldownTicks)
     local userId = self.slotUsers[slot]
     local record = userId and self.records[userId]
-    if not record or points <= 0 then
+    if not record or points == 0 then
         return nil
     end
     if cooldownKey and cooldownTicks then
@@ -161,6 +171,10 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
     record.points += points
     if eventName == "Gol" then
         record.goals += 1
+    elseif eventName == "Autogol" then
+        record.ownGoals += 1
+    elseif eventName == "Pérdida peligrosa" or eventName == "Pérdida crítica" then
+        record.losses += 1
     elseif eventName == "Asistencia directa" or eventName == "Asistencia indirecta" then
         record.assists += 1
     elseif eventName == "Preasistencia" then
@@ -224,20 +238,54 @@ local function isOnTargetShot(profile, ball, shooter)
     }
 end
 
+function Performance:_penalizeDangerousLoss(slot, player, tick, awards)
+    if not player then return end
+    local direction = player.team == "red" and 1 or -1
+    local ownTerritory = player.x * direction
+    -- Only punish a confirmed turnover in the defensive half. Midfield and attacking
+    -- losses are part of normal play and never subtract points.
+    if ownTerritory >= 0 then return end
+    local label = "Pérdida peligrosa"
+    local amount = Performance.Points.DangerousLoss
+    if ownTerritory <= -140 then
+        label = "Pérdida crítica"
+        amount = Performance.Points.CriticalLoss
+    end
+    local award = self:_award(slot, label, amount, tick, "dangerousLoss", self.tickRate * 4)
+    if award then table.insert(awards, award) end
+end
+
 function Performance:_finishInterception(flight, tick, awards)
     if not flight or not flight.opponentTouchSlot or flight.interceptionAwarded then
         return
     end
     flight.interceptionAwarded = true
-    local progress = (flight.opponentX - flight.startX) * (flight.team == "red" and 1 or -1)
-    local amount = Performance.Points.Interception
-    local label = "Intercepción"
-    if progress >= 70 then
-        label = "Intercepción clave"
-        amount += 4
+    local direction = flight.team == "red" and 1 or -1
+    local progress = (flight.opponentX - flight.startX) * direction
+    -- A harmless ricochet or a pass that had not gained ground is not a scored interception.
+    if progress >= 50 then
+        local amount = Performance.Points.Interception
+        local label = "Intercepción"
+        if progress >= 110 then
+            label = "Intercepción clave"
+            amount += 4
+        end
+        local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", self.tickRate * 2)
+        if award then table.insert(awards, award) end
     end
-    local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", 1)
-    if award then table.insert(awards, award) end
+
+    local passer = self.records[flight.passerUserId]
+    if passer then
+        self:_penalizeDangerousLoss(flight.passerSlot, {
+            team = flight.team,
+            x = flight.startX,
+        }, tick, awards)
+    end
+
+    local opponent = flight.opponentTouchTeam
+    self.lastPossessionTeam = opponent
+    self.lastPossessionSlot = flight.opponentTouchSlot
+    self.possessionFrontier = flight.opponentX * (opponent == "red" and 1 or -1)
     self.passChain = {}
 end
 
@@ -246,32 +294,43 @@ function Performance:_completePass(flight, receiverSlot, receiver, tick, awards)
         return false
     end
     local direction = flight.team == "red" and 1 or -1
-    local progress = (receiver.x - flight.startX) * direction
+    local frontier = self.possessionFrontier
+    if frontier == nil then
+        frontier = flight.startX * direction
+    end
+    -- Count only new territory beyond the best forward point already reached in this
+    -- possession. A -> B -> A -> B passing loops therefore cannot farm the same meters.
+    local receiverProgress = receiver.x * direction
+    local progress = receiverProgress - frontier
     local lateral = math.abs(receiver.y - flight.startY)
+    local travel = magnitude(receiver.x - flight.startX, receiver.y - flight.startY)
     local eventName, points
     local goalX = flight.team == "red" and self.profile.Goals.rightX or self.profile.Goals.leftX
     local goalDistance = math.abs(goalX - receiver.x)
 
-    if lateral >= 105 and progress < 45 and magnitude(receiver.x - flight.startX, receiver.y - flight.startY) >= 110 then
-        eventName, points = "Cambio de orientación", Performance.Points.SwitchPass
-    elseif progress >= 100 and goalDistance <= 260 then
+    if progress >= 100 and goalDistance <= 300 then
         eventName, points = "Pase clave", Performance.Points.KeyPass
-    elseif progress >= 45 then
+    elseif progress >= 55 then
         eventName, points = "Pase progresivo", Performance.Points.ProgressivePass
-    else
-        eventName, points = "Pase seguro", Performance.Points.SafePass
+    elseif progress >= 35 and lateral >= 105 and travel >= 115 then
+        eventName, points = "Cambio de orientación", Performance.Points.SwitchPass
     end
 
-    local award = self:_award(flight.passerSlot, eventName, points, tick,
-        eventName == "Pase seguro" and "safePass" or nil,
-        eventName == "Pase seguro" and self.tickRate or nil)
-    if award then table.insert(awards, award) end
+    if eventName then
+        local award = self:_award(flight.passerSlot, eventName, points, tick)
+        if award then table.insert(awards, award) end
+        self.possessionFrontier = math.max(frontier, receiverProgress)
+    end
+
+    -- Keep every completed pass in the goal-assist chain, even when it earns no
+    -- standalone points. A pass that directly creates a goal is still an assist.
     table.insert(self.passChain, {
         passerSlot = flight.passerSlot,
         passerUserId = flight.passerUserId,
         receiverSlot = receiverSlot,
         receiverUserId = self.slotUsers[receiverSlot],
         indirect = flight.deflected == true or flight.opponentTouchSlot ~= nil,
+        qualifying = eventName ~= nil,
         tick = tick,
     })
     while #self.passChain > 3 do
@@ -283,19 +342,24 @@ end
 function Performance:_recordGoal(event, tick, awards)
     local team = event.team
     local touch = event.lastTouch
-    if touch and touch.team == team and type(touch.playerId) == "number" then
-        local award = self:_award(touch.playerId, "Gol", Performance.Points.Goal, tick)
-        if award then table.insert(awards, award) end
+    if touch and type(touch.playerId) == "number" then
+        if touch.team == team then
+            local award = self:_award(touch.playerId, "Gol", Performance.Points.Goal, tick)
+            if award then table.insert(awards, award) end
+        elseif touch.team ~= nil then
+            local ownGoal = self:_award(touch.playerId, "Autogol", Performance.Points.OwnGoal, tick)
+            if ownGoal then table.insert(awards, ownGoal) end
+        end
         local scorerUserId = self.slotUsers[touch.playerId]
         local last = self.passChain[#self.passChain]
-        if last and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
+        if touch.team == team and last and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
             and tick - last.tick <= self.tickRate * 4 then
             local assistLabel = last.indirect and "Asistencia indirecta" or "Asistencia directa"
             local assistPoints = last.indirect and Performance.Points.IndirectAssist or Performance.Points.DirectAssist
             local assist = self:_award(last.passerSlot, assistLabel, assistPoints, tick)
             if assist then table.insert(awards, assist) end
             local previous = self.passChain[#self.passChain - 1]
-            if previous and previous.receiverUserId == last.passerUserId
+            if previous and previous.qualifying and previous.receiverUserId == last.passerUserId
                 and previous.passerUserId ~= scorerUserId and previous.passerUserId ~= last.passerUserId then
                 local pre = self:_award(previous.passerSlot, "Preasistencia", Performance.Points.PreAssist, tick)
                 if pre then table.insert(awards, pre) end
@@ -365,8 +429,12 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
             end
         end
     elseif not blockedThisContact and not flight and self.lastPossessionTeam and self.lastPossessionTeam ~= player.team then
-        local award = self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 2)
+        local previousSlot = self.lastPossessionSlot
+        local previousPlayer = previousSlot and state.players and state.players[previousSlot]
+        local award = self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 4)
         if award then table.insert(awards, award) end
+        self:_penalizeDangerousLoss(previousSlot, previousPlayer, tick, awards)
+        self.possessionFrontier = player.x * (player.team == "red" and 1 or -1)
         self.passChain = {}
     end
 
@@ -433,6 +501,12 @@ function Performance:Observe(result, state)
                     if chainLast.receiverUserId ~= self.slotUsers[shooterSlot] then
                         self.passChain = {}
                     end
+                end
+                if self.lastPossessionTeam ~= shooter.team then
+                    self.possessionFrontier = shooter.x * (shooter.team == "red" and 1 or -1)
+                    self.lastPossessionTeam = shooter.team
+                    self.lastPossessionSlot = shooterSlot
+                    self.passChain = {}
                 end
                 local shot = isOnTargetShot(self.profile, ball, shooter)
                 if shot then
