@@ -450,13 +450,19 @@ function BotAI:teamPlan(frame, team, attack)
 							receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
 							-self.playerBoundY, self.playerBoundY
 						)
-						local dx, dy = targetX - frame.ball.x, targetY - frame.ball.y
-						local d = dist(dx, dy)
-						if d > 1 then
-							local ux, uy = dx / d, dy / d
+						local sourceX = intent.sourceX or frame.ball.x
+						local sourceY = intent.sourceY or frame.ball.y
+						local routeX, routeY = targetX - sourceX, targetY - sourceY
+						local routeLength = dist(routeX, routeY)
+						if routeLength > 1 then
+							local ux, uy = routeX / routeLength, routeY / routeLength
+							local travelledX, travelledY = frame.ball.x - sourceX, frame.ball.y - sourceY
+							local travelled = travelledX * ux + travelledY * uy
+							local laneError = math.abs(travelledX * uy - travelledY * ux)
 							local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
 							local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
-							if along > 1.0 and across <= math.max(1.2, along * 0.65) then
+							if travelled > 6 and laneError <= 26
+								and along > 1.0 and across <= math.max(1.2, along * 0.45) then
 								passReceiverSlot = receiver.slot
 								break
 							end
@@ -772,13 +778,13 @@ function BotAI:findPass(frame, me, mates, attack)
 
 				local passUx, passUy = unit(dx, dy)
 				local laneClearance = 85
-				for _, opponent in pairs(frame.players) do
-					if opponent.team ~= me.team then
-						local ox, oy = opponent.x - frame.ball.x, opponent.y - frame.ball.y
+				for _, blocker in pairs(frame.players) do
+					if blocker.slot ~= me.slot and blocker.slot ~= mate.slot then
+						local ox, oy = blocker.x - frame.ball.x, blocker.y - frame.ball.y
 						local along = ox * passUx + oy * passUy
 						if along > 0 and along < d then
 							local across = math.abs(ox * passUy - oy * passUx)
-							laneClearance = math.min(laneClearance, across - (opponent.radius or 15) - 12)
+							laneClearance = math.min(laneClearance, across - (blocker.radius or 15) - 12)
 						end
 					end
 				end
@@ -829,13 +835,15 @@ function BotAI:selectShot(frame, me, attack, opponents)
 		local ux, uy = dx / length, dy / length
 		local clearance = 80
 
-		for _, opponent in ipairs(opponents) do
-			local ox, oy = opponent.x - ball.x, opponent.y - ball.y
-			local along = ox * ux + oy * uy
-			if along > 5 and along < length - 8 then
-				local across = math.abs(ox * uy - oy * ux)
-				local safeDistance = across - (opponent.radius or 15) - 12
-				clearance = math.min(clearance, safeDistance)
+		for _, blocker in pairs(frame.players) do
+			if blocker.slot ~= me.slot then
+				local ox, oy = blocker.x - ball.x, blocker.y - ball.y
+				local along = ox * ux + oy * uy
+				if along > 5 and along < length - 8 then
+					local across = math.abs(ox * uy - oy * ux)
+					local safeDistance = across - (blocker.radius or 15) - 12
+					clearance = math.min(clearance, safeDistance)
+				end
 			end
 		end
 
