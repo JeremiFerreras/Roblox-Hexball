@@ -140,6 +140,8 @@ end
 function BotAI:Reset()
 	table.clear(self.bots)
 	table.clear(self.history)
+	self.nextTeamThink = 0
+	self.thinkSeed = 9176
 end
 
 function BotAI:random(bot)
