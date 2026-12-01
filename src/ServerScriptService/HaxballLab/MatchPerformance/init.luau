@@ -372,6 +372,7 @@ function Performance:_recordGoal(event, tick, awards)
     self.passChain = {}
     self.lastPossessionTeam = nil
     self.lastPossessionSlot = nil
+    self.possessionFrontier = nil
     self.dribbles = {}
 end
 
@@ -438,7 +439,13 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
         local previousPlayer = previousSlot and state.players and state.players[previousSlot]
         local award = self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 4)
         if award then table.insert(awards, award) end
-        self:_penalizeDangerousLoss(previousSlot, previousPlayer, tick, awards)
+        self:_penalizeDangerousLoss(
+            previousSlot,
+            previousPlayer,
+            tick,
+            awards,
+            previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot])
+        )
         self.possessionFrontier = player.x * (player.team == "red" and 1 or -1)
         self.passChain = {}
     end
@@ -459,6 +466,10 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
                 if carry then
                     table.insert(awards, carry)
                     track.awarded = true
+                    self.possessionFrontier = math.max(
+                        self.possessionFrontier or (player.x * direction),
+                        player.x * direction
+                    )
                 end
             end
         end
