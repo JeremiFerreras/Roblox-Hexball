@@ -27,6 +27,7 @@ local function disc(slot, team, x, y, isBot)
 	return {
 		slot = slot, team = team, x = x, y = y,
 		vx = 0, vy = 0, radius = 15, isBot = isBot == true,
+		ownerUserId = isBot and -slot or (100 + slot),
 	}
 end
 
@@ -60,7 +61,8 @@ do
 		[5] = disc(5, "blue", 40, 0, true),
 		[6] = disc(6, "blue", 120, 80, true),
 	}, { x = 0, y = 0 })
-	local x, y = ai:decide(f, ai.bots[6]).x, ai:decide(f, ai.bots[6]).y
+	local input = ai:decide(f, ai.bots[6])
+	local x, y = input.x, input.y
 	check("defense: second bot covers instead of swarming", x == 0 and y == -1,
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
