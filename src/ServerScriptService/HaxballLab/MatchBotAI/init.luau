@@ -7,7 +7,7 @@ local COMMAND_DELAY = 2     -- about 33 ms
 local THINK_MIN = 4         -- next decision in 4-6 fixed ticks
 local HISTORY = 20
 local KICK_RETRY = 15
-local SUPPORT_LANES = { -1.25, -0.4, 0.4, 1.25 }
+local SUPPORT_LANES = { -1.35, 1.35, -0.45, 0.45 }
 
 local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 local function sign(v) return v<0 and -1 or v>0 and 1 or 0 end
@@ -168,11 +168,11 @@ function BotAI:defend(frame,me,bot,attack,carrier,mateDistance)
 	-- incorrectly and sent blue defenders toward their own goal.
 	local goalSide=ownGoal+attack*42
 	local tx=clamp(b.x-attack*82,math.min(goalSide,b.x),math.max(goalSide,b.x))
-	local ty=clamp(b.y+bot.lane*22,-135,135)
+	local ty=clamp(b.y+bot.lane*32,-135,135)
 	if carrier then
 		local carrierGoalSide=ownGoal+attack*34
 		tx=clamp(carrier.x-attack*42,math.min(carrierGoalSide,carrier.x),math.max(carrierGoalSide,carrier.x))
-		ty=clamp(carrier.y+bot.lane*18,-140,140)
+		ty=clamp(carrier.y+bot.lane*28,-140,140)
 	end
 	if b.vx*attack < -0.35 then
 		local lineX=ownGoal+attack*84

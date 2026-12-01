@@ -1,0 +1,70 @@
+-- Verify the real server chat hook, allowlist and three /v4 fill modes.
+local Scenario = { title = "Comandos administrativos /v4 y permisos" }
+
+local function countRoster(state)
+	local counts = { redHumans = 0, blueHumans = 0, redBots = 0, blueBots = 0 }
+	for _, disc in ipairs(state.players or {}) do
+		if disc.ownerUserId ~= nil then
+			local side = disc.team == "red" and "red" or "blue"
+			if disc.isBot then counts[side .. "Bots"] += 1
+			else counts[side .. "Humans"] += 1 end
+		end
+	end
+	return counts
+end
+
+local function teamSize(counts, team)
+	return counts[team .. "Humans"] + counts[team .. "Bots"]
+end
+
+function Scenario.run(sim)
+	local admin = sim:addPlayer("zeozatoyt")
+	sim:join(admin, "red", "play")
+	sim:run(0.3)
+	local other = sim:addPlayer("NotAdmin")
+	sim:join(other, "blue", "play")
+	sim:run(0.4)
+
+	local even = countRoster(sim.match.state)
+	sim:check("admin-command: setup reaches a balanced 1v1 without bots",
+		even.redHumans == 1 and even.blueHumans == 1
+			and even.redBots == 0 and even.blueBots == 0)
+
+	sim:fireOn(other.serverPlayer, "Chatted", "/v4")
+	sim:run(0.1)
+	local unauthorized = countRoster(sim.match.state)
+	sim:check("admin-command: non-authorized username cannot run /v4",
+		unauthorized.redBots == 0 and unauthorized.blueBots == 0)
+
+	sim:fireOn(admin.serverPlayer, "Chatted", "/v4")
+	sim:run(0.1)
+	local enemyFilled = countRoster(sim.match.state)
+	sim:check("admin-command: /v4 fills the opponent team to four",
+		enemyFilled.redHumans == 1 and enemyFilled.blueHumans == 1
+			and enemyFilled.blueBots == 3 and teamSize(enemyFilled, "blue") == 4,
+		string.format("blue team %d humans + %d bots",
+			enemyFilled.blueHumans, enemyFilled.blueBots))
+
+	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 a")
+	sim:run(0.1)
+	local leftFilled = countRoster(sim.match.state)
+	sim:check("admin-command: /v4 a fills the left team without replacing its human",
+		leftFilled.redHumans == 1 and leftFilled.redBots == 3 and teamSize(leftFilled, "red") == 4
+			and leftFilled.blueBots == 3)
+
+	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 b")
+	sim:run(0.1)
+	local bothFilled = countRoster(sim.match.state)
+	sim:check("admin-command: /v4 b is idempotent on an already full side",
+		bothFilled.redBots == 3 and bothFilled.blueBots == 3
+			and teamSize(bothFilled, "red") == 4 and teamSize(bothFilled, "blue") == 4)
+
+	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 x")
+	sim:fireOn(admin.serverPlayer, "Chatted", "/v4 a extra")
+	sim:run(0.1)
+	local malformed = countRoster(sim.match.state)
+	sim:check("admin-command: malformed commands do not alter the roster",
+		malformed.redBots == 3 and malformed.blueBots == 3)
+end
+
+return Scenario

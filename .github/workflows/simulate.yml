@@ -61,6 +61,9 @@ jobs:
       - name: Run match bot decision regression tests
         run: luau tests/luau/run-match-bot-tests.luau
 
+      - name: Run admin command regression tests
+        run: luau tests/luau/run-admin-command-tests.luau
+
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
 

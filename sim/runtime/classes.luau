@@ -42,7 +42,7 @@ function Classes.build(types, enum)
 
 	-- Services ------------------------------------------------------------------
 	class("Players", "Instance", { LocalPlayer = NONE, CharacterAutoLoads = true }, { "PlayerAdded", "PlayerRemoving" })
-	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE })
+	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE }, { "Chatted" })
 	class("PlayerGui", "Instance", { ScreenOrientation = NONE, CurrentScreenOrientation = NONE })
 	class("PlayerScripts", "Instance")
 	class("RunService", "Instance", {}, { "Heartbeat", "RenderStepped", "Stepped", "PreSimulation", "PostSimulation", "PreRender" })
