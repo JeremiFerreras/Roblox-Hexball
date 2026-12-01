@@ -853,8 +853,9 @@ function BotAI:looseBallPlay(frame, me, bot, attack, plan)
 	-- Get to the predicted crossing point first. Once close enough to contest
 	-- the actual ball, line up a deliberate clearance/pass/shot.
 	if currentGap <= contestRange then
-		local shotY, _, _, goalX = self:selectShot(frame, me, attack, plan.opponents)
-		return self:approachBall(frame, me, bot, goalX, shotY)
+		-- Once the presser reaches a loose ball, use the same pass/shot/dribble
+		-- decision tree as a controlled carrier instead of always clearing blindly.
+		return self:attack(frame, me, bot, attack, plan.members, plan.opponents)
 	end
 
 	return self:moveTo(frame, me, bot, intercept, 0.35)
@@ -933,7 +934,11 @@ function BotAI:decide(frame, bot)
 	bot.skill += (desiredSkill - bot.skill) * 0.045
 
 	if frame.kickoffTeam and frame.kickoffTeam ~= team then
-		bot.role = isKeeper and "keeper" or "shape"
+		if isKeeper then
+			bot.role = "keeper"
+			return self:keeperTarget(frame, me, bot, attack)
+		end
+		bot.role = "shape"
 		return self:moveTo(frame, me, bot, self:supportTarget(frame, me, bot, attack, nil), 0.5)
 	end
 
