@@ -436,10 +436,21 @@ local TextService = game:GetService("TextService")
 local awardToastContainer = Instance.new("Frame")
 awardToastContainer.Name = "MatchAwardFeed"
 awardToastContainer.AnchorPoint = Vector2.new(1, 0)
-awardToastContainer.Position = UDim2.new(1, -10, 0, 8)
+local awardGuiInset = game:GetService("GuiService"):GetGuiInset()
+awardToastContainer.Position = UDim2.new(1, -10, 0, awardGuiInset.Y + 8)
 awardToastContainer.Size = UDim2.fromOffset(220, 106)
 awardToastContainer.BackgroundTransparency = 1
 awardToastContainer.Parent = matchHud
+
+-- Preserve the compact 220 px design on desktop, but reduce it on narrow phones.
+local awardFeedScale = Instance.new("UIScale")
+awardFeedScale.Parent = awardToastContainer
+local function updateAwardFeedScale()
+    local width = matchHud.AbsoluteSize.X
+    awardFeedScale.Scale = width > 0 and math.clamp(width / 420, 0.75, 1) or 1
+end
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
+updateAwardFeedScale()
 
 local awardToastLayout = Instance.new("UIListLayout")
 awardToastLayout.FillDirection = Enum.FillDirection.Vertical
@@ -451,11 +462,9 @@ awardToastLayout.Parent = awardToastContainer
 
 -- Small right-aligned stack: at most three active notices, each sized to its label.
 local awardToastSequence = 0
-local recentAwardKeys = {}
 local activeAwardWrappers = {}
 
 local function clearAwardFeed()
-    table.clear(recentAwardKeys)
     for _, wrapper in ipairs(activeAwardWrappers) do
         if wrapper and wrapper.Parent then
             local card = wrapper:FindFirstChild("Card")
@@ -515,7 +524,8 @@ local awardIcons = {
 local function createAwardToast(award)
     awardToastSequence += 1
     local eventName = tostring(award.eventName or "Acción")
-    local eventLength = #eventName
+    -- Count Unicode characters, not UTF-8 bytes (Spanish labels contain accents).
+    local eventLength = utf8.len(eventName) or #eventName
     local eventFontSize = eventLength >= 21 and 13 or (eventLength >= 15 and 14 or 16)
     local textBounds = TextService:GetTextSize(
         eventName,
@@ -588,8 +598,8 @@ local function createAwardToast(award)
 
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(25, 0)
-    eventLabel.Size = UDim2.new(1, -29, 1, 0)
+    eventLabel.Position = UDim2.fromOffset(28, 0)
+    eventLabel.Size = UDim2.new(1, -32, 1, 0)
     eventLabel.BackgroundTransparency = 1
     eventLabel.Font = Enum.Font.GothamBold
     eventLabel.Text = eventName
@@ -629,18 +639,8 @@ end
 local function showAwardToast(award)
     if type(award) ~= "table" or type(award.points) ~= "number" then return end
 
-    local now = os.clock()
-    local dedupeKey = tostring(award.eventName) .. ":" .. tostring(award.points)
-    if now - (recentAwardKeys[dedupeKey] or -math.huge) < 0.55 then
-        return
-    end
-    recentAwardKeys[dedupeKey] = now
-
-    -- Forget old keys so the lookup stays bounded during long matches.
-    for key, timestamp in pairs(recentAwardKeys) do
-        if now - timestamp > 5 then recentAwardKeys[key] = nil end
-    end
-
+    -- awardSeq is the authoritative duplicate guard in handlePerformanceMessage.
+    -- Do not collapse separate valid actions just because their labels and points match.
     local wrapper, toast = createAwardToast(award)
     table.insert(activeAwardWrappers, wrapper)
 
