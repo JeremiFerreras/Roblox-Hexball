@@ -496,7 +496,7 @@ local function createAwardToast(award)
     local toast = Instance.new("CanvasGroup")
     toast.Name = "MatchAward_" .. tostring(awardToastSequence)
     toast.AnchorPoint = Vector2.new(1, 0)
-    toast.Position = UDim2.new(0, 24, 0, 0)
+    toast.Position = UDim2.new(1, 24, 0, 0)
     toast.Size = UDim2.fromOffset(340, 62)
     toast.BackgroundColor3 = Color3.fromRGB(29, 46, 34)
     toast.BackgroundTransparency = 0
@@ -576,7 +576,7 @@ local function runAwardQueue()
             local enter = TweenService:Create(
                 toast,
                 TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { Position = UDim2.new(0, 0, 0, 0), GroupTransparency = 0 }
+                { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }
             )
             activeAwardTween = enter
             enter:Play()
@@ -595,7 +595,7 @@ local function runAwardQueue()
             local leave = TweenService:Create(
                 toast,
                 TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                { Position = UDim2.new(0, 18, 0, 0), GroupTransparency = 1 }
+                { Position = UDim2.new(1, 18, 0, 0), GroupTransparency = 1 }
             )
             activeAwardTween = leave
             leave:Play()
@@ -871,7 +871,6 @@ local function applyPerformanceSnapshot(snapshot)
 end
 local function clearPerformanceFeed()
     table.clear(performanceSeenAwards)
-    lastSafePassToast = -math.huge
     clearAwardFeed()
 end
 handlePerformanceMessage = function(kind, payload)
