@@ -3,7 +3,7 @@
 local Scenario = { title = "Dos bots acompañan a un humano en 1v3" }
 
 local function distance(a,b)
-	local dx,dy=a.x-b.x
+	local dx,dy=a.x-b.x,a.y-b.y
 	return math.sqrt(dx*dx+dy*dy)
 end
 local function sign(v)
@@ -138,6 +138,8 @@ function Scenario.run(sim)
 	sim:metric("bot squad","bot A closest to ball",botAClosestRatio*100,"%")
 	sim:metric("bot squad","bot B closest to ball",botBClosestRatio*100,"%")
 	sim:metric("bot squad","average nearest rival gap",averageRivalGap,"field units")
+	sim:metric("bot squad","bot A within 50 units of rival",samples>0 and rivalCloseA/samples*100 or 0,"%")
+	sim:metric("bot squad","bot B within 50 units of rival",samples>0 and rivalCloseB/samples*100 or 0,"%")
 	sim:metric("bot squad","bot A-rival contact episodes",contactEpisodes.a)
 	sim:metric("bot squad","bot B-rival contact episodes",contactEpisodes.b)
 	sim:metric("bot squad","bot-human contact episodes",contactEpisodes.human)
