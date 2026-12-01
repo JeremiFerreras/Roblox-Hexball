@@ -33,7 +33,9 @@ function Scenario.run(sim)
 	-- pressure. Joining red replaces the balancing bot before joystick checks.
 	local rival = sim:addPlayer("Rival")
 	sim:join(rival, "red", "play")
-	rival.bot = true
+	-- Keep the opponent stationary while checking the phone's raw touch events.
+	-- Otherwise it can score during the directional sweep and put the match into kickoff pause,
+	-- where movement and kick input are correctly ignored. Enable its driver after input checks.
 	sim:run(3.5)
 	local botCount = 0
 	for _, disc in ipairs(sim.match.state.players) do
@@ -69,6 +71,7 @@ function Scenario.run(sim)
 		sim:run(0.25)
 		sim:check("touch: releasing the button stops the kick", player.kickHeld == false)
 	end
+	rival.bot = true
 	phone.bot = true
 	local before = sim.stats.kicks
 	sim:run(20)
