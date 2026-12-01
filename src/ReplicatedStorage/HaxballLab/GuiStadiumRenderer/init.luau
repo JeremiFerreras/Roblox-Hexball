@@ -298,6 +298,17 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
             ZIndex = 21,
         })
         create(ui, "UICorner", avatar, { CornerRadius = ui.circleCorner })
+        local botMarker = create(ui, "Frame", frame, {
+            Name = "BotMarker",
+            AnchorPoint = ui.vector(0.5, 0.5),
+            Position = ui.scale(0.80, 0.20),
+            Size = ui.offset(5, 5),
+            BackgroundColor3 = colorFrom(ui, scene.palette, "ball"),
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 24,
+        })
+        create(ui, "UICorner", botMarker, { CornerRadius = ui.circleCorner })
         local label = create(ui, "TextLabel", frame, {
             Name = "Number",
             AnchorPoint = ui.vector(0.5, 0.5),
@@ -314,7 +325,7 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
             Font = ui.boldFont,
             ZIndex = 22,
         })
-        self.playerTokens[slot] = { frame = frame, border = border, avatar = avatar, label = label }
+        self.playerTokens[slot] = { frame = frame, border = border, avatar = avatar, label = label, botMarker = botMarker }
     end
 
     self.ballToken = makeCircle(ui, self.root, "Ball", 22,
@@ -510,6 +521,10 @@ function Renderer:render(frame, focus)
             local avatarVisible = avatarUri ~= ""
             if token.avatar.Visible ~= avatarVisible then
                 token.avatar.Visible = avatarVisible
+            end
+            local markerVisible = actor.isBot == true
+            if token.botMarker.Visible ~= markerVisible then
+                token.botMarker.Visible = markerVisible
             end
         end
     end
