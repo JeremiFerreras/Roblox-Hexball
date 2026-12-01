@@ -272,6 +272,8 @@ local function assignMatchSlot(player, preferredTeam)
 		slot,
 		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
 	)
+	-- LobbyServer reads this: nobody is in the match and the waiting room at the same time.
+	player:SetAttribute("SimpleSoccerInMatch", true)
 	if state.players and state.players[slot] then
 		RosterAllocator.activate(state.players[slot], player.UserId)
 	end

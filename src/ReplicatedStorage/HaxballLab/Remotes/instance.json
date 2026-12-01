@@ -119,10 +119,16 @@
     "ReplicatedStorage/HaxballLab/Remotes/StateStream",
     "ReplicatedStorage/HaxballLab/Remotes/Control",
     "ReplicatedStorage/HaxballLab/Remotes/StadiumEvent",
-    "ReplicatedStorage/HaxballLab/Remotes/StadiumCue"
+    "ReplicatedStorage/HaxballLab/Remotes/StadiumCue",
+    "ReplicatedStorage/HaxballLab/Remotes/LobbyControl",
+    "ReplicatedStorage/HaxballLab/Remotes/LobbyInput",
+    "ReplicatedStorage/HaxballLab/Remotes/LobbyState"
   ],
   "layout": [
     false,
+    true,
+    true,
+    true,
     true,
     true,
     true,
