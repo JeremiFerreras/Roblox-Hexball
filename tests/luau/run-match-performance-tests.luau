@@ -354,7 +354,8 @@ do
         ownGoals = 1,
     }, { won = true, isMvp = true })
     check("money formula stacks positive match bonuses and the own-goal penalty", earned == 241
-        and details.base == 180 and details.bonusPercent == 0.46 and details.penaltyPercent == 0.12)
+        and details.base == 180 and math.abs(details.bonusPercent - 0.46) < 1e-9
+        and math.abs(details.penaltyPercent - 0.12) < 1e-9)
 end
 
 do
