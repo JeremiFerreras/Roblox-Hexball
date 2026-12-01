@@ -1,5 +1,6 @@
 -- Direct regression tests for the production match-bot decision module.
 local BotAI = require("../../src/ServerScriptService/HaxballLab/MatchBotAI")
+local Performance = require("../../src/ServerScriptService/HaxballLab/MatchPerformance")
 local Profile = require("../../src/ReplicatedStorage/HaxballLab/StadiumReference2D")
 
 local passed = 0
