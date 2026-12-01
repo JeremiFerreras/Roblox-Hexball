@@ -98,6 +98,22 @@ do
 		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
 end
 
+-- Human priority also applies when another bot is a few units closer to the carrier.
+do
+	local ai = BotAI.new(Profile)
+	ai:AddBot(5, "blue", -5)
+	ai:AddBot(6, "blue", -6)
+	local f = frame({
+		[1] = disc(1, "red", 0, 0, false),
+		[5] = disc(5, "blue", 30, 30, true),
+		[6] = disc(6, "blue", -40, 0, true),
+		[7] = disc(7, "blue", 0, 48, false),
+	}, { x = 0, y = 0 })
+	local input = ai:decide(f, ai.bots[5])
+	check("defense: human priority beats a slightly closer bot", input.x == 1 and input.y == -1,
+		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
+end
+
 -- A nearby human teammate gets an outlet lane while the bots avoid racing into their feet.
 do
 	local ai = BotAI.new(Profile)

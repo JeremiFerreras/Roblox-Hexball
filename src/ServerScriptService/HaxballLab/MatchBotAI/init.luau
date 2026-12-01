@@ -257,10 +257,11 @@ function BotAI:decide(frame,bot)
 		-- Select a single presser. A nearby human gets priority; bots close
 		-- enough to be level use slot order as a stable tie-breaker.
 		local tiedWithMate=nearestMate~=nil and math.abs(mateDistance-myDistance)<=6
-		local shouldCover=nearestMate~=nil and (
+		local humanHasPressPriority=humanMate~=nil and humanMateDistance<=myDistance+10
+		local shouldCover=humanHasPressPriority or (nearestMate~=nil and (
 			mateDistance<myDistance-6
 			or (tiedWithMate and (not nearestMate.isBot or nearestMate.slot<bot.slot))
-		)
+		))
 		if shouldCover then
 			local cover={
 				x=clamp(carrier.x-attack*78,-335,335),
