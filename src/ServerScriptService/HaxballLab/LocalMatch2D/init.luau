@@ -240,6 +240,8 @@ function Match:step(rawInputs)
 				self.startingTeam = self.startingTeam == "red" and "blue" or "red"
 				self:restart(self.startingTeam)
 				result.roundChanged = true
+				result.matchStarted = true
+				event("matchStarted", { teamToKick = self.startingTeam, round = self.round })
 				event("kickoffReset", { teamToKick = self.startingTeam, lockTicks = m.remainingTicks, round = self.round })
 			end
 		elseif phase == "kickoff" and Rules.advanceKickoff(m) then

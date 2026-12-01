@@ -123,10 +123,12 @@
     "ServerScriptService/HaxballLab/NetServer",
     "ServerScriptService/HaxballLab/DebugState",
     "ServerScriptService/HaxballLab/MatchAudioEvents",
-    "ServerScriptService/HaxballLab/KickoffPossessionTimer"
+    "ServerScriptService/HaxballLab/KickoffPossessionTimer",
+    "ServerScriptService/HaxballLab/MatchPerformance"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

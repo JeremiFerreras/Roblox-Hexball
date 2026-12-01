@@ -29,6 +29,8 @@ local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local PhysicsCore2D = Physics2D.MatchCore
 local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
+local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
+local matchPerformance = MatchPerformance.new(StadiumProfile2D)
 local MatchRules2D = require(script.Parent:WaitForChild("MatchRules2D"))
 local LocalMatch2D = require(script.Parent:WaitForChild("LocalMatch2D"))
 local MatchAudioEvents = require(script.Parent:WaitForChild("MatchAudioEvents"))
@@ -158,6 +160,7 @@ local function sendStadiumSync(player)
         phase = matchState.phase,
         score = table.clone(state.score),
         elapsedMatchTicks = localMatch and localMatch.elapsedTicks or 0,
+        performance = matchPerformance:Snapshot(),
     }, state.tick, player)
 end
 
@@ -262,12 +265,38 @@ local function assignMatchSlot(player, preferredTeam)
 	playerUserSlots[player.UserId] = slot
 	slotUserIds[slot] = player.UserId
 	participants[player.UserId] = player
+	matchPerformance:RegisterPlayer(
+		player.UserId,
+		player.Name,
+		player.DisplayName,
+		slot,
+		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
+	)
 	if state.players and state.players[slot] then
 		RosterAllocator.activate(state.players[slot], player.UserId)
 	end
 	publishRoster()
 	return slot
 end
+
+local function buildPerformanceRoster()
+	local roster = {}
+	for slot = 1, StadiumProfile2D.PlayerCount do
+		local userId = slotUserIds[slot]
+		local player = userId and participants[userId]
+		if player then
+			table.insert(roster, {
+				userId = userId,
+				name = player.Name,
+				displayName = player.DisplayName,
+				slot = slot,
+				team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue",
+			})
+		end
+	end
+	return roster
+end
+
 Players.PlayerAdded:Connect(setController)
 for _, player in Players:GetPlayers() do
 	setController(player)
@@ -278,6 +307,7 @@ Players.PlayerRemoving:Connect(function(player)
 	participants[player.UserId] = nil
 	local slot = playerUserSlots[player.UserId]
 	if slot then
+		matchPerformance:UnregisterSlot(slot, player.UserId)
 		network:release(slot)
 		playerUserSlots[player.UserId] = nil
 		slotUserIds[slot] = nil
@@ -449,6 +479,7 @@ local function newState(pairEnabled, crowdEnabled, legacyPhysicsEnabled, startWi
 	crowdMode = crowdEnabled == true
 	legacyMode = legacyPhysicsEnabled == true
 	state = new
+	matchPerformance:Reset(buildPerformanceRoster())
 	matchId += 1
 	-- Control request timestamps use match ticks, which start over here.
 	table.clear(controlRequests)
@@ -725,6 +756,7 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 			return
 		end
 		publishTeamTheme()
+		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
 		local s = snapshot()
 		s.resync = true
 		snapshotRemote:FireClient(player, s)
@@ -801,6 +833,15 @@ local function publishAll(audioEvents)
 	end
 end
 local function publishMatchAudio(result)
+	for _, ruleEvent in ipairs(result.ruleEvents or {}) do
+		if ruleEvent.kind == "matchStarted" then
+			matchPerformance:Reset(buildPerformanceRoster())
+			publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
+		end
+	end
+	for _, award in ipairs(matchPerformance:Observe(result, state)) do
+		publishStadiumEvent("performanceAward", award, award.tick)
+	end
 	local ball = state.ball
 	for _, event in ipairs(result.physicsEvents) do
 		if event.kind == "kick" and event.targetId == "ball" then
