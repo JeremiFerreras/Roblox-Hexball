@@ -1,0 +1,494 @@
+-- Server-authoritative match scoring. Points are per match, never lifetime totals.
+local Performance = {}
+Performance.__index = Performance
+
+Performance.Points = {
+    Goal = 125,
+    DirectAssist = 65,
+    IndirectAssist = 45,
+    PreAssist = 25,
+    KeyPass = 15,
+    ProgressivePass = 9,
+    SafePass = 3,
+    SwitchPass = 8,
+    Interception = 18,
+    Recovery = 8,
+    KeyCut = 28,
+    DecisiveSave = 40,
+    WonTackle = 12,
+    Clearance = 7,
+    ProgressiveCarry = 10,
+}
+
+local function magnitude(x, y)
+    return math.sqrt((x or 0) * (x or 0) + (y or 0) * (y or 0))
+end
+
+local function playerSlotForBallContact(event, ballId)
+    if event.kind ~= "discContact" then
+        return nil
+    end
+    if event.discA == ballId and type(event.discB) == "number" then
+        return event.discB
+    elseif event.discB == ballId and type(event.discA) == "number" then
+        return event.discA
+    end
+    return nil
+end
+
+function Performance.new(profile, options)
+    assert(type(profile) == "table" and type(profile.Goals) == "table", "stadium goal profile is required")
+    options = options or {}
+    return setmetatable({
+        profile = profile,
+        tickRate = options.tickRate or 60,
+        records = {},
+        slotUsers = {},
+        pendingPass = nil,
+        pendingShot = nil,
+        passChain = {},
+        lastPossessionTeam = nil,
+        lastPossessionSlot = nil,
+        dribbles = {},
+        cooldowns = {},
+        awardSequence = 0,
+    }, Performance)
+end
+
+function Performance:RegisterPlayer(userId, name, displayName, slot, team)
+    if type(userId) ~= "number" or type(slot) ~= "number" then
+        return false
+    end
+    if team ~= "red" and team ~= "blue" then
+        return false
+    end
+    local record = self.records[userId]
+    if not record then
+        record = {
+            userId = userId,
+            name = tostring(name or "Jugador"),
+            displayName = tostring(displayName or name or "Jugador"),
+            slot = slot,
+            team = team,
+            points = 0,
+            goals = 0,
+            assists = 0,
+            preAssists = 0,
+            passes = 0,
+            interceptions = 0,
+            defensiveActions = 0,
+        }
+        self.records[userId] = record
+    else
+        record.name = tostring(name or record.name)
+        record.displayName = tostring(displayName or name or record.displayName)
+        record.slot = slot
+        record.team = team
+    end
+    self.slotUsers[slot] = userId
+    return true
+end
+
+function Performance:UnregisterSlot(slot, userId)
+    if self.slotUsers[slot] == userId then
+        self.slotUsers[slot] = nil
+    end
+end
+
+function Performance:Reset(roster)
+    self.records = {}
+    self.slotUsers = {}
+    self.pendingPass = nil
+    self.pendingShot = nil
+    self.passChain = {}
+    self.lastPossessionTeam = nil
+    self.lastPossessionSlot = nil
+    self.dribbles = {}
+    self.cooldowns = {}
+    self.awardSequence = 0
+    for _, player in ipairs(roster or {}) do
+        self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team)
+    end
+    return self:Snapshot()
+end
+
+function Performance:Snapshot()
+    local players = {}
+    for _, record in pairs(self.records) do
+        table.insert(players, {
+            userId = record.userId,
+            name = record.name,
+            displayName = record.displayName,
+            slot = record.slot,
+            team = record.team,
+            points = record.points,
+            goals = record.goals,
+            assists = record.assists,
+            preAssists = record.preAssists,
+            passes = record.passes,
+            interceptions = record.interceptions,
+            defensiveActions = record.defensiveActions,
+        })
+    end
+    table.sort(players, function(a, b)
+        if a.points ~= b.points then return a.points > b.points end
+        if a.goals ~= b.goals then return a.goals > b.goals end
+        if a.assists ~= b.assists then return a.assists > b.assists end
+        if a.interceptions ~= b.interceptions then return a.interceptions > b.interceptions end
+        return a.userId < b.userId
+    end)
+    return { players = players }
+end
+
+function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldownTicks)
+    local userId = self.slotUsers[slot]
+    local record = userId and self.records[userId]
+    if not record or points <= 0 then
+        return nil
+    end
+    if cooldownKey and cooldownTicks then
+        local byUser = self.cooldowns[userId]
+        if not byUser then
+            byUser = {}
+            self.cooldowns[userId] = byUser
+        end
+        if tick - (byUser[cooldownKey] or -math.huge) < cooldownTicks then
+            return nil
+        end
+        byUser[cooldownKey] = tick
+    end
+
+    record.points += points
+    if eventName == "Gol" then
+        record.goals += 1
+    elseif eventName == "Asistencia directa" or eventName == "Asistencia indirecta" then
+        record.assists += 1
+    elseif eventName == "Preasistencia" then
+        record.preAssists += 1
+    elseif string.find(eventName, "Pase", 1, true) or eventName == "Cambio de orientación" then
+        record.passes += 1
+    elseif string.find(eventName, "Intercepción", 1, true) then
+        record.interceptions += 1
+    elseif eventName == "Corte clave" or eventName == "Parada decisiva"
+        or eventName == "Entrada ganada" or eventName == "Despeje" then
+        record.defensiveActions += 1
+    end
+
+    self.awardSequence += 1
+    return {
+        userId = userId,
+        playerId = slot,
+        playerName = record.name,
+        displayName = record.displayName,
+        team = record.team,
+        eventName = eventName,
+        points = points,
+        total = record.points,
+        awardSeq = self.awardSequence,
+        tick = tick,
+    }
+end
+
+local function isOnTargetShot(profile, ball, shooter)
+    if not ball or not shooter then return nil end
+    local vx, vy = ball.vx or 0, ball.vy or 0
+    local speed = magnitude(vx, vy)
+    if speed < 3 or math.abs(vx) < 2.4 then return nil end
+    local goals = profile.Goals
+    local side, scoringTeam, distance
+    if vx > 0 then
+        side, scoringTeam = "right", goals.scoringTeams.right
+        distance = goals.rightX - (ball.x or 0)
+    else
+        side, scoringTeam = "left", goals.scoringTeams.left
+        distance = (ball.x or 0) - goals.leftX
+    end
+    if scoringTeam ~= shooter.team or distance <= 16 or distance > 250 then
+        return nil
+    end
+    local projectedY = (ball.y or 0) + vy * (distance / math.abs(vx))
+    if math.abs(projectedY) > goals.halfHeight then return nil end
+    return {
+        shooterSlot = shooter.id,
+        shooterTeam = shooter.team,
+        targetSide = side,
+        projectedY = projectedY,
+        tick = 0,
+        blocked = false,
+    }
+end
+
+function Performance:_finishInterception(flight, tick, awards)
+    if not flight or not flight.opponentTouchSlot or flight.interceptionAwarded then
+        return
+    end
+    flight.interceptionAwarded = true
+    local progress = (flight.opponentX - flight.startX) * (flight.team == "red" and 1 or -1)
+    local amount = Performance.Points.Interception
+    local label = "Intercepción"
+    if progress >= 70 then
+        label = "Intercepción clave"
+        amount += 4
+    end
+    local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", 1)
+    if award then table.insert(awards, award) end
+    self.passChain = {}
+end
+
+function Performance:_completePass(flight, receiverSlot, receiver, tick, awards)
+    if not flight or flight.isShot or receiverSlot == flight.passerSlot then
+        return false
+    end
+    local direction = flight.team == "red" and 1 or -1
+    local progress = (receiver.x - flight.startX) * direction
+    local lateral = math.abs(receiver.y - flight.startY)
+    local eventName, points
+    local goalX = flight.team == "red" and self.profile.Goals.rightX or self.profile.Goals.leftX
+    local goalDistance = math.abs(goalX - receiver.x)
+
+    if lateral >= 105 and progress < 45 and magnitude(receiver.x - flight.startX, receiver.y - flight.startY) >= 110 then
+        eventName, points = "Cambio de orientación", Performance.Points.SwitchPass
+    elseif progress >= 100 and goalDistance <= 260 then
+        eventName, points = "Pase clave", Performance.Points.KeyPass
+    elseif progress >= 45 then
+        eventName, points = "Pase progresivo", Performance.Points.ProgressivePass
+    else
+        eventName, points = "Pase seguro", Performance.Points.SafePass
+    end
+
+    local award = self:_award(flight.passerSlot, eventName, points, tick,
+        eventName == "Pase seguro" and "safePass" or nil,
+        eventName == "Pase seguro" and self.tickRate or nil)
+    if award then table.insert(awards, award) end
+    table.insert(self.passChain, {
+        passerSlot = flight.passerSlot,
+        passerUserId = flight.passerUserId,
+        receiverSlot = receiverSlot,
+        receiverUserId = self.slotUsers[receiverSlot],
+        indirect = flight.deflected == true or flight.opponentTouchSlot ~= nil,
+        tick = tick,
+    })
+    while #self.passChain > 3 do
+        table.remove(self.passChain, 1)
+    end
+    return true
+end
+
+function Performance:_recordGoal(event, tick, awards)
+    local team = event.team
+    local touch = event.lastTouch
+    if touch and touch.team == team and type(touch.playerId) == "number" then
+        local award = self:_award(touch.playerId, "Gol", Performance.Points.Goal, tick)
+        if award then table.insert(awards, award) end
+        local scorerUserId = self.slotUsers[touch.playerId]
+        local last = self.passChain[#self.passChain]
+        if last and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
+            and tick - last.tick <= self.tickRate * 4 then
+            local assistLabel = last.indirect and "Asistencia indirecta" or "Asistencia directa"
+            local assistPoints = last.indirect and Performance.Points.IndirectAssist or Performance.Points.DirectAssist
+            local assist = self:_award(last.passerSlot, assistLabel, assistPoints, tick)
+            if assist then table.insert(awards, assist) end
+            local previous = self.passChain[#self.passChain - 1]
+            if previous and previous.receiverUserId == last.passerUserId
+                and previous.passerUserId ~= scorerUserId and previous.passerUserId ~= last.passerUserId then
+                local pre = self:_award(previous.passerSlot, "Preasistencia", Performance.Points.PreAssist, tick)
+                if pre then table.insert(awards, pre) end
+            end
+        end
+    end
+    self.pendingPass = nil
+    self.pendingShot = nil
+    self.passChain = {}
+    self.lastPossessionTeam = nil
+    self.lastPossessionSlot = nil
+    self.dribbles = {}
+end
+
+function Performance:_observeBallContact(event, slot, state, tick, awards)
+    local player = state.players and state.players[slot]
+    local ball = state.ball
+    if not player or not ball then return end
+    local approach = math.max(0, -(event.normalSpeedBefore or 0))
+    local impulse = event.impulse or 0
+    local flight = self.pendingPass
+    local shot = self.pendingShot
+    local blockedThisContact = false
+
+    if shot and not shot.blocked and shot.shooterTeam ~= player.team and tick - shot.tick <= self.tickRate * 2
+        and (approach >= 0.65 or impulse >= 0.2) then
+        local ownGoalX = player.team == "red" and self.profile.Goals.leftX or self.profile.Goals.rightX
+        local distance = math.abs(player.x - ownGoalX)
+        local inGoalArea = distance <= 115 and math.abs(player.y) <= self.profile.Goals.halfHeight + 32
+        local label = inGoalArea and "Parada decisiva" or "Corte clave"
+        local points = inGoalArea and Performance.Points.DecisiveSave or Performance.Points.KeyCut
+        local award = self:_award(slot, label, points, tick, "shotBlock", self.tickRate * 2)
+        if award then table.insert(awards, award) end
+        shot.blocked = true
+        self.pendingShot = nil
+        self.pendingPass = nil
+        self.passChain = {}
+        self.lastPossessionTeam = player.team
+        self.lastPossessionSlot = slot
+        blockedThisContact = true
+    elseif shot and shot.shooterTeam == player.team then
+        self.pendingShot = nil
+        if flight and flight.isShot then self.pendingPass = nil end
+    end
+
+    flight = self.pendingPass
+    if not blockedThisContact and flight and tick - flight.tick <= self.tickRate * 4 then
+        if player.team == flight.team then
+            if flight.opponentTouchSlot and tick - flight.opponentTouchTick > self.tickRate * 0.25 then
+                self:_finishInterception(flight, tick, awards)
+                self.pendingPass = nil
+                self.passChain = {}
+            else
+                self:_completePass(flight, slot, player, tick, awards)
+                self.pendingPass = nil
+                self.pendingShot = nil
+            end
+        elseif not flight.isShot then
+            if flight.opponentTouchSlot and flight.opponentTouchSlot ~= slot then
+                self:_finishInterception(flight, tick, awards)
+                self.pendingPass = nil
+            elseif not flight.opponentTouchSlot then
+                flight.deflected = true
+                flight.opponentTouchSlot = slot
+                flight.opponentTouchTeam = player.team
+                flight.opponentTouchTick = tick
+                flight.opponentX = player.x
+            end
+        end
+    elseif not blockedThisContact and not flight and self.lastPossessionTeam and self.lastPossessionTeam ~= player.team then
+        local award = self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 2)
+        if award then table.insert(awards, award) end
+        self.passChain = {}
+    end
+
+    if self.lastPossessionSlot ~= slot then
+        self.dribbles[slot] = { startX = player.x, startY = player.y, startTick = tick, lastTick = tick, awarded = false }
+    else
+        local track = self.dribbles[slot]
+        if not track or tick - track.lastTick > 15 then
+            track = { startX = player.x, startY = player.y, startTick = tick, lastTick = tick, awarded = false }
+            self.dribbles[slot] = track
+        else
+            track.lastTick = tick
+            local direction = player.team == "red" and 1 or -1
+            local progress = (player.x - track.startX) * direction
+            if not track.awarded and tick - track.startTick >= 24 and progress >= 42 then
+                local carry = self:_award(slot, "Conducción progresiva", Performance.Points.ProgressiveCarry, tick, "progressiveCarry", self.tickRate * 3)
+                if carry then
+                    table.insert(awards, carry)
+                    track.awarded = true
+                end
+            end
+        end
+    end
+    self.lastPossessionTeam = player.team
+    self.lastPossessionSlot = slot
+end
+
+function Performance:Observe(result, state)
+    local awards = {}
+    if type(result) ~= "table" or type(state) ~= "table" then return awards end
+    local tick = state.tick or (state.coreWorld and state.coreWorld.tick) or 0
+    local ball = state.ball
+    local players = state.players or {}
+
+    if self.pendingPass and tick - self.pendingPass.tick > self.tickRate * 4 then
+        if self.pendingPass.opponentTouchSlot then
+            self:_finishInterception(self.pendingPass, tick, awards)
+        end
+        self.pendingPass = nil
+    end
+    if self.pendingShot and tick - self.pendingShot.tick > self.tickRate * 2 then
+        self.pendingShot = nil
+    end
+
+    for _, event in ipairs(result.physicsEvents or {}) do
+        if event.kind == "kick" and event.targetId == (ball and ball.id or "ball") then
+            local shooterSlot = event.playerId
+            local shooter = players[shooterSlot]
+            if shooter then
+                local previous = self.pendingPass
+                if previous and previous.opponentTouchSlot and shooter.team == previous.opponentTouchTeam then
+                    self:_finishInterception(previous, tick, awards)
+                    self.pendingPass = nil
+                end
+                local chainLast = self.passChain[#self.passChain]
+                if chainLast and chainLast.receiverSlot ~= shooterSlot then
+                    if chainLast.receiverUserId ~= self.slotUsers[shooterSlot] then
+                        self.passChain = {}
+                    end
+                end
+                local shot = isOnTargetShot(self.profile, ball, shooter)
+                if shot then
+                    shot.tick = tick
+                    self.pendingShot = shot
+                else
+                    self.pendingShot = nil
+                end
+                self.pendingPass = {
+                    passerSlot = shooterSlot,
+                    passerUserId = self.slotUsers[shooterSlot],
+                    team = shooter.team,
+                    startX = shooter.x,
+                    startY = shooter.y,
+                    tick = tick,
+                    deflected = false,
+                    isShot = shot ~= nil,
+                }
+
+                local direction = shooter.team == "red" and 1 or -1
+                local ownGoalX = shooter.team == "red" and self.profile.Goals.leftX or self.profile.Goals.rightX
+                if math.abs(shooter.x - ownGoalX) <= 150 and (ball.vx or 0) * direction >= 1.5 then
+                    local clearance = self:_award(shooterSlot, "Despeje", Performance.Points.Clearance, tick,
+                        "clearance", self.tickRate * 2)
+                    if clearance then table.insert(awards, clearance) end
+                end
+            end
+        elseif event.kind == "segmentContact" or event.kind == "planeContact" then
+            if event.discId == (ball and ball.id or "ball") and self.pendingPass then
+                self.pendingPass.deflected = true
+            end
+            if event.discId == (ball and ball.id or "ball") and self.pendingShot then
+                self.pendingShot.deflected = true
+            end
+        elseif event.kind == "discContact" then
+            local slot = playerSlotForBallContact(event, ball and ball.id or "ball")
+            if slot then
+                self:_observeBallContact(event, slot, state, tick, awards)
+            end
+        end
+    end
+
+    -- A body challenge only counts when it happens right beside the current ball carrier.
+    for _, event in ipairs(result.physicsEvents or {}) do
+        if event.kind == "discContact" and type(event.discA) == "number" and type(event.discB) == "number"
+            and self.lastPossessionSlot then
+            local carrierSlot = self.lastPossessionSlot
+            local tacklerSlot = event.discA == carrierSlot and event.discB
+                or event.discB == carrierSlot and event.discA
+            local carrier = players[carrierSlot]
+            local tackler = tacklerSlot and players[tacklerSlot]
+            if carrier and tackler and carrier.team ~= tackler.team and ball then
+                local near = magnitude(ball.x - carrier.x, ball.y - carrier.y) <= 55
+                if near then
+                    local tackle = self:_award(tacklerSlot, "Entrada ganada", Performance.Points.WonTackle, tick,
+                        "wonTackle:" .. tostring(carrierSlot), self.tickRate * 1.5)
+                    if tackle then table.insert(awards, tackle) end
+                end
+            end
+        end
+    end
+
+    for _, event in ipairs(result.ruleEvents or {}) do
+        if event.kind == "goalScored" then
+            self:_recordGoal(event, event.tick or tick, awards)
+        end
+    end
+    return awards
+end
+
+return Performance
