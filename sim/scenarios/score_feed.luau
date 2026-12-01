@@ -124,12 +124,12 @@ function Scenario.run(sim)
         local sequence = 5 + index
         sendAward(stadiumEvent, desktop, sequence, eventName, index == 1 and 45 or 8)
         sim:run(0.25)
-        local _, currentRows = rows(sim, desktop)
+        local feedContainer, currentRows = rows(sim, desktop)
         local newest = currentRows[1]
         local card = newest and newest:FindFirstChild("Card")
         local panel = card and card:FindFirstChild("EventPanel")
         local label = panel and panel:FindFirstChild("EventName")
-        local bounds = textService:GetTextSize(eventName, label.TextSize, label.Font, Vector2.new(170, 22))
+        local bounds = textService:GetTextSize(eventName, label.TextSize, label.Font, feedContainer.AbsoluteSize)
         if label and card then
             local _, _, labelWidth = sim.layout.rect(label)
             local _, _, cardWidth = sim.layout.rect(card)
