@@ -1,5 +1,9 @@
 -- One ordered transition per player per authoritative tick, independent of arrival order/FPS.
 local Codec = require(script.Parent:WaitForChild("NetCodec"))
+-- A client sends at most ~60 packets per second (transitions) plus retries; this caps floods
+-- before any decoding work is done.
+local PACKET_BURST = 240
+local PACKET_REFILL_PER_TICK = 2
 local Queue = {}
 Queue.__index = Queue
 function Queue.new(matchId, round)
@@ -14,12 +18,22 @@ function Queue.new(matchId, round)
 		lastSeen = 0,
 		budget = 16,
 		budgetTick = 0,
+		packetBudget = PACKET_BURST,
+		packetTick = 0,
 		rejected = 0,
 	}, Queue)
 end
 function Queue:receive(b, tick)
-	local packet = Codec.decodeInput(b)
-	if not packet or packet.matchId ~= self.matchId or packet.round ~= self.round then
+	self.packetBudget = math.min(PACKET_BURST, self.packetBudget + math.max(0, tick - self.packetTick) * PACKET_REFILL_PER_TICK)
+	self.packetTick = tick
+	if self.packetBudget < 1 then
+		self.rejected += 1
+		return false
+	end
+	self.packetBudget -= 1
+	local packet = Codec.decodeInputV2(b)
+	-- The wire carries the low 16 bits of the match and round counters.
+	if not packet or packet.matchId ~= self.matchId % 65536 or packet.round ~= self.round % 65536 then
 		self.rejected += 1
 		return false
 	end
@@ -34,12 +48,12 @@ function Queue:receive(b, tick)
 		end
 		seen[c.seq] = true
 		local old = self.pending[c.seq]
-		if old and (old.mask ~= c.mask or old.tick ~= c.tick) then
+		if old and old.mask ~= c.mask then
 			self.rejected += 1
 			return false
 		end
 		if c.seq > self.ack and not old then
-			if c.seq > self.ack + 32 or c.tick > tick + 120 or c.tick + 600 < tick then
+			if c.seq > self.ack + 32 then
 				self.rejected += 1
 				return false
 			end

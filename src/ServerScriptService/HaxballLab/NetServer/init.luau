@@ -10,6 +10,9 @@ function Server.new()
 		round = 0,
 		queues = {},
 		lastStateTick = -100,
+		-- Fields of the last reliable bootstrap; compared field by field (no per-publish string).
+		control = { owners = {} },
+		-- Set to nil by callers (LobbyServer) to force the next publish to resend the bootstrap.
 		lastControlKey = nil,
 		lastControlTick = -100,
 		stats = { statePackets = 0, stateBytes = 0, controlPackets = 0, rejected = 0 },
@@ -53,25 +56,46 @@ function Server:release(slot)
 		self.queues[slot] = Queue.new(self.matchId, self.round)
 	end
 end
+-- True when anything the clients keep from the reliable bootstrap changed (match, round, phase,
+-- kickoff team or who owns which slot). Records the new values as a side effect.
+function Server:controlChanged(s)
+	local control = self.control
+	local changed = self.lastControlKey == nil
+	self.lastControlKey = true
+	if
+		control.matchId ~= s.matchId
+		or control.round ~= s.round
+		or control.phase ~= s.matchPhase
+		or control.kickoffTeam ~= s.kickoffTeam
+	then
+		changed = true
+		control.matchId, control.round, control.phase, control.kickoffTeam =
+			s.matchId, s.round, s.matchPhase, s.kickoffTeam
+	end
+	local owners = control.owners
+	for slot, p in ipairs(s.players) do
+		local owner = p.ownerUserId or 0
+		if owners[slot] ~= owner then
+			changed = true
+			owners[slot] = owner
+		end
+	end
+	return changed
+end
 function Server:publish(s, reliable, stream)
 	if not s.coreMode then
 		reliable(s)
 		self.stats.controlPackets += 1
 		return
 	end
-	local key = tostring(s.matchId) .. ":" .. s.round .. ":" .. s.matchPhase .. ":" .. tostring(s.kickoffTeam)
-	for _, p in ipairs(s.players) do
-		key ..= ":" .. tostring(p.ownerUserId or 0)
-	end
-	if key ~= self.lastControlKey or s.debugEnabled and s.tick - self.lastControlTick >= 60 then
-		self.lastControlKey = key
+	if self:controlChanged(s) or s.debugEnabled and s.tick - self.lastControlTick >= 60 then
 		self.lastControlTick = s.tick
 		reliable(s)
 		self.stats.controlPackets += 1
 	end
 	if s.tick - self.lastStateTick >= 2 then
 		self.lastStateTick = s.tick
-		local b = Codec.encodeState(s)
+		local b = Codec.encodeStateV2(s)
 		stream(b)
 		self.stats.statePackets += 1
 		self.stats.stateBytes += buffer.len(b)

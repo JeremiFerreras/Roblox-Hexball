@@ -217,3 +217,4 @@ jobs:
           luau tests/luau/run-lobby-tests.luau
           luau tests/luau/run-lobby-view-tests.luau
           luau tests/luau/run-lobby-client-tests.luau
+          luau tests/luau/run-net-v2-tests.luau

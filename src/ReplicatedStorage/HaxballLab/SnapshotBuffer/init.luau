@@ -96,6 +96,16 @@ function SnapshotBuffer:push(s, now)
     return true
 end
 
+-- Server tick that a packet with the shortest observed delivery time would carry right now.
+-- The anchor is a max filter, so unlike "last packet + time since it arrived" it does not
+-- move when a single packet is late. Client prediction uses it as its clock.
+function SnapshotBuffer:estimatedTick(now)
+    if not self.latest or not self.offset then
+        return nil
+    end
+    return now * RATE + self.offset
+end
+
 -- Cubic Hermite interpolation with velocity tangents measured in logical units per game tick.
 -- Tangents are limited per axis to avoid large visual overshoot around collisions.
 local function hermiteAxis(p0, p1, v0, v1, alpha, duration)
@@ -141,11 +151,12 @@ local function hermiteAxis(p0, p1, v0, v1, alpha, duration)
     return math.clamp(value, low, high)
 end
 
-local function interpolate(a, b, alpha, duration)
-    return {
-        x = hermiteAxis(a.x, b.x, a.vx, b.vx, alpha, duration),
-        y = hermiteAxis(a.y, b.y, a.vy, b.vy, alpha, duration),
-    }
+-- Writes into a table owned by the buffer: sampling runs every rendered frame and must not
+-- allocate. The returned poses are only valid until the next sample() call.
+local function interpolateInto(out, a, b, alpha, duration)
+    out.x = hermiteAxis(a.x, b.x, a.vx, b.vx, alpha, duration)
+    out.y = hermiteAxis(a.y, b.y, a.vy, b.vy, alpha, duration)
+    return out
 end
 
 function SnapshotBuffer:sample(now)
@@ -214,31 +225,51 @@ function SnapshotBuffer:sample(now)
         and math.clamp((self.cursor - a.tick) / (b.tick - a.tick), 0, 1)
         or 1
     local durationTicks = math.max(b.tick - a.tick, 1)
-    local result = {
-        ball = interpolate(a.ball, b.ball, alpha, durationTicks),
-        player = interpolate(a.player, b.player, alpha, durationTicks),
-        player2 = interpolate(a.player2, b.player2, alpha, durationTicks),
-        players = {},
-    }
-    for i, disc in ipairs(b.players) do
-        result.players[i] = interpolate(a.players[i] or disc, disc, alpha, durationTicks)
+    local result = self.result
+    if not result then
+        result = {
+            ball = { x = 0, y = 0 },
+            player = { x = 0, y = 0 },
+            player2 = { x = 0, y = 0 },
+            players = {},
+        }
+        self.result = result
+    end
+    interpolateInto(result.ball, a.ball, b.ball, alpha, durationTicks)
+    interpolateInto(result.player, a.player, b.player, alpha, durationTicks)
+    interpolateInto(result.player2, a.player2, b.player2, alpha, durationTicks)
+    local players = result.players
+    local count = #b.players
+    for i = 1, count do
+        local out = players[i]
+        if not out then
+            out = { x = 0, y = 0 }
+            players[i] = out
+        end
+        interpolateInto(out, a.players[i] or b.players[i], b.players[i], alpha, durationTicks)
+    end
+    for i = count + 1, #players do
+        players[i] = nil
     end
 
     local sourceGap = math.max(0, b.tick - a.tick)
-    self.status = {
-        tick = self.cursor,
-        delayMs = self.delayTicks / RATE * 1000,
-        ageMs = age * 1000,
-        renderLagMs = math.max(0, estimated - self.cursor) / RATE * 1000,
-        renderFps = self.renderFps,
-        sourceRateHz = sourceGap > 0 and RATE / sourceGap or 0,
-        interpolation = "cubic-hermite",
-        underflows = self.underflows,
-        rebuffers = self.rebuffers,
-        frames = #self.frames,
-        sourceGapTicks = sourceGap,
-    }
-    return result, self.status
+    local status = self.status
+    if not status then
+        status = {}
+        self.status = status
+    end
+    status.tick = self.cursor
+    status.delayMs = self.delayTicks / RATE * 1000
+    status.ageMs = age * 1000
+    status.renderLagMs = math.max(0, estimated - self.cursor) / RATE * 1000
+    status.renderFps = self.renderFps
+    status.sourceRateHz = sourceGap > 0 and RATE / sourceGap or 0
+    status.interpolation = "cubic-hermite"
+    status.underflows = self.underflows
+    status.rebuffers = self.rebuffers
+    status.frames = #self.frames
+    status.sourceGapTicks = sourceGap
+    return result, status
 end
 
 return SnapshotBuffer

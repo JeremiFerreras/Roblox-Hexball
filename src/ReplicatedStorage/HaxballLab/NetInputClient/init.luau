@@ -1,6 +1,9 @@
 local Codec = require(script.Parent:WaitForChild("NetCodec"))
 local Client = {}
 Client.__index = Client
+-- Ack latency = round trip + waiting for the next server tick (~8 ms) and the next 30 Hz state
+-- packet (~16 ms on average). Subtracted to estimate the pure round trip.
+local ACK_OVERHEAD = 0.024
 function Client.new()
 	return setmetatable({
 		matchId = nil,
@@ -11,6 +14,7 @@ function Client.new()
 		mask = nil,
 		lastSend = -math.huge,
 		lastReliable = -math.huge,
+		ackEwma = nil,
 	}, Client)
 end
 function Client:reset(matchId, round, ack)
@@ -21,6 +25,30 @@ function Client:reset(matchId, round, ack)
 	self.lastReliable = -math.huge
 	self.lastPacketSeq = nil
 	self.lastPacketFirst = nil
+	-- ackEwma survives resets: latency belongs to the connection, not to the round.
+end
+-- Smoothed send-to-ack time. Falls quickly (fast samples are the real path) and rises slowly
+-- (a lost packet inflates a single sample).
+function Client:observeAck(seconds)
+	seconds = math.clamp(seconds, 0, 1)
+	local current = self.ackEwma
+	if not current then
+		self.ackEwma = seconds
+	else
+		local weight = seconds < current and 0.3 or 0.1
+		self.ackEwma = current + (seconds - current) * weight
+	end
+end
+-- Estimated round-trip time in seconds, measured from acknowledgements (no ping traffic).
+function Client:rttSeconds()
+	if not self.ackEwma then
+		return nil
+	end
+	return math.clamp(self.ackEwma - ACK_OVERHEAD, 0, 0.5)
+end
+-- Seconds before an unacknowledged command is also sent on the reliable channel.
+function Client:reliableAfter()
+	return math.clamp((self.ackEwma or 0.1) * 1.5 + 0.05, 0.15, 0.6)
 end
 function Client:confirm(ack, now)
 	if type(ack) ~= "number" or ack ~= ack or ack % 1 ~= 0 or ack > 4294967295 or ack < self.ack then
@@ -32,6 +60,7 @@ function Client:confirm(ack, now)
 		local command = table.remove(self.pending, 1)
 		if type(now) == "number" and now == now and now < math.huge and now >= command.created then
 			table.insert(confirmed, { seq = command.seq, ms = (now - command.created) * 1000 })
+			self:observeAck(now - command.created)
 		end
 	end
 	if ack > self.seq then
@@ -88,9 +117,14 @@ function Client:packet(now)
 		end
 	end
 	if #commands == 0 then
-		commands[1] = { seq = self.seq, tick = self.lastTick or 0, mask = self.mask }
+		commands[1] = { seq = self.seq, tick = self.lastTick or 0, mask = self.mask or 0 }
 	end
-	local reliable = hasPending and now - self.pending[1].created >= 0.15 and now - self.lastReliable >= 0.15
+	-- The reliable fallback follows the measured latency: a fixed 150 ms would duplicate every
+	-- transition on the reliable channel for players whose normal ack time is already above it.
+	local reliableAfter = self:reliableAfter()
+	local reliable = hasPending
+		and now - self.pending[1].created >= reliableAfter
+		and now - self.lastReliable >= reliableAfter
 	local newest = commands[#commands].seq
 	-- Retry identical unacknowledged data at 30 Hz. New transitions/window progress
 	-- retain the 60 Hz cap above; reliable recovery keeps its independent deadline.
@@ -98,7 +132,7 @@ function Client:packet(now)
 	if hasPending and sameWindow and not reliable and now - self.lastSend < 1 / 30 - 1e-6 then
 		return nil
 	end
-	local b = Codec.encodeInput(self.matchId, self.round, commands)
+	local b = Codec.encodeInputV2(self.matchId, self.round, commands)
 	self.lastSend = now
 	self.lastPacketSeq = newest
 	self.lastPacketFirst = commands[1].seq

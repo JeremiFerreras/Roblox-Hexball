@@ -120,6 +120,8 @@ local nextPingAt = 0
 local pingNonce = 0
 local pingTimes = {}
 local rtt = 0
+-- Seconds the local player is currently predicted ahead of the server timeline (diagnostics).
+local predictionLead = 0
 local function sendWire(b, reliable)
 	networkMetrics:count("inputPackets")
 	networkMetrics:count("inputBytes", buffer.len(b))
@@ -289,6 +291,8 @@ local function buildDiagnostics()
 			or nil
 		report.inputs = { sequence = netInput.seq, acknowledged = netInput.ack, mask = netInput.mask }
 		report.predictedTick = prediction.world and prediction.world.tick or nil
+		report.predictionLeadMs = predictionLead * 1000
+		report.inputRttMs = (netInput:rttSeconds() or 0) * 1000
 		return report
 	end
 	networkDiagnostics.Parent = gui
@@ -1035,10 +1039,8 @@ local CLOCK_STYLE = {
 }
 local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
-local snapshotAge = 0
-local lastSentX, lastSentY, lastSentKick = 0, 0, false
-local syntheticInputDelayMs = 0
-local delayedInputQueue = {}
+-- (snapshotAge, lastSent*, syntheticInputDelayMs and delayedInputQueue are declared once, above, so the
+-- diagnostics panel and the input path share them.)
 local function readAction(action, fallback)
 	local ok, value = pcall(function()
 		return action:GetState()
@@ -1364,6 +1366,10 @@ local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
 local shownTheme = nil
+-- Ball drawn from a blend of the interpolated server ball and the predicted ball (see NetPrediction).
+local blendedBall = { x = 0, y = 0 }
+-- Seconds the local player is predicted ahead are capped here (and by the 0.25 s ceiling below).
+local MAX_PREDICTION_LEAD = 0.25
 updateTeamThemeLabels = function()
     redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
     blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
@@ -1494,14 +1500,21 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
-	local predictedActor, predictedBall
+	local predictedActor, predictedBall, ballWeight
 	if latest.coreMode and ownSlot and prediction.world and latest.matchPhase == "playing" then
-		-- Predict only the local player's control and its immediate ball interaction.
-		-- Remote players remain on the buffered Hermite timeline.
-		local targetTick = latest.tick + math.floor(math.max(0, now - lastAuthorityAt) * 60)
+		-- Predict the local player's control and its immediate ball interaction, ahead of the
+		-- server timeline by the measured round trip. Remote players stay on the buffered Hermite
+		-- timeline. Attribute PredictionLeadSeconds overrides the measured lead (0 disables it).
+		local leadOverride = lab:GetAttribute("PredictionLeadSeconds")
+		local lead = type(leadOverride) == "number" and leadOverride or (netInput:rttSeconds() or 0)
+		lead = math.clamp(lead, 0, MAX_PREDICTION_LEAD)
+		predictionLead = lead
+		local estimatedTick = presentation:estimatedTick(now)
+		prediction:setTiming(estimatedTick and presentation.offset or nil, lead)
+		local targetTick = (estimatedTick or latest.tick) + lead * 60
 		local actor, ball = prediction:advance(targetTick, NetCodec.mask(move.X, move.Y, kick))
 		if actor and ball then
-			predictedActor, predictedBall = prediction:visual(actor, ball, dt)
+			predictedActor, predictedBall, ballWeight = prediction:visual(actor, ball, dt)
 		end
 	end
 	if now >= nextMetricsAt then
@@ -1516,8 +1529,8 @@ RunService.RenderStepped:Connect(function(dt)
 		nextHudAt = now + 1
 		local report = networkMetrics:report()
 		diagnostics.prediction.Text = string.format(
-			"NET v3 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | correction p95 %s units | input delay %d ms",
-			rtt * 1000,
+			"NET v3 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | correction p95 %s units | input delay %d ms | lead %.0f ms",
+			(netInput:rttSeconds() or rtt) * 1000,
 			snapshotAge * 1000,
 			report.samples.ackMs.p95 and string.format("%.0f", report.samples.ackMs.p95) or "--",
 			#netInput.pending,
@@ -1525,7 +1538,8 @@ RunService.RenderStepped:Connect(function(dt)
 			status and status.sourceRateHz or 0,
 			status and status.delayMs or 0,
 			report.samples.playerCorrection.p95 and string.format("%.3f", report.samples.playerCorrection.p95) or "--",
-			syntheticInputDelayMs
+			syntheticInputDelayMs,
+			predictionLead * 1000
 		)
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
@@ -1567,7 +1581,20 @@ RunService.RenderStepped:Connect(function(dt)
 		}
 	end
 
-	local ballPose = predictedBall or poses.ball
+	-- The predicted ball is only drawn while the local player may be touching it; otherwise the
+	-- ball shares the interpolated timeline of the remote players, so an opponent's touch is seen
+	-- when their disc actually reaches the ball. PredictionBallBlend = false restores "always predicted".
+	local ballPose = poses.ball
+	if predictedBall then
+		local weight = lab:GetAttribute("PredictionBallBlend") == false and 1 or ballWeight or 1
+		if weight >= 1 then
+			ballPose = predictedBall
+		elseif weight > 0 then
+			blendedBall.x = poses.ball.x + (predictedBall.x - poses.ball.x) * weight
+			blendedBall.y = poses.ball.y + (predictedBall.y - poses.ball.y) * weight
+			ballPose = blendedBall
+		end
+	end
 	local debugLines
 	if showDiagnostics then
 		debugLines = {
@@ -1766,5 +1793,3 @@ RunService.RenderStepped:Connect(function(dt)
 		diagnostics.record.Text = latest.recording and "Pausar registro" or "Reanudar registro"
 	end
 end)
-
-

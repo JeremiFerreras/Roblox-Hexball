@@ -1,5 +1,14 @@
--- Versioned wire format. State is lossless f64; rendering precision is not physics precision.
+-- Versioned wire format.
+-- v1 (legacy, kept for tests and tooling): lossless f64 state, 400 bytes, fixed eight slots.
+-- v2 (live): f32 bodies and only the occupied slots are sent; inputs carry no tick.
+-- Rendering precision is not physics precision: the server stays f64, the wire is f32.
 local Codec = { VERSION = 1, PLAYER_COUNT = 8, PLAYERS_PER_TEAM = 4, STATE_BYTES = 72 + 8 * 41, MAX_COMMANDS = 8 }
+Codec.WIRE_VERSION = 2
+Codec.STATE_HEADER_V2 = 56
+Codec.STATE_PLAYER_V2 = 25
+Codec.STATE_BYTES_V2 = 56 + 8 * 25
+Codec.INPUT_HEADER_V2 = 8
+Codec.INPUT_COMMAND_V2 = 5
 local phases = { playing = 1, kickoff = 2, goalPause = 3, finished = 4 }
 local phaseNames = { [1] = "playing", [2] = "kickoff", [3] = "goalPause", [4] = "finished" }
 local function finite(v)
@@ -26,6 +35,10 @@ end
 local function validMask(mask)
 	return integer(mask, 31) and bit32.band(mask, 3) ~= 3 and bit32.band(mask, 12) ~= 12
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- v1 (legacy)
+-- ---------------------------------------------------------------------------------------------
 function Codec.encodeInput(matchId, round, commands)
 	assert(integer(matchId, 4294967295) and integer(round, 4294967295))
 	assert(#commands >= 1 and #commands <= Codec.MAX_COMMANDS)
@@ -109,7 +122,7 @@ function Codec.encodeState(s)
 	end
 	return b
 end
-function Codec.decodeState(b, base)
+function Codec.decodeStateV1(b, base)
 	if typeof(b) ~= "buffer" or buffer.len(b) ~= Codec.STATE_BYTES then
 		return nil, "size"
 	end
@@ -200,5 +213,257 @@ function Codec.decodeState(b, base)
 	s.player = s.players[1]
 	s.player2 = s.players[Codec.PLAYERS_PER_TEAM + 1]
 	return s
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- v2 (live)
+-- ---------------------------------------------------------------------------------------------
+-- Input packet: u8 version(2) | u8 kind(1) | u8 count | u8 reserved | u16 matchId | u16 round |
+-- count x { u32 seq, u8 mask }. The server never scheduled by the client tick, so it is not sent.
+function Codec.encodeInputV2(matchId, round, commands)
+	assert(integer(matchId, 4294967295) and integer(round, 4294967295))
+	local n = #commands
+	assert(n >= 1 and n <= Codec.MAX_COMMANDS)
+	local b = buffer.create(Codec.INPUT_HEADER_V2 + Codec.INPUT_COMMAND_V2 * n)
+	buffer.writeu8(b, 0, 2)
+	buffer.writeu8(b, 1, 1)
+	buffer.writeu8(b, 2, n)
+	buffer.writeu8(b, 3, 0)
+	buffer.writeu16(b, 4, matchId % 65536)
+	buffer.writeu16(b, 6, round % 65536)
+	for i = 1, n do
+		local c = commands[i]
+		assert(integer(c.seq, 4294967295) and c.seq > 0 and validMask(c.mask))
+		local p = Codec.INPUT_HEADER_V2 + (i - 1) * Codec.INPUT_COMMAND_V2
+		buffer.writeu32(b, p, c.seq)
+		buffer.writeu8(b, p + 4, c.mask)
+	end
+	return b
+end
+function Codec.decodeInputV2(b)
+	if typeof(b) ~= "buffer" then
+		return nil, "size"
+	end
+	local len = buffer.len(b)
+	if len < Codec.INPUT_HEADER_V2 + Codec.INPUT_COMMAND_V2 or len > Codec.INPUT_HEADER_V2 + Codec.INPUT_COMMAND_V2 * Codec.MAX_COMMANDS then
+		return nil, "size"
+	end
+	if buffer.readu8(b, 0) ~= 2 or buffer.readu8(b, 1) ~= 1 then
+		return nil, "version"
+	end
+	local n = buffer.readu8(b, 2)
+	if n < 1 or n > Codec.MAX_COMMANDS or len ~= Codec.INPUT_HEADER_V2 + Codec.INPUT_COMMAND_V2 * n then
+		return nil, "count"
+	end
+	local packet = { matchId = buffer.readu16(b, 4), round = buffer.readu16(b, 6), commands = {} }
+	for i = 1, n do
+		local p = Codec.INPUT_HEADER_V2 + (i - 1) * Codec.INPUT_COMMAND_V2
+		local c = { seq = buffer.readu32(b, p), mask = buffer.readu8(b, p + 4) }
+		if c.seq == 0 or not validMask(c.mask) then
+			return nil, "command"
+		end
+		packet.commands[i] = c
+	end
+	return packet
+end
+
+local function writeBody(b, p, d)
+	local x, y, vx, vy = d.x, d.y, d.vx, d.vy
+	assert(finite(x) and finite(y) and finite(vx) and finite(vy))
+	buffer.writef32(b, p, x)
+	buffer.writef32(b, p + 4, y)
+	buffer.writef32(b, p + 8, vx)
+	buffer.writef32(b, p + 12, vy)
+end
+local function readBody(b, p, original)
+	local x, y = buffer.readf32(b, p), buffer.readf32(b, p + 4)
+	local vx, vy = buffer.readf32(b, p + 8), buffer.readf32(b, p + 12)
+	if not (finite(x) and finite(y) and finite(vx) and finite(vy)) then
+		return nil
+	end
+	local d = table.clone(original)
+	d.x, d.y, d.vx, d.vy = x, y, vx, vy
+	d.speed = math.sqrt(vx * vx + vy * vy)
+	return d
+end
+
+-- Size of a v2 state packet for a given occupied-slot bit mask (bit slot-1 set = slot sent).
+function Codec.stateBytes(slotMask)
+	local count = 0
+	for slot = 1, Codec.PLAYER_COUNT do
+		if bit32.band(slotMask, bit32.lshift(1, slot - 1)) ~= 0 then
+			count += 1
+		end
+	end
+	return Codec.STATE_HEADER_V2 + Codec.STATE_PLAYER_V2 * count
+end
+
+-- Header (56 bytes) then one 25-byte record per occupied slot, in slot order:
+-- f32 x,y,vx,vy | u32 ack | u16 kickCooldown | u8 flags | u8 collisionMask | u8 inputMask.
+-- Unoccupied slots are physically disabled on the server and keep their bootstrap values.
+function Codec.encodeStateV2(s)
+	assert(s.coreMode and #s.players == Codec.PLAYER_COUNT, "4v4 state required")
+	local players = s.players
+	local slotMask, count = 0, 0
+	for slot = 1, Codec.PLAYER_COUNT do
+		if players[slot].ownerUserId ~= nil then
+			slotMask = bit32.bor(slotMask, bit32.lshift(1, slot - 1))
+			count += 1
+		end
+	end
+	local b = buffer.create(Codec.STATE_HEADER_V2 + Codec.STATE_PLAYER_V2 * count)
+	buffer.writeu8(b, 0, 2)
+	buffer.writeu8(b, 1, 2)
+	buffer.writeu8(b, 2, slotMask)
+	buffer.writeu8(b, 3, assert(phases[s.matchPhase]))
+	local elapsed = s.elapsedMatchTicks or 0
+	assert(
+		integer(s.matchId, 4294967295)
+			and integer(s.round, 4294967295)
+			and integer(s.tick, 4294967295)
+			and integer(elapsed, 4294967295)
+	)
+	buffer.writeu32(b, 4, s.matchId)
+	buffer.writeu32(b, 8, s.round)
+	buffer.writeu32(b, 12, s.tick)
+	buffer.writeu32(b, 16, elapsed)
+	assert(integer(s.pauseTicksRemaining, 65535) and integer(s.score.red, 65535) and integer(s.score.blue, 65535))
+	buffer.writeu16(b, 20, s.pauseTicksRemaining)
+	buffer.writeu8(b, 22, team(s.kickoffTeam))
+	buffer.writeu8(b, 23, team(s.winner))
+	buffer.writeu16(b, 24, s.score.red)
+	buffer.writeu16(b, 26, s.score.blue)
+	local touch = s.lastTouch
+	buffer.writeu8(b, 28, touch and touch.playerId or 0)
+	buffer.writeu8(b, 29, touch and touch.kind == "kick" and 1 or 0)
+	buffer.writeu32(b, 30, touch and touch.tick or 0)
+	buffer.writeu8(b, 34, touch and team(touch.team) or 0)
+	buffer.writeu8(b, 35, s.lastGoal and team(s.lastGoal.team) or 0)
+	buffer.writeu32(b, 36, s.lastGoal and s.lastGoal.tick or 0)
+	writeBody(b, 40, s.ball)
+	local index = 0
+	for slot = 1, Codec.PLAYER_COUNT do
+		local d = players[slot]
+		if d.ownerUserId ~= nil then
+			local p = Codec.STATE_HEADER_V2 + index * Codec.STATE_PLAYER_V2
+			index += 1
+			writeBody(b, p, d)
+			assert(integer(d.ack or 0, 4294967295) and integer(d.kickCooldown or 0, 65535))
+			buffer.writeu32(b, p + 16, d.ack or 0)
+			buffer.writeu16(b, p + 20, d.kickCooldown or 0)
+			buffer.writeu8(
+				b,
+				p + 22,
+				(d.kickHeld and 1 or 0) + (d.kickArmed and 2 or 0) + (d.needsKickRelease and 4 or 0)
+			)
+			buffer.writeu8(b, p + 23, d.collisionMask)
+			buffer.writeu8(b, p + 24, d.inputMask or 0)
+		end
+	end
+	return b
+end
+function Codec.decodeStateV2(b, base)
+	if typeof(b) ~= "buffer" then
+		return nil, "size"
+	end
+	local len = buffer.len(b)
+	if len < Codec.STATE_HEADER_V2 or len > Codec.STATE_BYTES_V2 then
+		return nil, "size"
+	end
+	if buffer.readu8(b, 0) ~= 2 or buffer.readu8(b, 1) ~= 2 then
+		return nil, "version"
+	end
+	local slotMask = buffer.readu8(b, 2)
+	if len ~= Codec.stateBytes(slotMask) then
+		return nil, "size"
+	end
+	if
+		buffer.readu8(b, 22) > 2
+		or buffer.readu8(b, 23) > 2
+		or buffer.readu8(b, 29) > 1
+		or buffer.readu8(b, 34) > 2
+		or buffer.readu8(b, 35) > 2
+	then
+		return nil, "enum"
+	end
+	local phase = phaseNames[buffer.readu8(b, 3)]
+	if not phase or not base or not base.players or #base.players ~= Codec.PLAYER_COUNT then
+		return nil, "bootstrap"
+	end
+	local s = table.clone(base)
+	s.resync = nil
+	s.matchId = buffer.readu32(b, 4)
+	s.round = buffer.readu32(b, 8)
+	s.tick = buffer.readu32(b, 12)
+	s.gameTime = s.tick / 60
+	s.elapsedMatchTicks = buffer.readu32(b, 16)
+	s.matchPhase = phase
+	s.pauseTicksRemaining = buffer.readu16(b, 20)
+	s.kickoffTeam = teamName(buffer.readu8(b, 22))
+	s.winner = teamName(buffer.readu8(b, 23))
+	s.score = { red = buffer.readu16(b, 24), blue = buffer.readu16(b, 26) }
+	local goalTeam = teamName(buffer.readu8(b, 35))
+	local goalTick = buffer.readu32(b, 36)
+	s.lastGoal = goalTeam and { team = goalTeam, tick = goalTick } or nil
+	if goalTeam and base.lastGoal and base.lastGoal.team == goalTeam and base.lastGoal.tick == goalTick then
+		s.lastGoal = table.clone(base.lastGoal)
+	end
+	local touch = buffer.readu8(b, 28)
+	if touch > Codec.PLAYER_COUNT then
+		return nil, "touch"
+	end
+	s.lastTouch = touch > 0
+			and {
+				playerId = touch,
+				kind = buffer.readu8(b, 29) == 1 and "kick" or "contact",
+				tick = buffer.readu32(b, 30),
+				team = teamName(buffer.readu8(b, 34)),
+			}
+		or nil
+	if s.matchId ~= base.matchId or s.round ~= base.round then
+		return nil, "epoch"
+	end
+	s.ball = readBody(b, 40, base.ball)
+	if not s.ball then
+		return nil, "finite"
+	end
+	local players = {}
+	local index = 0
+	for slot, original in ipairs(base.players) do
+		if bit32.band(slotMask, bit32.lshift(1, slot - 1)) ~= 0 then
+			local p = Codec.STATE_HEADER_V2 + index * Codec.STATE_PLAYER_V2
+			index += 1
+			local d = readBody(b, p, original)
+			if not d then
+				return nil, "finite"
+			end
+			d.ack = buffer.readu32(b, p + 16)
+			d.kickCooldown = buffer.readu16(b, p + 20)
+			local flags = buffer.readu8(b, p + 22)
+			d.kickHeld = bit32.band(flags, 1) ~= 0
+			d.kickArmed = bit32.band(flags, 2) ~= 0
+			d.needsKickRelease = bit32.band(flags, 4) ~= 0
+			d.collisionMask = buffer.readu8(b, p + 23)
+			d.inputMask = buffer.readu8(b, p + 24)
+			if flags > 7 or not validMask(d.inputMask) then
+				return nil, "flags"
+			end
+			players[slot] = d
+		else
+			players[slot] = table.clone(original)
+		end
+	end
+	s.players = players
+	s.player = players[1]
+	s.player2 = players[Codec.PLAYERS_PER_TEAM + 1]
+	return s
+end
+
+-- Live clients decode both generations; the version byte decides.
+function Codec.decodeState(b, base)
+	if typeof(b) == "buffer" and buffer.len(b) > 0 and buffer.readu8(b, 0) == 2 then
+		return Codec.decodeStateV2(b, base)
+	end
+	return Codec.decodeStateV1(b, base)
 end
 return Codec
