@@ -796,6 +796,12 @@ handlePerformanceMessage = function(kind, payload)
         record.displayName = payload.displayName or record.displayName
         record.team = payload.team or record.team
         record.points = payload.total or ((record.points or 0) + (payload.points or 0))
+        record.goals = payload.goals or record.goals or 0
+        record.assists = payload.assists or record.assists or 0
+        record.preAssists = payload.preAssists or record.preAssists or 0
+        record.passes = payload.passes or record.passes or 0
+        record.interceptions = payload.interceptions or record.interceptions or 0
+        record.defensiveActions = payload.defensiveActions or record.defensiveActions or 0
         sortPerformancePlayers()
         performanceRevision += 1
         if payload.userId == player.UserId and showPerformanceAward then showPerformanceAward(payload) end
