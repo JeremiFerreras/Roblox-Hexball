@@ -53,6 +53,8 @@ local touchingCoreBall = {}
 local playerUserSlots = {}
 local slotUserIds = {}
 local slotBotIds = {}
+-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
+local forcedFullTeams = { red = false, blue = false }
 local nextBotIdentity = -100000
 local teamPreferences = {}
 -- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
@@ -374,6 +376,12 @@ local function reconcileBots()
 	elseif humans.blue > humans.red then
 		desired.red = humans.blue - humans.red
 	end
+	for _, team in ipairs({ "red", "blue" }) do
+		if forcedFullTeams[team] then
+			desired[team] = math.max(desired[team], StadiumProfile2D.PlayersPerTeam - humans[team])
+		end
+		desired[team] = math.clamp(desired[team], 0, StadiumProfile2D.PlayersPerTeam - humans[team])
+	end
 	local changed = false
 	for _, team in ipairs({ "red", "blue" }) do
 		local slots = {}
@@ -418,6 +426,7 @@ local function fillTeamWithBots(team)
 	if (team ~= "red" and team ~= "blue") or not state.coreWorld or not state.players then
 		return 0
 	end
+	forcedFullTeams[team] = true
 	local first = team == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
 	local last = first + StadiumProfile2D.PlayersPerTeam - 1
 	local occupied = 0
