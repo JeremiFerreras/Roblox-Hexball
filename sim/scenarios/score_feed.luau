@@ -85,10 +85,9 @@ function Scenario.run(sim)
                 and eventPanel.Size.X.Offset == pointsPanel.Position.X.Offset
                 and eventPanel.Size.Y.Offset == pointsPanel.Size.Y.Offset)
         sim:check("feed: compact card height is 28 px", card ~= nil and card.Size.Y.Offset == 28)
-        sim:check("feed: event label has a clean gap after its icon",
-            eventPanel and eventPanel:FindFirstChild("EventName").Position.X.Offset
-                > eventPanel:FindFirstChild("EventIcon").Position.X.Offset
-                    + eventPanel:FindFirstChild("EventIcon").Size.X.Offset)
+        sim:check("feed: event label has no unsupported glyph and uses clean left padding",
+            eventPanel and eventPanel:FindFirstChild("EventIcon") == nil
+                and eventPanel:FindFirstChild("EventName").Position.X.Offset == 10)
         local repeated = visible[1]:FindFirstChild("Card")
             and visible[1].Card:FindFirstChild("PointsPanel")
             and visible[1].Card.PointsPanel:FindFirstChild("Points")

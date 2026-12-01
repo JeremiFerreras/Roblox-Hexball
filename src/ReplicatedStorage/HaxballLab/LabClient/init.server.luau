@@ -505,26 +505,6 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
     end
 end
 
-local awardIcons = {
-    ["Gol"] = "⚽",
-    ["Autogol"] = "⚽",
-    ["Asistencia directa"] = "↗",
-    ["Asistencia indirecta"] = "↗",
-    ["Preasistencia"] = "↗",
-    ["Pase clave"] = "↗",
-    ["Pase progresivo"] = "↗",
-    ["Cambio de orientación"] = "↔",
-    ["Intercepción"] = "✣",
-    ["Intercepción clave"] = "✣",
-    ["Recuperación"] = "◉",
-    ["Corte clave"] = "◆",
-    ["Parada decisiva"] = "◆",
-    ["Entrada ganada"] = "✦",
-    ["Pérdida peligrosa"] = "!",
-    ["Pérdida crítica"] = "!",
-    ["Despeje"] = "↗",
-}
-
 local function createAwardToast(award)
     awardToastSequence += 1
     local eventName = tostring(award.eventName or "Acción")
@@ -537,7 +517,7 @@ local function createAwardToast(award)
         Enum.Font.GothamBold,
         Vector2.new(170, 22)
     )
-    local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 152)
+    local leftWidth = math.clamp(math.ceil(textBounds.X + 20), 68, 152)
     local pointsWidth = 48
     local totalWidth = leftWidth + pointsWidth
     local positiveAward = (award.points or 0) > 0
@@ -587,23 +567,10 @@ local function createAwardToast(award)
     pointsPanel.Parent = toast
     addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
 
-    local eventIcon = Instance.new("TextLabel")
-    eventIcon.Name = "EventIcon"
-    eventIcon.Position = UDim2.fromOffset(10, 0)
-    eventIcon.Size = UDim2.fromOffset(16, 28)
-    eventIcon.BackgroundTransparency = 1
-    eventIcon.Font = Enum.Font.GothamBold
-    eventIcon.Text = awardIcons[eventName] or "◆"
-    eventIcon.TextSize = 14
-    eventIcon.TextColor3 = Color3.fromRGB(38, 43, 35)
-    eventIcon.TextXAlignment = Enum.TextXAlignment.Center
-    eventIcon.TextYAlignment = Enum.TextYAlignment.Center
-    eventIcon.Parent = creamPanel
-
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(28, 0)
-    eventLabel.Size = UDim2.new(1, -32, 1, 0)
+    eventLabel.Position = UDim2.fromOffset(10, 0)
+    eventLabel.Size = UDim2.new(1, -20, 1, 0)
     eventLabel.BackgroundTransparency = 1
     eventLabel.Font = Enum.Font.GothamBold
     eventLabel.Text = eventName

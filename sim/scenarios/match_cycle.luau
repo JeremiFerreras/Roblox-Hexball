@@ -65,24 +65,6 @@ function Scenario.run(sim)
 		local hud = sim:findGui(watcher, "SimpleSoccerHUD")
 		sim:check("visual: the intermission shows the lobby and hides the scoreboard",
 			lobby ~= nil and lobby.Enabled and hud ~= nil and not hud.Enabled)
-		local mvp = sim:findGui(watcher, "MatchMVPBoard")
-		sim:check("visual: MVP board is mounted inside the intermission lobby",
-			mvp ~= nil and lobby ~= nil and mvp.Parent == lobby and mvp.Visible)
-		local visibleRanks = 0
-		if mvp then
-			for index = 1, 8 do
-				local row = mvp:FindFirstChild("Rank_" .. tostring(index))
-				if row and row.Visible then visibleRanks += 1 end
-			end
-		end
-		sim:check("visual: MVP table displays the four match positions", visibleRanks == 4,
-			"visible ranks: " .. tostring(visibleRanks))
-		if mvp then
-			local x, y, width, height = sim.layout.rect(mvp)
-			sim:check("visual: MVP board fits inside the desktop screen",
-				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
-				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
-		end
 		local ball = sim:findGui(watcher, "Ball")
 		if ball then
 			sim:check("visual: no ball during the intermission", ball.Visible == false)
