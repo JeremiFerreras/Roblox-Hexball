@@ -31,6 +31,8 @@ local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local matchPerformance = MatchPerformance.new(StadiumProfile2D)
+local MatchBotAI = require(script.Parent:WaitForChild("MatchBotAI"))
+local botController = MatchBotAI.new(StadiumProfile2D)
 local MatchRules2D = require(script.Parent:WaitForChild("MatchRules2D"))
 local LocalMatch2D = require(script.Parent:WaitForChild("LocalMatch2D"))
 local MatchAudioEvents = require(script.Parent:WaitForChild("MatchAudioEvents"))
@@ -49,6 +51,8 @@ local lastCoreKickInputs = {}
 local touchingCoreBall = {}
 local playerUserSlots = {}
 local slotUserIds = {}
+local slotBotIds = {}
+local nextBotIdentity = -100000
 local teamPreferences = {}
 -- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
 local participants = {}
@@ -214,16 +218,20 @@ end
 
 -- Menu clients read the team sizes from replicated attributes; they own no slot yet.
 local function publishRoster()
-	local red, blue = 0, 0
+	local red, blue, redBots, blueBots = 0, 0, 0, 0
 	for slot in pairs(slotUserIds) do
 		if slot <= StadiumProfile2D.PlayersPerTeam then
 			red += 1
+			if slotBotIds[slot] then redBots += 1 end
 		else
 			blue += 1
+			if slotBotIds[slot] then blueBots += 1 end
 		end
 	end
 	lab:SetAttribute("RosterRed", red)
 	lab:SetAttribute("RosterBlue", blue)
+	lab:SetAttribute("RosterRedBots", redBots)
+	lab:SetAttribute("RosterBlueBots", blueBots)
 end
 publishRoster()
 
@@ -250,33 +258,46 @@ end
 
 local function assignMatchSlot(player, preferredTeam)
 	local existing = playerUserSlots[player.UserId]
-	if existing then
-		return existing
+	if existing then return existing end
+	-- A human replaces a bot in the selected team before an empty slot is used.
+	local botSlot
+	if preferredTeam then
+		local first = preferredTeam == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
+		local last = first + StadiumProfile2D.PlayersPerTeam - 1
+		for slot = first, last do
+			if slotBotIds[slot] then botSlot = slot break end
+		end
 	end
-	local slot = RosterAllocator.nextSlot(
-		slotUserIds,
-		StadiumProfile2D.PlayerCount,
-		StadiumProfile2D.PlayersPerTeam,
-		preferredTeam
+	local slot = botSlot or RosterAllocator.nextSlot(
+		slotUserIds, StadiumProfile2D.PlayerCount, StadiumProfile2D.PlayersPerTeam, preferredTeam
 	)
-	if not slot then
-		return nil
+	if not slot then return nil end
+	if botSlot then
+		local botId = slotBotIds[slot]
+		botController:RemoveBot(slot)
+		matchPerformance:UnregisterSlot(slot, botId, true)
+		slotBotIds[slot], slotUserIds[slot] = nil, nil
+		if state.players and state.players[slot] then
+			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+			state.players[slot].isBot = false
+		end
 	end
 	playerUserSlots[player.UserId] = slot
 	slotUserIds[slot] = player.UserId
 	participants[player.UserId] = player
 	matchPerformance:RegisterPlayer(
-		player.UserId,
-		player.Name,
-		player.DisplayName,
-		slot,
-		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
+		player.UserId, player.Name, player.DisplayName, slot,
+		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", false
 	)
-	-- LobbyServer reads this: nobody is in the match and the waiting room at the same time.
 	player:SetAttribute("SimpleSoccerInMatch", true)
 	if state.players and state.players[slot] then
 		RosterAllocator.activate(state.players[slot], player.UserId)
+		state.players[slot].isBot = false
 	end
+	network:release(slot)
+	currentInputs[slot] = { x = 0, y = 0, kick = false }
+	lastCoreKickInputs[slot] = nil
+	touchingCoreBall[slot] = nil
 	publishRoster()
 	return slot
 end
@@ -286,17 +307,108 @@ local function buildPerformanceRoster()
 	for slot = 1, StadiumProfile2D.PlayerCount do
 		local userId = slotUserIds[slot]
 		local player = userId and participants[userId]
-		if player then
+		if slotBotIds[slot] then
 			table.insert(roster, {
-				userId = userId,
-				name = player.Name,
-				displayName = player.DisplayName,
-				slot = slot,
-				team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue",
+				userId = userId, name = "BOT", displayName = "BOT", slot = slot,
+				team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", isBot = true,
+			})
+		elseif player then
+			table.insert(roster, {
+				userId = userId, name = player.Name, displayName = player.DisplayName, slot = slot,
+				team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", isBot = false,
 			})
 		end
 	end
 	return roster
+end
+
+local function clearSlotControl(slot)
+	network:release(slot)
+	currentInputs[slot] = { x = 0, y = 0, kick = false }
+	lastCoreKickInputs[slot] = nil
+	touchingCoreBall[slot] = nil
+	lastAppliedMasks[slot] = 0
+end
+
+local function addBotSlot(slot)
+	if slotUserIds[slot] ~= nil or not state.players or not state.players[slot] then return false end
+	nextBotIdentity -= 1
+	local botId = nextBotIdentity
+	local team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
+	local disc = state.players[slot]
+	RosterAllocator.deactivate(disc, state.spawnPoints and state.spawnPoints[slot])
+	disc.ownerUserId, disc.enabled, disc.isBot = botId, true, true
+	slotUserIds[slot], slotBotIds[slot] = botId, botId
+	botController:AddBot(slot, team, botId)
+	matchPerformance:RegisterPlayer(botId, "BOT", "BOT", slot, team, true)
+	clearSlotControl(slot)
+	return true
+end
+
+local function removeBotSlot(slot)
+	local botId = slotBotIds[slot]
+	if not botId then return false end
+	botController:RemoveBot(slot)
+	matchPerformance:UnregisterSlot(slot, botId, true)
+	slotBotIds[slot], slotUserIds[slot] = nil, nil
+	if state.players and state.players[slot] then
+		RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+		state.players[slot].isBot = false
+	end
+	clearSlotControl(slot)
+	return true
+end
+
+local function reconcileBots()
+	if not state.coreWorld or not state.players then return false end
+	local humans = { red = 0, blue = 0 }
+	for slot, userId in pairs(slotUserIds) do
+		if slotBotIds[slot] == nil and userId ~= nil then
+			humans[slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"] += 1
+		end
+	end
+	local desired = { red = 0, blue = 0 }
+	if humans.red > humans.blue then
+		desired.blue = humans.red - humans.blue
+	elseif humans.blue > humans.red then
+		desired.red = humans.blue - humans.red
+	end
+	local changed = false
+	for _, team in ipairs({ "red", "blue" }) do
+		local slots = {}
+		for slot in pairs(slotBotIds) do
+			if (slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue") == team then
+				table.insert(slots, slot)
+			end
+		end
+		table.sort(slots, function(a, b) return a > b end)
+		while #slots > desired[team] do
+			if removeBotSlot(table.remove(slots)) then changed = true end
+		end
+	end
+	for _, team in ipairs({ "red", "blue" }) do
+		local current = 0
+		for slot in pairs(slotBotIds) do
+			if (slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue") == team then current += 1 end
+		end
+		while current < desired[team] do
+			local first = team == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
+			local last = first + StadiumProfile2D.PlayersPerTeam - 1
+			local freeSlot
+			for slot = first, last do
+				if slotUserIds[slot] == nil then freeSlot = slot break end
+			end
+			if not freeSlot or not addBotSlot(freeSlot) then break end
+			current += 1
+			changed = true
+		end
+	end
+	if changed then
+		publishRoster()
+		publishTeamTheme()
+		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
+	end
+	return changed
 end
 
 Players.PlayerAdded:Connect(setController)
@@ -347,6 +459,7 @@ Players.PlayerRemoving:Connect(function(player)
 			state.player.ownerUserId = controlledPlayer and controlledPlayer.UserId or nil
 		end
 	end
+	reconcileBots()
 end)
 
 local function allocateInput(playerSlot, x, y, kick)
@@ -454,6 +567,7 @@ local function makeCoreState()
             enabled = slotUserIds[slot] ~= nil,
 		})
 		disc.ownerUserId = slotUserIds[slot]
+		disc.isBot = slotBotIds[slot] ~= nil
 		players[slot] = disc
 		playerCollisionMasks[slot] = disc.collisionMask
 	end
@@ -508,6 +622,12 @@ local function newState(pairEnabled, crowdEnabled, legacyPhysicsEnabled, startWi
 	speedRunRemaining = 0
 	clearMetrics()
 	touchingCrowdPairs = {}
+	botController:Reset()
+	for slot, botId in pairs(slotBotIds) do
+		if state.players and state.players[slot] then
+			botController:AddBot(slot, slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", botId)
+		end
+	end
 	return new
 end
 newState(false, false, false, true)
@@ -668,6 +788,7 @@ local function snapshot()
 				playerId = slot,
 				team = disc.team,
 				ownerUserId = disc.ownerUserId,
+				isBot = slotBotIds[slot] ~= nil,
 				x = disc.x,
 				y = disc.y,
 				vx = disc.vx,
@@ -757,6 +878,7 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 			controlRemote:FireClient(player, "full")
 			return
 		end
+		reconcileBots()
 		publishTeamTheme()
 		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
 		local s = snapshot()
@@ -1148,6 +1270,8 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif state.coreWorld then
 			network:epoch(matchId, localMatch.round, state.tick)
 			currentInputs = network:consume(state.tick + 1)
+			local botInputs = botController:Step(state, state.tick + 1, localMatch.match)
+			for slot, input in pairs(botInputs) do currentInputs[slot] = input end
 			if speedRunRemaining > 0 then
 				currentInputs[1] = { x = 1, y = 0, kick = false }
 			end

@@ -60,7 +60,7 @@ function Performance.new(profile, options)
     }, Performance)
 end
 
-function Performance:RegisterPlayer(userId, name, displayName, slot, team)
+function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot)
     if type(userId) ~= "number" or type(slot) ~= "number" then
         return false
     end
@@ -75,6 +75,7 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team)
             displayName = tostring(displayName or name or "Jugador"),
             slot = slot,
             team = team,
+            isBot = isBot == true,
             points = 0,
             goals = 0,
             ownGoals = 0,
@@ -91,14 +92,23 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team)
         record.displayName = tostring(displayName or name or record.displayName)
         record.slot = slot
         record.team = team
+        record.isBot = isBot == true
     end
     self.slotUsers[slot] = userId
     return true
 end
 
-function Performance:UnregisterSlot(slot, userId)
-    if self.slotUsers[slot] == userId then
-        self.slotUsers[slot] = nil
+function Performance:UnregisterSlot(slot, userId, removeRecord)
+    if self.slotUsers[slot] == userId then self.slotUsers[slot] = nil end
+    if removeRecord then
+        self.records[userId] = nil
+        self.cooldowns[userId] = nil
+        if self.pendingPass and self.pendingPass.passerUserId == userId then self.pendingPass = nil end
+        for index = #self.passChain, 1, -1 do
+            if self.passChain[index].passerUserId == userId or self.passChain[index].receiverUserId == userId then
+                table.remove(self.passChain, index)
+            end
+        end
     end
 end
 
@@ -115,7 +125,7 @@ function Performance:Reset(roster)
     self.cooldowns = {}
     self.awardSequence = 0
     for _, player in ipairs(roster or {}) do
-        self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team)
+        self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team, player.isBot)
     end
     return self:Snapshot()
 end
@@ -129,6 +139,7 @@ function Performance:Snapshot()
             displayName = record.displayName,
             slot = record.slot,
             team = record.team,
+            isBot = record.isBot == true,
             points = record.points,
             goals = record.goals,
             ownGoals = record.ownGoals,
@@ -196,6 +207,7 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
         playerName = record.name,
         displayName = record.displayName,
         team = record.team,
+        isBot = record.isBot == true,
         eventName = eventName,
         points = points,
         total = record.points,
