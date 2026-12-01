@@ -5,11 +5,16 @@
 local BotAI = {}
 BotAI.__index = BotAI
 
+local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
+local PhysicsCore2D = Physics2D.MatchCore
+local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
+
 local OBSERVATION_DELAY = 5 -- about 83 ms
 local COMMAND_DELAY = 2     -- about 33 ms
 local THINK_MIN = 4         -- next decision in 4-6 fixed ticks
 local HISTORY = 20
-local KICK_RETRY = 15
+local KICK_RETRY = 5
+local KICK_HOLD_TICKS = 3
 
 local TEAM_LANES = { -112, -38, 38, 112 }
 local FIELD_X = 335
@@ -17,8 +22,8 @@ local FIELD_Y = 145
 local PRESSURE_RADIUS = 190
 local TEAMMATE_AVOID_RADIUS = 86
 local CONTROL_RADIUS = 31
-local POSSESSION_MEMORY_TICKS = 12
-local POSSESSION_MEMORY_RADIUS = 58
+local POSSESSION_MEMORY_TICKS = 8
+local POSSESSION_MEMORY_RADIUS = 42
 local INTERCEPT_HORIZON = 48
 local INTERCEPT_SAMPLE_STEP = 3
 
@@ -107,6 +112,29 @@ function BotAI.new(profile)
 	local acceleration = playerPhysics.acceleration or 0.1
 	local damping = playerPhysics.damping or 0.96
 	local terminalSpeed = acceleration * damping / math.max(1e-4, 1 - damping)
+	local bounds = profile.Bounds or {}
+
+	-- Build the same classic stadium around a ball-only world. Free-ball forecasts
+	-- now use the live solver, posts and static segments rather than guessed walls.
+	local trajectoryWorld = PhysicsCore2D.newWorld({
+		tickRate = profile.Simulation and profile.Simulation.tickRate and profile.Simulation.tickRate.value or 60,
+		fieldHalfWidth = bounds.halfWidth or 420,
+		fieldHalfHeight = bounds.halfHeight or 200,
+		useBounds = false,
+		solverMode = "classicDiscrete",
+	})
+	local trajectoryBall = PhysicsCore2D.addDisc(trajectoryWorld, {
+		id = "ball",
+		kind = "ball",
+		radius = ballPhysics.radius or 10,
+		invMass = ballPhysics.invMass == nil and 1 or ballPhysics.invMass,
+		damping = ballPhysics.damping or 0.99,
+		bCoef = ballPhysics.bounce or 0.5,
+		kickable = true,
+		traceMotion = true,
+		collisionGroup = profile.CollisionGroups and profile.CollisionGroups.ball or 1,
+	})
+	ClassicStadium2D.install(PhysicsCore2D, trajectoryWorld)
 
 	return setmetatable({
 		profile = profile,
@@ -118,7 +146,10 @@ function BotAI.new(profile)
 		playerAcceleration = acceleration,
 		playerDamping = damping,
 		playerMaxSpeed = playerPhysics.maxSpeed or terminalSpeed,
-		ballDamping = ballPhysics.damping or 0.99,
+		playerBoundX = (bounds.halfWidth or 420) - (playerPhysics.radius or 15),
+		playerBoundY = (bounds.halfHeight or 200) - (playerPhysics.radius or 15),
+		trajectoryWorld = trajectoryWorld,
+		trajectoryBall = trajectoryBall,
 	}, BotAI)
 end
 
@@ -131,6 +162,9 @@ function BotAI:AddBot(slot, team, identity)
 		if observation.players then
 			observation.players[slot] = nil
 		end
+	end
+	if self.possessionMemory and self.possessionMemory.slot == slot then
+		self.possessionMemory = nil
 	end
 
 	self.bots[slot] = {
@@ -146,6 +180,7 @@ function BotAI:AddBot(slot, team, identity)
 		lane = TEAM_LANES[teamSlotIndex(slot)],
 		role = "support",
 		attackIntent = nil,
+		attackIntentAt = nil,
 		attackIntentUntil = 0,
 		attackSample = nil,
 		attackStuckSamples = 0,
@@ -156,6 +191,14 @@ end
 
 function BotAI:RemoveBot(slot)
 	self.bots[slot] = nil
+	for _, observation in pairs(self.history) do
+		if observation.players then
+			observation.players[slot] = nil
+		end
+	end
+	if self.possessionMemory and self.possessionMemory.slot == slot then
+		self.possessionMemory = nil
+	end
 end
 
 function BotAI:Reset()
@@ -176,7 +219,10 @@ end
 -- the target, so a nearby bot moving the wrong way is not treated as first.
 function BotAI:estimateArrivalTicks(player, target)
 	local dx, dy = target.x - player.x, target.y - player.y
-	local distance = dist(dx, dy)
+	-- The player arrives when its disc touches the target, not when their
+	-- centres overlap. Interception samples carry the ball's radius.
+	local contactRadius = (player.radius or 15) + (target.radius or 0)
+	local distance = math.max(0, dist(dx, dy) - contactRadius)
 	if distance <= 1 then
 		return 0
 	end
@@ -198,51 +244,63 @@ function BotAI:estimateArrivalTicks(player, target)
 	return INTERCEPT_HORIZON + math.max(0, distance - travelled) / math.max(0.1, self.playerMaxSpeed)
 end
 
--- Predict the loose ball with geometric damping and the playable side walls.
--- Goal crossings terminate the useful path because MatchRules immediately
--- pauses the round after the ball crosses the scoring line.
+-- Simulate a ball-only copy of the live classic world. This includes the real
+-- stadium planes, posts, goal geometry and the same scoring-line coordinates.
+-- Future player-vs-ball impacts remain unknowable without their future inputs.
 function BotAI:buildBallTrajectory(frame)
-	local ball = frame.ball
+	local world = self.trajectoryWorld
+	local ball = self.trajectoryBall
 	local goals = self.profile.Goals
-	local wallY = (self.profile.PlayArea and self.profile.PlayArea.maxY) or 170
-	local leftGoal = goals.leftX
-	local rightGoal = goals.rightX
 	local goalHalf = goals.halfHeight or 64
 
-	local x, y = ball.x, ball.y
-	local vx, vy = ball.vx or 0, ball.vy or 0
-	local path = { [0] = { x = x, y = y } }
+	ball.x, ball.y = frame.ball.x, frame.ball.y
+	ball.vx, ball.vy = frame.ball.vx or 0, frame.ball.vy or 0
+	ball.enabled = frame.ball.enabled ~= false
+	ball.kickHeld, ball.kickArmed, ball.kickCooldown = false, false, 0
+	world.tick = frame.tick
 
+	local path = {
+		[0] = { x = ball.x, y = ball.y, radius = ball.radius },
+	}
 	for tick = 1, INTERCEPT_HORIZON do
-		local previousX = x
-		x += vx
-		y += vy
+		PhysicsCore2D.stepWorld(world, {})
+		local point = { x = ball.x, y = ball.y, radius = ball.radius }
+		local scored = false
 
-		if y > wallY then
-			y = 2 * wallY - y
-			vy = -math.abs(vy)
-		elseif y < -wallY then
-			y = -2 * wallY - y
-			vy = math.abs(vy)
+		-- Use the same crossing interpolation as MatchRules2D.findGoalCrossing.
+		for _, segment in ipairs(world.motionSegments) do
+			if segment.discId == "ball" then
+				local crossings = {
+					{ x = goals.rightX, from = "left" },
+					{ x = goals.leftX, from = "right" },
+				}
+				for _, crossing in ipairs(crossings) do
+					local crossed = crossing.from == "left"
+						and segment.x0 < crossing.x and segment.x1 >= crossing.x
+						or crossing.from == "right"
+						and segment.x0 > crossing.x and segment.x1 <= crossing.x
+					if crossed then
+						local dx = segment.x1 - segment.x0
+						if math.abs(dx) > 1e-12 then
+							local alpha = (crossing.x - segment.x0) / dx
+							local crossingY = segment.y0 + (segment.y1 - segment.y0) * alpha
+							if math.abs(crossingY) <= goalHalf then
+								scored = true
+							end
+						end
+						break
+					end
+				end
+				break
+			end
 		end
 
-		if x > rightGoal and math.abs(y) > goalHalf then
-			x = 2 * rightGoal - x
-			vx = -math.abs(vx)
-		elseif x < leftGoal and math.abs(y) > goalHalf then
-			x = 2 * leftGoal - x
-			vx = math.abs(vx)
-		elseif (previousX <= rightGoal and x > rightGoal and math.abs(y) <= goalHalf)
-			or (previousX >= leftGoal and x < leftGoal and math.abs(y) <= goalHalf) then
-			path[tick] = { x = x, y = y, scored = true }
+		point.scored = scored
+		path[tick] = point
+		if scored then
 			break
 		end
-
-		path[tick] = { x = x, y = y }
-		vx *= self.ballDamping
-		vy *= self.ballDamping
 	end
-
 	return path
 end
 
@@ -290,22 +348,28 @@ function BotAI:prepareFrame(frame)
 		and dist(remembered.x - frame.ball.x, remembered.y - frame.ball.y)
 		or math.huge
 	local memoryAge = memory and frame.tick - memory.tick or math.huge
+	local separating = false
+
+	if remembered and rememberedDistance > CONTROL_RADIUS - 2 and memoryAge >= 2 then
+		local ux, uy = unit(frame.ball.x - remembered.x, frame.ball.y - remembered.y)
+		local relativeAwaySpeed =
+			((frame.ball.vx or 0) - (remembered.vx or 0)) * ux
+			+ ((frame.ball.vy or 0) - (remembered.vy or 0)) * uy
+		separating = relativeAwaySpeed > 1.2
+	end
+
 	local memoryValid = remembered ~= nil
 		and memoryAge <= POSSESSION_MEMORY_TICKS
 		and rememberedDistance <= POSSESSION_MEMORY_RADIUS
+		and not separating
 	local carrier = nil
 
 	if currentCarrier and currentDistance <= CONTROL_RADIUS then
-		if memoryValid and currentCarrier.slot ~= remembered.slot then
-			-- Do not flip possession because two nearby discs alternate as the
-			-- closest one for a single delayed observation. A clear takeover still
-			-- changes the carrier immediately.
-			local takeoverMargin = currentCarrier.team ~= memory.team and 7 or 5
-			if currentDistance + takeoverMargin < rememberedDistance then
-				carrier = currentCarrier
-			else
-				carrier = remembered
-			end
+		if memoryValid and currentCarrier.slot ~= remembered.slot
+			and currentDistance + 5 >= rememberedDistance then
+			-- Keep possession stable only while the previous player is still
+			-- moving with the ball. A separating ball releases that owner.
+			carrier = remembered
 		else
 			carrier = currentCarrier
 		end
@@ -361,12 +425,48 @@ function BotAI:teamPlan(frame, team, attack)
 	end)
 
 	local keeperSlot = #bots >= 2 and bots[#bots].slot or nil
+	local passReceiverSlot = nil
+
+	-- Keep the intended receiver active while a bot-to-bot pass is in flight.
+	if frame.possessionTeam == nil or frame.possessionTeam == team then
+		local ballSpeed = dist(frame.ball.vx or 0, frame.ball.vy or 0)
+		if ballSpeed > 1.2 then
+			for _, passer in ipairs(bots) do
+				local passerState = self.bots[passer.slot]
+				local intent = passerState and passerState.attackIntent
+				local intentActive = intent and intent.kind == "pass"
+					and frame.tick <= (passerState.attackIntentUntil or 0)
+				local senderStillRelevant = not frame.carrier or frame.carrier.slot == passer.slot
+				if intentActive and senderStillRelevant then
+					local receiver = frame.players[intent.receiverSlot]
+					if receiver and receiver.team == team and receiver.isBot
+						and receiver.slot ~= keeperSlot
+						and (not frame.carrier or receiver.slot ~= frame.carrier.slot) then
+						local targetX = receiver.x + clamp((receiver.vx or 0) * 6, -22, 22)
+						local targetY = receiver.y + clamp((receiver.vy or 0) * 5, -18, 18)
+						local dx, dy = targetX - frame.ball.x, targetY - frame.ball.y
+						local d = dist(dx, dy)
+						if d > 1 then
+							local ux, uy = dx / d, dy / d
+							local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
+							local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
+							if along > 1.0 and across <= math.max(1.2, along * 0.65) then
+								passReceiverSlot = receiver.slot
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
 	local pressCandidate, pressTarget, pressTick, pressEta
 	local bestPressScore = math.huge
 
 	-- Compare actual estimated arrival times at future ball positions rather
 	-- than raw distance. Only one bot can own the press role.
-	if frame.possessionTeam ~= team then
+	if frame.possessionTeam ~= team and not passReceiverSlot then
 		for _, player in ipairs(bots) do
 			if player.slot ~= keeperSlot then
 				local target, sampleTick, eta = self:findInterception(frame, player)
@@ -423,7 +523,7 @@ function BotAI:teamPlan(frame, team, attack)
 	end
 
 	for index, player in ipairs(coverBots) do
-		local opponent = opponents[math.min(index, #opponents)]
+		local opponent = opponents[index]
 		if opponent then
 			marks[player.slot] = opponent
 		end
@@ -441,6 +541,7 @@ function BotAI:teamPlan(frame, team, attack)
 		pressTarget = pressTarget,
 		pressTick = pressTick,
 		pressEta = pressEta,
+		passReceiverSlot = passReceiverSlot,
 		humanHasPriority = humanHasPriority,
 		humanPressSlot = humanPressSlot,
 		marks = marks,
@@ -477,15 +578,27 @@ end
 
 function BotAI:steer(me, target, bot, tick)
 	local dx, dy = target.x - me.x, target.y - me.y
-	if dist(dx, dy) < 5 then
-		return 0, 0
-	end
+	local distance = dist(dx, dy)
+	local acceleration = math.max(1e-4, self.playerAcceleration)
+	local damping = math.max(1e-3, self.playerDamping)
+	local ux, uy = unit(dx, dy)
 
-	-- Keep movement deterministic. A continuously changing curve around a
-	-- moving ball/target can make a bot orbit instead of completing its run.
-	local nx, ny = unit(dx, dy)
-	return math.abs(nx) > 0.38 and sign(nx) or 0,
-		math.abs(ny) > 0.38 and sign(ny) or 0
+	-- PhysicsCore accepts continuous inputs. Convert a desired velocity into
+	-- acceleration after accounting for current momentum and player damping.
+	local brakeAcceleration = acceleration * damping
+		+ (1 - damping) * self.playerMaxSpeed * 0.5
+	local desiredSpeed = math.min(
+		self.playerMaxSpeed,
+		math.sqrt(2 * brakeAcceleration * math.max(0, distance - 2))
+	)
+	local desiredVx, desiredVy = ux * desiredSpeed, uy * desiredSpeed
+	local inputX = (desiredVx / damping - (me.vx or 0)) / acceleration
+	local inputY = (desiredVy / damping - (me.vy or 0)) / acceleration
+	local inputMagnitude = dist(inputX, inputY)
+	if inputMagnitude > 1 then
+		inputX, inputY = inputX / inputMagnitude, inputY / inputMagnitude
+	end
+	return inputX, inputY
 end
 
 function BotAI:moveTo(frame, me, bot, target, spacingStrength)
@@ -589,15 +702,24 @@ function BotAI:supportTarget(frame, me, bot, attack, carrier)
 		forwardOffset = supportIndex == 1 and 48 or supportIndex == 2 and 92 or 72
 	end
 	local baseProgress = base.x * attack
-	local targetProgress = math.min(FIELD_X - 48, baseProgress + forwardOffset)
+	local targetProgress
+	if carrier and supportIndex == 2 then
+		-- The second runner becomes a cut-back option near the attacking end.
+		targetProgress = math.min(FIELD_X - 105, baseProgress + forwardOffset)
+	else
+		targetProgress = math.min(FIELD_X - 48, baseProgress + forwardOffset)
+	end
 	local targetX = targetProgress * attack
 
-	local side = math.abs(base.y) > 18 and sign(base.y) or (bot.lane >= 0 and 1 or -1)
 	local targetY
 	if carrier and supportIndex == 1 then
-		targetY = base.y * 0.42 - side * 48
+		local lateral = clamp(base.y / 70, -1, 1)
+		local centeredBias = 1 - math.abs(lateral)
+		targetY = base.y * 0.42 - lateral * 48 + centeredBias * 48
 	elseif carrier and supportIndex == 2 then
-		targetY = base.y * 0.22 - side * 86
+		local lateral = clamp(base.y / 70, -1, 1)
+		local centeredBias = 1 - math.abs(lateral)
+		targetY = base.y * 0.22 - lateral * 86 - centeredBias * 86
 	else
 		local lane = TEAM_LANES[index]
 		targetY = base.y * 0.34 + lane * 0.38
@@ -806,6 +928,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 			local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
 			bot.attackIntent = { kind = "dribble", side = dribble.side }
 		end
+			bot.attackIntentAt = frame.tick
 		bot.attackIntentUntil = frame.tick + (stuck and 12 or 18)
 		bot.attackStuckSamples = 0
 	end
@@ -914,9 +1037,15 @@ function BotAI:decide(frame, bot)
 	local rivalPossession = possessionTeam ~= nil and possessionTeam ~= team
 	local isKeeper = plan.keeperSlot == bot.slot
 	local isPresser = plan.pressSlot == bot.slot
+	local isCarrier = ourPossession and carrier and carrier.slot == bot.slot
+	local pendingPass = bot.attackIntent and bot.attackIntent.kind == "pass"
+		and frame.tick <= (bot.attackIntentUntil or 0)
+	local receiverHasBall = pendingPass and carrier
+		and carrier.slot == bot.attackIntent.receiverSlot
 
-	if not (ourPossession and carrier and carrier.slot == bot.slot) then
+	if not isCarrier and (not pendingPass or receiverHasBall or rivalPossession) then
 		bot.attackIntent = nil
+		bot.attackIntentAt = nil
 		bot.attackIntentUntil = 0
 		bot.attackSample = nil
 		bot.attackStuckSamples = 0
@@ -940,6 +1069,12 @@ function BotAI:decide(frame, bot)
 		end
 		bot.role = "shape"
 		return self:moveTo(frame, me, bot, self:supportTarget(frame, me, bot, attack, nil), 0.5)
+	end
+
+	if plan.passReceiverSlot == bot.slot and not isKeeper and not rivalPossession then
+		bot.role = "receive"
+		local intercept = self:findInterception(frame, me)
+		return self:moveTo(frame, me, bot, intercept, 0.18)
 	end
 
 	if ourPossession then
@@ -1012,7 +1147,7 @@ function BotAI:Step(state, tick, match)
 		while bot.pending[1] and bot.pending[1].due <= tick do
 			local command = table.remove(bot.pending, 1)
 			bot.command.x, bot.command.y = command.input.x, command.input.y
-			bot.kickUntil = command.input.kick and tick or -1
+			bot.kickUntil = command.input.kick and (tick + KICK_HOLD_TICKS - 1) or -1
 		end
 	end
 
