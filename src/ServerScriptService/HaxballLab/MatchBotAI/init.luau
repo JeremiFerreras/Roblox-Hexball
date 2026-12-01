@@ -7,6 +7,7 @@ local COMMAND_DELAY = 2     -- about 33 ms
 local THINK_MIN = 4         -- next decision in 4-6 fixed ticks
 local HISTORY = 20
 local KICK_RETRY = 15
+local SUPPORT_LANES = { -1.25, -0.4, 0.4, 1.25 }
 
 local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 local function sign(v) return v<0 and -1 or v>0 and 1 or 0 end
@@ -49,7 +50,7 @@ end
 function BotAI:AddBot(slot,team,identity)
 	local seed=math.abs(math.floor(identity or slot*7919))%2147483646+1
 	self.bots[slot]={slot=slot,team=team,seed=seed,skill=0.50,pressure=0.25,
-		nextThink=0,nextKick=0,pending={},command={x=0,y=0},kickUntil=-1,lane=slot%2==0 and 1 or -1}
+		nextThink=0,nextKick=0,pending={},command={x=0,y=0},kickUntil=-1,lane=SUPPORT_LANES[((slot-1)%4)+1],restTarget=nil,restUntil=0}
 end
 function BotAI:RemoveBot(slot) self.bots[slot]=nil end
 function BotAI:Reset() table.clear(self.bots);table.clear(self.history) end
@@ -73,7 +74,7 @@ function BotAI:approachBall(frame,me,bot,targetX,targetY)
 	local b=frame.ball
 	local ux,uy=unit(targetX-b.x,targetY-b.y)
 	if ux==0 and uy==0 then ux=me.team=="red" and 1 or -1 end
-	local back=29+self:random(bot)*4
+	local back=25+self:random(bot)*3
 	local x,y=self:steer(me,{x=b.x-ux*back,y=b.y-uy*back},bot,frame.tick)
 	local gap=dist(b.x-me.x,b.y-me.y)
 	local forward=(b.x-me.x)*ux+(b.y-me.y)*uy
@@ -169,7 +170,19 @@ end
 
 function BotAI:decide(frame,bot)
 	local me=frame.players[bot.slot]
-	if not me or not frame.ball.enabled or frame.phase=="finished" then return {x=0,y=0,kick=false} end
+	if not me then return {x=0,y=0,kick=false} end
+	if frame.phase=="finished" then
+		local target=bot.restTarget
+		if not target or frame.tick >= (bot.restUntil or 0)
+			or dist(me.x-target.x,me.y-target.y)<12 then
+			target={x=-330+self:random(bot)*260,y=-100+self:random(bot)*200}
+			bot.restTarget=target
+			bot.restUntil=frame.tick+45+math.floor(self:random(bot)*90)
+		end
+		local x,y=self:steer(me,target,bot,frame.tick)
+		return {x=x,y=y,kick=false}
+	end
+	if not frame.ball.enabled then return {x=0,y=0,kick=false} end
 	local team,attack=bot.team,bot.team=="red" and 1 or -1
 	local mates,opponents={},{}
 	for _,p in pairs(frame.players) do
