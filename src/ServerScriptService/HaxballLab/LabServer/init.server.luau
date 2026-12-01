@@ -33,6 +33,7 @@ local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local matchPerformance = MatchPerformance.new(StadiumProfile2D)
 local MatchBotAI = require(script.Parent:WaitForChild("MatchBotAI"))
 local botController = MatchBotAI.new(StadiumProfile2D)
+local AdminCommandConfig = require(script.Parent.Parent:WaitForChild("AdminCommandConfig"))
 local MatchRules2D = require(script.Parent:WaitForChild("MatchRules2D"))
 local LocalMatch2D = require(script.Parent:WaitForChild("LocalMatch2D"))
 local MatchAudioEvents = require(script.Parent:WaitForChild("MatchAudioEvents"))
@@ -411,12 +412,74 @@ local function reconcileBots()
 	return changed
 end
 
-Players.PlayerAdded:Connect(setController)
-for _, player in Players:GetPlayers() do
+local adminCommandTicks = {}
+
+local function fillTeamWithBots(team)
+	if (team ~= "red" and team ~= "blue") or not state.coreWorld or not state.players then
+		return 0
+	end
+	local first = team == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
+	local last = first + StadiumProfile2D.PlayersPerTeam - 1
+	local occupied = 0
+	for slot = first, last do
+		if slotUserIds[slot] ~= nil then
+			occupied += 1
+		end
+	end
+	local added = 0
+	for slot = first, last do
+		if occupied >= StadiumProfile2D.PlayersPerTeam then
+			break
+		end
+		if slotUserIds[slot] == nil and addBotSlot(slot) then
+			occupied += 1
+			added += 1
+		end
+	end
+	if added > 0 then
+		publishRoster()
+		publishTeamTheme()
+		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
+	end
+	return added
+end
+
+local function handleAdminChatCommand(player, message)
+	if not AdminCommandConfig.IsAuthorized(player.Name) then
+		return
+	end
+	local parsed = AdminCommandConfig.Parse(message)
+	if not parsed then
+		return
+	end
+	local targetTeam = AdminCommandConfig.ResolveTargetTeam(
+		parsed.team, playerUserSlots[player.UserId], StadiumProfile2D.PlayersPerTeam
+	)
+	if not targetTeam or not state.coreWorld then
+		return
+	end
+	local previous = adminCommandTicks[player.UserId]
+	if previous and state.tick - previous < 15 then
+		return
+	end
+	adminCommandTicks[player.UserId] = state.tick
+	fillTeamWithBots(targetTeam)
+end
+
+local function onPlayerAdded(player)
 	setController(player)
+	player.Chatted:Connect(function(message)
+		handleAdminChatCommand(player, message)
+	end)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	onPlayerAdded(player)
 end
 Players.PlayerRemoving:Connect(function(player)
 	controlRequests[player.UserId] = nil
+	adminCommandTicks[player.UserId] = nil
 	teamPreferences[player.UserId] = nil
 	participants[player.UserId] = nil
 	local slot = playerUserSlots[player.UserId]

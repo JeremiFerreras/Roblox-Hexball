@@ -130,6 +130,23 @@ do
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
 
+-- The two closest bot slots should receive visibly different support lanes around a human carrier.
+do
+	local ai = BotAI.new(Profile)
+	ai:AddBot(6, "blue", -6)
+	ai:AddBot(7, "blue", -7)
+	local f = frame({
+		[5] = disc(5, "blue", 0, 0, false),
+		[6] = disc(6, "blue", -80, 0, true),
+		[7] = disc(7, "blue", -80, 10, true),
+	}, { x = 0, y = 0 })
+	local supportA = ai:support(f, f.players[6], ai.bots[6], -1, f.players[5])
+	local supportB = ai:support(f, f.players[7], ai.bots[7], -1, f.players[5])
+	check("teamplay: adjacent bots keep separate support lanes",
+		math.abs(supportA.y - supportB.y) >= 100,
+		string.format("support lane gap %.1f units", math.abs(supportA.y - supportB.y)))
+end
+
 -- The bot should not kick a ball that is already moving quickly toward its chosen target.
 do
 	local ai = BotAI.new(Profile)
