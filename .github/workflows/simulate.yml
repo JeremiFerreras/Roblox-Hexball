@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "sim/**"
       - "tools/place.py"
+      - "tests/luau/**"
       - ".github/workflows/simulate.yml"
   workflow_dispatch:
     inputs:
