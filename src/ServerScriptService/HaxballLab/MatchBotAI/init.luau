@@ -17,7 +17,8 @@ local FIELD_Y = 145
 local PRESSURE_RADIUS = 190
 local TEAMMATE_AVOID_RADIUS = 86
 local CONTROL_RADIUS = 31
-local POSSESSION_MEMORY_TICKS = 7
+local POSSESSION_MEMORY_TICKS = 12
+local POSSESSION_MEMORY_RADIUS = 58
 local INTERCEPT_HORIZON = 48
 local INTERCEPT_SAMPLE_STEP = 3
 
@@ -144,6 +145,10 @@ function BotAI:AddBot(slot, team, identity)
 		kickUntil = -1,
 		lane = TEAM_LANES[teamSlotIndex(slot)],
 		role = "support",
+		attackIntent = nil,
+		attackIntentUntil = 0,
+		attackSample = nil,
+		attackStuckSamples = 0,
 		restTarget = nil,
 		restUntil = 0,
 	}
@@ -279,26 +284,43 @@ end
 function BotAI:prepareFrame(frame)
 	frame.ballTrajectory = self:buildBallTrajectory(frame)
 	local currentCarrier, currentDistance = closest(frame.players, frame.ball)
+	local memory = self.possessionMemory
+	local remembered = memory and frame.players[memory.slot] or nil
+	local rememberedDistance = remembered
+		and dist(remembered.x - frame.ball.x, remembered.y - frame.ball.y)
+		or math.huge
+	local memoryAge = memory and frame.tick - memory.tick or math.huge
+	local memoryValid = remembered ~= nil
+		and memoryAge <= POSSESSION_MEMORY_TICKS
+		and rememberedDistance <= POSSESSION_MEMORY_RADIUS
 	local carrier = nil
 
 	if currentCarrier and currentDistance <= CONTROL_RADIUS then
-		carrier = currentCarrier
+		if memoryValid and currentCarrier.slot ~= remembered.slot then
+			-- Do not flip possession because two nearby discs alternate as the
+			-- closest one for a single delayed observation. A clear takeover still
+			-- changes the carrier immediately.
+			local takeoverMargin = currentCarrier.team ~= memory.team and 7 or 5
+			if currentDistance + takeoverMargin < rememberedDistance then
+				carrier = currentCarrier
+			else
+				carrier = remembered
+			end
+		else
+			carrier = currentCarrier
+		end
+	elseif memoryValid then
+		carrier = remembered
+	end
+
+	if carrier then
 		self.possessionMemory = {
-			team = currentCarrier.team,
-			slot = currentCarrier.slot,
+			team = carrier.team,
+			slot = carrier.slot,
 			tick = frame.tick,
 		}
 	else
-		local memory = self.possessionMemory
-		if memory and frame.tick - memory.tick <= POSSESSION_MEMORY_TICKS then
-			local remembered = frame.players[memory.slot]
-			if remembered and dist(remembered.x - frame.ball.x, remembered.y - frame.ball.y) <= 43 then
-				carrier = remembered
-			end
-		end
-		if not carrier then
-			self.possessionMemory = nil
-		end
+		self.possessionMemory = nil
 	end
 
 	frame.carrier = carrier
@@ -455,20 +477,13 @@ end
 
 function BotAI:steer(me, target, bot, tick)
 	local dx, dy = target.x - me.x, target.y - me.y
-	local distance = dist(dx, dy)
-	if distance < 5 then
+	if dist(dx, dy) < 5 then
 		return 0, 0
 	end
 
-	local ux, uy = unit(dx, dy)
-	-- Keep a tiny long-range curve for natural movement, but remove the old
-	-- large wobble that could turn the player away from a shot or open lane.
-	local bend = math.sin((tick + bot.seed % 101) * 0.073)
-		* math.min(2.2, distance * 0.018)
-		* (0.35 + (1 - bot.skill) * 0.35)
-	dx, dy = dx - uy * bend, dy + ux * bend
+	-- Keep movement deterministic. A continuously changing curve around a
+	-- moving ball/target can make a bot orbit instead of completing its run.
 	local nx, ny = unit(dx, dy)
-
 	return math.abs(nx) > 0.38 and sign(nx) or 0,
 		math.abs(ny) > 0.38 and sign(ny) or 0
 end
@@ -489,12 +504,13 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 		ux = me.team == "red" and 1 or -1
 	end
 
+	-- Do not apply teammate repulsion to this precision point. Moving it sideways
+	-- can put the bot outside the kick cone and start a repeated orbit around the ball.
 	local back = me.radius + ball.radius + 2
 	local target = {
 		x = ball.x - ux * back,
 		y = ball.y - uy * back,
 	}
-	target = self:separateTarget(frame, me, target, 0.45)
 
 	local dx, dy = ball.x - me.x, ball.y - me.y
 	local gap = dist(dx, dy)
@@ -504,7 +520,7 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
 		and (ball.vx * ux + ball.vy * uy) > 2.8
 
-	local aligned = forward > 2 and lateral <= 18 + (1 - bot.skill) * 7
+	local aligned = forward > 2 and lateral <= 27 + (1 - bot.skill) * 6
 	local kick = gap <= me.radius + ball.radius + 4
 		and aligned
 		and frame.tick >= bot.nextKick
@@ -544,41 +560,73 @@ end
 function BotAI:supportTarget(frame, me, bot, attack, carrier)
 	local base = carrier or frame.ball
 	local index = teamSlotIndex(me.slot)
-	local lane = TEAM_LANES[index]
-	local leadX = carrier and clamp((carrier.vx or 0) * 7, -24, 24) or 0
-	local leadY = carrier and clamp((carrier.vy or 0) * 5, -18, 18) or 0
+	local plan = frame.plans and frame.plans[me.team]
+	local supportBots = {}
 
+	if plan then
+		for _, teammate in ipairs(plan.bots) do
+			if teammate.slot ~= plan.keeperSlot and (not carrier or teammate.slot ~= carrier.slot) then
+				table.insert(supportBots, teammate)
+			end
+		end
+	end
+
+	table.sort(supportBots, function(a, b) return a.slot < b.slot end)
+	local supportIndex = 1
+	for position, teammate in ipairs(supportBots) do
+		if teammate.slot == me.slot then
+			supportIndex = position
+			break
+		end
+	end
+
+	-- Give the first runner a short diagonal outlet and the next runner a wider,
+	-- deeper lane. Both stay inside the field instead of collapsing on the end line.
 	local forwardOffset
 	if carrier then
-		forwardOffset = (index == 2 or index == 3) and 112 or 52
+		forwardOffset = supportIndex == 1 and 82 or supportIndex == 2 and 148 or 112
 	else
-		forwardOffset = 58 + (index - 2.5) * 16
+		forwardOffset = supportIndex == 1 and 48 or supportIndex == 2 and 92 or 72
+	end
+	local baseProgress = base.x * attack
+	local targetProgress = math.min(FIELD_X - 48, baseProgress + forwardOffset)
+	local targetX = targetProgress * attack
+
+	local side = math.abs(base.y) > 18 and sign(base.y) or (bot.lane >= 0 and 1 or -1)
+	local targetY
+	if carrier and supportIndex == 1 then
+		targetY = base.y * 0.42 - side * 48
+	elseif carrier and supportIndex == 2 then
+		targetY = base.y * 0.22 - side * 86
+	else
+		local lane = TEAM_LANES[index]
+		targetY = base.y * 0.34 + lane * 0.38
 	end
 
 	return {
-		x = clamp(base.x + attack * forwardOffset + leadX, -FIELD_X, FIELD_X),
-		y = clamp(base.y * (carrier and 0.32 or 0.42) + lane * (carrier and 0.62 or 0.58) + leadY,
-			-FIELD_Y + 25, FIELD_Y - 25),
+		x = clamp(targetX, -FIELD_X + 48, FIELD_X - 48),
+		y = clamp(targetY, -FIELD_Y + 32, FIELD_Y - 32),
 	}
 end
 
 function BotAI:coverTarget(frame, me, bot, attack, plan)
 	local marked = plan.marks[me.slot]
-	if marked then
-		local laneBias = clamp(bot.lane * 0.16, -20, 20)
+	if marked and dist(marked.x - frame.ball.x, marked.y - frame.ball.y) <= 220 then
+		-- Defend the lane in front of the marked opponent instead of following
+		-- them all the way into a corner or stacking on the goal line.
 		return {
-			x = clamp(marked.x - attack * 26, -FIELD_X, FIELD_X),
-			y = clamp(marked.y + laneBias, -FIELD_Y + 25, FIELD_Y - 25),
+			x = clamp(marked.x - attack * 38, -FIELD_X + 48, FIELD_X - 48),
+			y = clamp(marked.y * 0.58 + bot.lane * 0.18, -FIELD_Y + 32, FIELD_Y - 32),
 		}
 	end
 
 	local index = teamSlotIndex(me.slot)
 	local ballProgress = frame.ball.x * attack
-	local depth = 76 + math.abs(index - 2.5) * 14
-	local coverProgress = clamp(ballProgress - depth, -FIELD_X, FIELD_X)
+	local depth = 82 + math.abs(index - 2.5) * 16
+	local coverProgress = clamp(ballProgress - depth, -FIELD_X + 48, FIELD_X - 48)
 	return {
 		x = coverProgress * attack,
-		y = clamp(frame.ball.y * 0.38 + bot.lane * 0.34, -FIELD_Y + 25, FIELD_Y - 25),
+		y = clamp(frame.ball.y * 0.28 + bot.lane * 0.42, -FIELD_Y + 32, FIELD_Y - 32),
 	}
 end
 
@@ -588,12 +636,14 @@ function BotAI:findPass(frame, me, mates, attack)
 		if mate.slot ~= me.slot then
 			local dx, dy = mate.x - frame.ball.x, mate.y - frame.ball.y
 			local d, progress = dist(dx, dy), dx * attack
-			if progress > 30 and d >= 55 and d <= 235 then
+			-- Include square and safe backward outlets. Reject only passes that
+			-- are excessively long or retreat so far that they stop being useful.
+			if d >= 58 and d <= 255 and progress >= -85 and progress <= 235 then
 				local _, space = closest(frame.players, { x = mate.x, y = mate.y },
 					function(player) return player.team ~= me.team end)
 
 				local passUx, passUy = unit(dx, dy)
-				local laneClearance = 70
+				local laneClearance = 85
 				for _, opponent in pairs(frame.players) do
 					if opponent.team ~= me.team then
 						local ox, oy = opponent.x - frame.ball.x, opponent.y - frame.ball.y
@@ -605,21 +655,26 @@ function BotAI:findPass(frame, me, mates, attack)
 					end
 				end
 
-				local score = progress - d * 0.14
-					+ clamp(space, 0, 120) * 0.22
-					+ clamp(laneClearance, -35, 55) * 0.45
+				local score = clamp(progress, -85, 150) * 0.42
+					+ clamp(space, 0, 150) * 0.34
+					+ clamp(laneClearance, -35, 75) * 0.55
+					- d * 0.09
+				if progress < -5 then
+					score -= 12 + math.abs(progress) * 0.42
+				end
 				if not mate.isBot then
-					score += 12
+					score += 5
 				end
 				if space < 32 then
-					score -= (32 - space) * 1.25
+					score -= (32 - space) * 1.15
 				end
 
 				if bestScore == nil or score > bestScore then
 					bestScore = score
 					best = {
-						x = mate.x + clamp((mate.vx or 0) * 7, -24, 24),
-						y = mate.y + clamp((mate.vy or 0) * 5, -20, 20),
+						x = mate.x + clamp((mate.vx or 0) * 6, -22, 22),
+						y = mate.y + clamp((mate.vy or 0) * 5, -18, 18),
+						receiverSlot = mate.slot,
 						isBot = mate.isBot == true,
 					}
 				end
@@ -667,26 +722,29 @@ function BotAI:selectShot(frame, me, attack, opponents)
 	return bestY, bestClearance, bestScore, goalX
 end
 
-function BotAI:dribbleTarget(frame, me, bot, attack, opponents)
+function BotAI:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
 	local ball = frame.ball
-	local bestSide, bestSpace = 1, -math.huge
+	local bestSide, bestSpace = preferredSide or 1, -math.huge
 	for _, side in ipairs({ -1, 1 }) do
-		local targetX = ball.x + attack * 105
-		local targetY = clamp(ball.y + side * 58, -FIELD_Y + 25, FIELD_Y - 25)
-		local nearest = 180
-		for _, opponent in ipairs(opponents) do
-			local d = dist(opponent.x - targetX, opponent.y - targetY)
-			nearest = math.min(nearest, d)
-		end
-		local score = nearest - math.abs(targetY) * 0.05
-		if score > bestSpace then
-			bestSpace, bestSide = score, side
+		if not preferredSide or side == preferredSide then
+			local targetX = ball.x + attack * 105
+			local targetY = clamp(ball.y + side * 58, -FIELD_Y + 30, FIELD_Y - 30)
+			local nearest = 180
+			for _, opponent in ipairs(opponents) do
+				local d = dist(opponent.x - targetX, opponent.y - targetY)
+				nearest = math.min(nearest, d)
+			end
+			local score = nearest - math.abs(targetY) * 0.05
+			if score > bestSpace then
+				bestSpace, bestSide = score, side
+			end
 		end
 	end
 
 	return {
-		x = clamp(ball.x + attack * 125, -FIELD_X, FIELD_X),
-		y = clamp(ball.y + bestSide * 52, -FIELD_Y + 25, FIELD_Y - 25),
+		x = clamp(ball.x + attack * 125, -FIELD_X + 20, FIELD_X - 20),
+		y = clamp(ball.y + bestSide * 52, -FIELD_Y + 30, FIELD_Y - 30),
+		side = bestSide,
 	}
 end
 
@@ -697,26 +755,77 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents)
 	local pass, passScore = self:findPass(frame, me, mates, attack)
 
-	-- A clean goal lane is more valuable than a speculative pass or feint.
-	-- Do not add aim randomness when the keeper/goal mouth is already open.
-	if goalDistance <= 270 and shotClearance > 5 then
-		return self:approachBall(frame, me, bot, shotGoalX, shotY)
+	-- Detect a carrier that keeps circling a nearly stationary ball without
+	-- making progress. The recovery either finds a pass or changes the dribble lane.
+	local gap = dist(me.x - ball.x, me.y - ball.y)
+	local sample = bot.attackSample
+	if sample and frame.tick - sample.tick <= 12
+		and dist(ball.x - sample.ballX, ball.y - sample.ballY) < 14
+		and gap <= 45
+		and math.abs(gap - sample.gap) <= 12 then
+		bot.attackStuckSamples = (bot.attackStuckSamples or 0) + 1
+	else
+		bot.attackStuckSamples = 0
+	end
+	bot.attackSample = {
+		tick = frame.tick,
+		ballX = ball.x,
+		ballY = ball.y,
+		gap = gap,
+	}
+	local stuck = bot.attackStuckSamples >= 2
+
+	local intent = bot.attackIntent
+	local refreshIntent = intent == nil or frame.tick >= (bot.attackIntentUntil or 0)
+	if intent and intent.kind == "pass" then
+		local receiver = frame.players[intent.receiverSlot]
+		if not receiver or receiver.team ~= me.team then
+			refreshIntent = true
+		end
+	end
+	if stuck then
+		refreshIntent = true
 	end
 
-	-- Pass only when it advances play and the direct shot lane is blocked or
-	-- the ball is still too far away for a sensible attempt.
-	if pass and passScore and passScore > 46
-		and (goalDistance > 145 or shotClearance <= 5 or shotScore < 0) then
-		return self:approachBall(frame, me, bot, pass.x, pass.y)
+	if refreshIntent then
+		local shouldPass = pass and passScore
+			and passScore > (stuck and 24 or 43)
+			and (stuck or goalDistance > 185 or shotClearance <= 8 or shotScore < 8)
+		if shouldPass then
+			bot.attackIntent = {
+				kind = "pass",
+				receiverSlot = pass.receiverSlot,
+			}
+		elseif goalDistance <= 225 and shotClearance > 12 then
+			bot.attackIntent = { kind = "shot", y = shotY }
+		elseif goalDistance <= 155 and shotClearance > -12 then
+			bot.attackIntent = { kind = "shot", y = shotY }
+		else
+			local preferredSide = stuck and intent and intent.kind == "dribble"
+				and -(intent.side or 1) or nil
+			local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
+			bot.attackIntent = { kind = "dribble", side = dribble.side }
+		end
+		bot.attackIntentUntil = frame.tick + (stuck and 12 or 18)
+		bot.attackStuckSamples = 0
 	end
 
-	-- Take a lower-confidence shot only at close range. If all lanes are
-	-- blocked, carry into the side with more room rather than kicking blindly.
-	if goalDistance <= 165 and shotClearance > -12 then
-		return self:approachBall(frame, me, bot, shotGoalX, shotY)
+	intent = bot.attackIntent
+	if intent and intent.kind == "pass" then
+		local receiver = frame.players[intent.receiverSlot]
+		if receiver and receiver.team == me.team then
+			local targetX = receiver.x + clamp((receiver.vx or 0) * 6, -22, 22)
+			local targetY = receiver.y + clamp((receiver.vy or 0) * 5, -18, 18)
+			return self:approachBall(frame, me, bot, targetX, targetY)
+		end
 	end
 
-	local dribble = self:dribbleTarget(frame, me, bot, attack, opponents)
+	if intent and intent.kind == "shot" then
+		return self:approachBall(frame, me, bot, shotGoalX, intent.y or shotY)
+	end
+
+	local preferredSide = intent and intent.side or nil
+	local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
 	return self:approachBall(frame, me, bot, dribble.x, dribble.y)
 end
 
@@ -804,6 +913,13 @@ function BotAI:decide(frame, bot)
 	local rivalPossession = possessionTeam ~= nil and possessionTeam ~= team
 	local isKeeper = plan.keeperSlot == bot.slot
 	local isPresser = plan.pressSlot == bot.slot
+
+	if not (ourPossession and carrier and carrier.slot == bot.slot) then
+		bot.attackIntent = nil
+		bot.attackIntentUntil = 0
+		bot.attackSample = nil
+		bot.attackStuckSamples = 0
+	end
 
 	local scoreFor = frame.score[team] or 0
 	local other = team == "red" and "blue" or "red"
