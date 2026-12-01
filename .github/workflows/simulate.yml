@@ -48,6 +48,9 @@ jobs:
           test -x "$RUNNER_TEMP/luau/luau"
           echo "$RUNNER_TEMP/luau" >> "$GITHUB_PATH"
 
+      - name: Run match performance scoring regression tests
+        run: luau tests/luau/run-match-performance-tests.luau
+
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
 
