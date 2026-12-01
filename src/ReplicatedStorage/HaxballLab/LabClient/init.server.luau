@@ -735,6 +735,7 @@ local function sortPerformancePlayers()
         if a.points ~= b.points then return a.points > b.points end
         if (a.goals or 0) ~= (b.goals or 0) then return (a.goals or 0) > (b.goals or 0) end
         if (a.assists or 0) ~= (b.assists or 0) then return (a.assists or 0) > (b.assists or 0) end
+        if (a.interceptions or 0) ~= (b.interceptions or 0) then return (a.interceptions or 0) > (b.interceptions or 0) end
         return a.userId < b.userId
     end)
 end
