@@ -361,7 +361,14 @@ end
 -- units away "controlled" for half a second.
 function BotAI:prepareFrame(frame)
 	frame.ballTrajectory = self:buildBallTrajectory(frame)
-	local currentCarrier, currentDistance = closest(frame.players, frame.ball)
+	local currentCarrier, currentDistance
+	if frame.phase == "playing" then
+		currentCarrier, currentDistance = closest(frame.players, frame.ball)
+	else
+		-- Do not carry possession across goal pauses, kickoffs or finished rounds.
+		self.possessionMemory = nil
+		currentDistance = math.huge
+	end
 	local memory = self.possessionMemory
 	local remembered = memory and frame.players[memory.slot] or nil
 	local rememberedDistance = remembered
@@ -1041,6 +1048,14 @@ function BotAI:decide(frame, bot)
 	local me = frame.players[bot.slot]
 	if not me then
 		return { x = 0, y = 0, kick = false }
+	end
+
+	if frame.phase ~= "playing" then
+		bot.attackIntent = nil
+		bot.attackIntentAt = nil
+		bot.attackIntentUntil = 0
+		bot.attackSample = nil
+		bot.attackStuckSamples = 0
 	end
 
 	if frame.phase == "finished" then
