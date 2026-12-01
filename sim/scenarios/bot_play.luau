@@ -1,6 +1,6 @@
--- Observe the AI in a live 2v2-equivalent match, with one human teammate and two test opponents.
--- The scenario reports movement and spacing instead of assuming that roster balance proves good play.
-local Scenario = { title = "Comportamiento de IA con compañero humano" }
+-- Observe the AI in a live match with a manually controlled human teammate.
+-- Test opponents use the harness' ordinary input driver; the partner uses keyboard inputs.
+local Scenario = { title = "Compañero humano e IA en partido" }
 
 local function distance(a,b)
 	local dx,dy=a.x-b.x,a.y-b.y
@@ -16,7 +16,7 @@ function Scenario.run(sim)
 	sim:join(red2,"red","play")
 	red2.bot=true
 	sim:join(blue1,"blue","play")
-	blue1.bot=true
+	-- blue1 is intentionally NOT an automated test player: we drive it manually.
 	sim:run(0.5)
 
 	local blueSlot=require("../runtime/bots").ownSlot(blue1)
@@ -24,10 +24,25 @@ function Scenario.run(sim)
 	for slot,disc in ipairs(sim.match.state.players) do
 		if slot>4 and disc.isBot then botSlot=slot break end
 	end
-	sim:check("bot-play: a human and bot share the underfilled team",
+	sim:check("bot-play: a human and one bot share the underfilled team",
 		blueSlot~=nil and botSlot~=nil,
 		string.format("human slot %s, bot slot %s",tostring(blueSlot),tostring(botSlot)))
 	if not blueSlot or not botSlot then return end
+
+	local human=sim.match.state.players[blueSlot]
+	local humanStart={x=human.x,y=human.y}
+	sim:keyboardDrive(blue1,-1,0,false)
+	sim:run(1.4)
+	sim:keyboardDrive(blue1,0,0,false)
+	local humanMovement=distance(humanStart,human)
+	sim:check("bot-play: manual teammate input reaches the match",humanMovement>8,
+		string.format("human moved %.1f units",humanMovement))
+
+	-- Capture an actual sequence while a human moves, the bot chooses support/attack,
+	-- and the two automated opponents pressure the other side.
+	sim:keyboardDrive(blue1,-1,0,false)
+	sim:record("ai-companion-human",blue1,8,15)
+	sim:keyboardDrive(blue1,0,0,false)
 
 	local previous={x=sim.match.state.players[botSlot].x,y=sim.match.state.players[botSlot].y}
 	local pathLength=0
@@ -36,7 +51,9 @@ function Scenario.run(sim)
 	local botClosest=0
 	local humanClosest=0
 	local validSamples=0
-	for _=1,48 do
+	for index=1,48 do
+		if index%16<8 then sim:keyboardDrive(blue1,0,1,false)
+		else sim:keyboardDrive(blue1,-1,0,false) end
 		sim:run(0.25)
 		local state=sim.match.state
 		local bot=state.players[botSlot]
@@ -55,6 +72,7 @@ function Scenario.run(sim)
 			validSamples+=1
 		end
 	end
+	sim:keyboardDrive(blue1,0,0,false)
 	local averageSeparation=validSamples>0 and teammateDistance/validSamples or 0
 	local closeRatio=validSamples>0 and closeSamples/validSamples or 1
 	local botClosestRatio=validSamples>0 and botClosest/validSamples or 0
