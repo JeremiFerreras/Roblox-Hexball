@@ -23,7 +23,7 @@ local function sendAward(remote, client, sequence, eventName, points)
         playerId = 1,
         playerName = client.name,
         displayName = client.name,
-        team = "red",
+        team = client.name == "Beto" and "blue" or "red",
         eventName = eventName,
         points = points,
         total = points * sequence,
@@ -59,7 +59,7 @@ function Scenario.run(sim)
     local feed, visible = rows(sim, desktop)
     sim:check("feed: all three distinct awards are rendered", feed ~= nil and #visible == 3,
         "visible rows: " .. tostring(#visible))
-    local fx, fy, fw, fh = feed and sim.layout.rect(feed) or 0, 0, 0, 0
+    local fx, fy, fw, fh = 0, 0, 0, 0
     if feed then
         fx, fy, fw, fh = sim.layout.rect(feed)
         sim:check("feed: right edge keeps a 10 px screen margin", fx + fw <= desktop.viewport.X - 8,
