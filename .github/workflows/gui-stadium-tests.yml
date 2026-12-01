@@ -171,7 +171,13 @@ jobs:
           # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
           assert "self:_mountLobby()" in main_menu and "options.lobby:enter()" in main_menu and "leaveLobby" in main_menu
           assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client
-          assert 'SetAttribute("SimpleSoccerInMatch", true)' in server and 'IN_MATCH = "SimpleSoccerInMatch"' in lobby_server
+          assert 'SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")' in server
+          assert 'participant:SetAttribute("SimpleSoccerInMatch", not isIntermission)' in server
+          assert 'IN_MATCH = "SimpleSoccerInMatch"' in lobby_server
+          assert 'local LobbyViewModule = require(lab:WaitForChild("LobbyView"))' in client
+          assert 'intermissionLobbyView = LobbyViewModule.new(lobbyRoomHost' in client
+          assert 'local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"' in client
+          assert 'lobbyClient:enter()' in client and 'lobbyClient:leave()' in client
           assert "if room:count() == 0 then" in lobby_server, "the lobby must not simulate an empty room"
           assert ":FireAllClients(" not in lobby_server, "lobby traffic goes only to the people inside"
           assert "playerBase = 0" in lobby_client and "LobbyWorld.newWorld" in lobby_client
