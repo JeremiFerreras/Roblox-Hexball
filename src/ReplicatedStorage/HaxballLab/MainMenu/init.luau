@@ -330,7 +330,9 @@ function MainMenu:_buildLobbyCards(parent)
 		teamName.ZIndex, count.ZIndex, action.ZIndex = 61, 61, 61
 		self.lobbyCards[team] = { card = card, colorState = colorState, stroke = stroke, teamName = teamName,
 			count = count, action = action, players = team == "red" and (self.roster and self.roster.red or 0)
-				or (self.roster and self.roster.blue or 0) }
+				or (self.roster and self.roster.blue or 0),
+			bots = team == "red" and (self.roster and self.roster.redBots or 0)
+				or (self.roster and self.roster.blueBots or 0) }
 		card.Activated:Connect(function()
 			self:chooseTeam(team)
 		end)
@@ -407,7 +409,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 	card.Activated:Connect(function()
 		self:chooseTeam(team)
 	end)
-	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, teamName = teamName, disc = disc, colorState = colorState,
+	self.cards[team] = { card = card, count = count, pips = pips, action = action, scale = pop, players = 0, bots = 0, teamName = teamName, disc = disc, colorState = colorState,
 		outlines = { cardOutline, discOutline } }
 end
 
@@ -501,14 +503,19 @@ function MainMenu.new(options)
 	self:_startShowcase()
 
 	local function refreshRoster()
-		self:setRoster(options.lab:GetAttribute("RosterRed"), options.lab:GetAttribute("RosterBlue"))
+		self:setRoster(
+			options.lab:GetAttribute("RosterRed"),
+			options.lab:GetAttribute("RosterBlue"),
+			options.lab:GetAttribute("RosterRedBots"),
+			options.lab:GetAttribute("RosterBlueBots")
+		)
 	end
 	local function refreshTheme()
 		self:setTheme(options.lab:GetAttribute("TeamColorTheme"))
 	end
 	table.insert(self.connections, options.lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(refreshTheme))
 	refreshTheme()
-	for _, attribute in ipairs({ "RosterRed", "RosterBlue" }) do
+	for _, attribute in ipairs({ "RosterRed", "RosterBlue", "RosterRedBots", "RosterBlueBots" }) do
 		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
 	end
 	refreshRoster()
@@ -554,7 +561,8 @@ end
 
 function MainMenu:_refreshCards()
 	for team, entry in pairs(self.cards) do
-		local full = entry.players >= 4
+		local full = entry.players >= 4 and (entry.bots or 0) == 0
+		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
 		entry.count.Text = tostring(entry.players) .. " / 4 JUGADORES"
 		for index, pip in ipairs(entry.pips) do
 			pip.BackgroundTransparency = index <= entry.players and 0 or 0.75
@@ -575,6 +583,8 @@ function MainMenu:_refreshCards()
 		entry.action.BackgroundTransparency = full and 0.45 or 0
 		if self.pendingTeam == team then
 			entry.action.Text = "ENTRANDO..."
+		elseif replaceBot then
+			entry.action.Text = "CAMBIAR BOT"
 		elseif full then
 			entry.action.Text = "LLENO"
 		else
@@ -584,7 +594,8 @@ function MainMenu:_refreshCards()
 	self.backButton.Visible = self.pendingTeam == nil
 	for team, entry in pairs(self.lobbyCards or {}) do
 		local style = TEAMS[team]
-		local full = entry.players >= 4
+		local full = entry.players >= 4 and (entry.bots or 0) == 0
+		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
 		entry.count.Text = tostring(entry.players) .. " / 4"
 		entry.card.Active = not full and self.pendingTeam == nil
 		entry.card.BackgroundColor3 = full and Palette.disabled or style.color
@@ -592,7 +603,7 @@ function MainMenu:_refreshCards()
 		entry.teamName.TextColor3 = full and Palette.text or style.ink
 		entry.count.TextColor3 = full and Palette.text or style.ink
 		entry.action.TextColor3 = full and Palette.text or style.ink
-		entry.action.Text = self.pendingTeam == team and "ENTRANDO..." or (full and "LLENO" or "UNIRME")
+		entry.action.Text = self.pendingTeam == team and "ENTRANDO..." or (replaceBot and "CAMBIAR BOT" or (full and "LLENO" or "UNIRME"))
 		entry.stroke.Color = full and Palette.text or style.ink
 		entry.colorState.idle = style.color
 		entry.colorState.hover = style.hover
@@ -651,14 +662,18 @@ function MainMenu:setTheme(theme)
 	end
 end
 
-function MainMenu:setRoster(red, blue)
+function MainMenu:setRoster(red, blue, redBots, blueBots)
 	red = type(red) == "number" and red or 0
 	blue = type(blue) == "number" and blue or 0
+	redBots = type(redBots) == "number" and redBots or 0
+	blueBots = type(blueBots) == "number" and blueBots or 0
 	self.cards.red.players, self.cards.blue.players = red, blue
-	self.roster = { red = red, blue = blue }
+	self.cards.red.bots, self.cards.blue.bots = redBots, blueBots
+	self.roster = { red = red, blue = blue, redBots = redBots, blueBots = blueBots }
 	for _, team in ipairs({ "red", "blue" }) do
 		if self.lobbyCards and self.lobbyCards[team] then
 			self.lobbyCards[team].players = team == "red" and red or blue
+			self.lobbyCards[team].bots = team == "red" and redBots or blueBots
 		end
 	end
 	self:_refreshCards()
@@ -744,7 +759,8 @@ end
 function MainMenu:chooseTeam(team)
 	local entry = self.page == "lobby" and self.lobbyCards[team] or self.cards[team]
 	local now = os.clock()
-	if self.closed or (self.page ~= "teams" and self.page ~= "lobby") or self.pendingTeam or entry.players >= 4 or now < self.retryAt then
+	if self.closed or (self.page ~= "teams" and self.page ~= "lobby") or self.pendingTeam
+		or (entry.players >= 4 and (entry.bots or 0) == 0) or now < self.retryAt then
 		return false
 	end
 	self.pendingTeam = team
