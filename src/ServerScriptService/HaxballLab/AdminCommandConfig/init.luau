@@ -1,4 +1,7 @@
 -- Server-side allowlist and parser for the small set of in-game admin commands.
+-- Commands:
+--   /v4   fills the opposite team of the admin (admin must have joined a side).
+--   /v4 a fills the left/red team; /v4 b fills the right/blue team.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
 local AdminCommandConfig = {}
