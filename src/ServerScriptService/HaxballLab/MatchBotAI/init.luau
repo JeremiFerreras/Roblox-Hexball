@@ -100,6 +100,8 @@ function BotAI.new(profile)
 		profile = profile,
 		bots = {},
 		history = {},
+		nextTeamThink = 0,
+		thinkSeed = 9176,
 	}, BotAI)
 end
 
@@ -120,7 +122,6 @@ function BotAI:AddBot(slot, team, identity)
 		seed = seed,
 		skill = 0.50,
 		pressure = 0.25,
-		nextThink = 0,
 		nextKick = 0,
 		pending = {},
 		command = { x = 0, y = 0 },
@@ -410,7 +411,7 @@ function BotAI:findPass(frame, me, mates, attack)
 
 				local passUx, passUy = unit(dx, dy)
 				local laneClearance = 70
-				for _, opponent in ipairs(frame.players) do
+				for _, opponent in pairs(frame.players) do
 					if opponent.team ~= me.team then
 						local ox, oy = opponent.x - frame.ball.x, opponent.y - frame.ball.y
 						local along = ox * passUx + oy * passUy
@@ -675,25 +676,33 @@ function BotAI:Step(state, tick, match)
 		end
 	end
 
-	for slot, bot in pairs(self.bots) do
+	-- Drain commands first, then make every bot on both teams think from the
+	-- exact same delayed frame. Independent per-bot think clocks used to let
+	-- one bot keep "press" while another had already switched to "cover".
+	for _, bot in pairs(self.bots) do
 		while bot.pending[1] and bot.pending[1].due <= tick do
 			local command = table.remove(bot.pending, 1)
 			bot.command.x, bot.command.y = command.input.x, command.input.y
 			bot.kickUntil = command.input.kick and tick or -1
 		end
+	end
 
-		if tick >= bot.nextThink then
-			local oldView = self.history[tick - OBSERVATION_DELAY]
-			if oldView then
+	if tick >= self.nextTeamThink then
+		local oldView = self.history[tick - OBSERVATION_DELAY]
+		if oldView then
+			for _, bot in pairs(self.bots) do
 				table.insert(bot.pending, {
 					due = tick + COMMAND_DELAY,
 					input = self:decide(oldView, bot),
 				})
 			end
-			bot.seed = (bot.seed * 48271) % 2147483647
-			bot.nextThink = tick + THINK_MIN + math.floor(bot.seed / 2147483647 * 3)
 		end
+		self.thinkSeed = (self.thinkSeed * 48271) % 2147483647
+		self.nextTeamThink = tick + THINK_MIN
+			+ math.floor(self.thinkSeed / 2147483647 * 3)
+	end
 
+	for slot, bot in pairs(self.bots) do
 		result[slot] = {
 			x = bot.command.x or 0,
 			y = bot.command.y or 0,
