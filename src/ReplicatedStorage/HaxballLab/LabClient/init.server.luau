@@ -507,7 +507,6 @@ local awardIcons = {
     ["Corte clave"] = "◆",
     ["Parada decisiva"] = "◆",
     ["Entrada ganada"] = "✦",
-    ["Conducción progresiva"] = "➜",
     ["Pérdida peligrosa"] = "!",
     ["Pérdida crítica"] = "!",
     ["Despeje"] = "↗",
@@ -943,7 +942,12 @@ handlePerformanceMessage = function(kind, payload)
         record.defensiveActions = payload.defensiveActions or record.defensiveActions or 0
         sortPerformancePlayers()
         performanceRevision += 1
-        if payload.userId == player.UserId and showPerformanceAward then showPerformanceAward(payload) end
+        -- Progressive carries still contribute to the match total, but are omitted from
+        -- the compact notification feed because their leading symbol is not consistently rendered.
+        if payload.userId == player.UserId and showPerformanceAward
+            and payload.eventName ~= "Conducción progresiva" then
+            showPerformanceAward(payload)
+        end
     end
 end
 for _, event in ipairs(earlyPerformanceEvents) do
