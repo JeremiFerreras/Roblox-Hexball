@@ -432,47 +432,57 @@ matchHud.Parent = player:WaitForChild("PlayerGui")
 matchHud.Enabled = false
 
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local awardToastContainer = Instance.new("Frame")
 awardToastContainer.Name = "MatchAwardFeed"
 awardToastContainer.AnchorPoint = Vector2.new(1, 0)
-awardToastContainer.Position = UDim2.new(1, -18, 0, 84)
-awardToastContainer.Size = UDim2.fromOffset(340, 66)
+awardToastContainer.Position = UDim2.new(1, -18, 0, 12)
+awardToastContainer.Size = UDim2.fromOffset(340, 202)
 awardToastContainer.BackgroundTransparency = 1
 awardToastContainer.Parent = matchHud
+
+local awardToastLayout = Instance.new("UIListLayout")
+awardToastLayout.FillDirection = Enum.FillDirection.Vertical
+awardToastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+awardToastLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+awardToastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+awardToastLayout.Padding = UDim.new(0, 4)
+awardToastLayout.Parent = awardToastContainer
 
 local awardFeedScale = Instance.new("UIScale")
 awardFeedScale.Parent = awardToastContainer
 local function updateAwardFeedScale()
     local width = matchHud.AbsoluteSize.X
-    awardFeedScale.Scale = width > 0 and math.clamp(width / 920, 0.66, 1) or 1
+    awardFeedScale.Scale = width > 0 and math.clamp(width / 920, 0.52, 1) or 1
 end
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
 updateAwardFeedScale()
 
--- Awards are queued and displayed one at a time. This avoids stacked, random-looking popups.
-local awardQueue = {}
-local awardQueueRunning = false
-local awardFeedGeneration = 0
+-- Small right-aligned stack: at most three active notices, each sized to its label.
 local awardToastSequence = 0
-local activeAwardToast = nil
-local activeAwardTween = nil
-local lastQueuedAwardName = nil
-local lastQueuedAwardAt = -math.huge
+local recentAwardKeys = {}
+local activeAwardWrappers = {}
 
 local function clearAwardFeed()
-    awardFeedGeneration += 1
-    table.clear(awardQueue)
-    lastQueuedAwardName = nil
-    lastQueuedAwardAt = -math.huge
-    if activeAwardTween then
-        activeAwardTween:Cancel()
-        activeAwardTween = nil
+    table.clear(recentAwardKeys)
+    for _, wrapper in ipairs(activeAwardWrappers) do
+        if wrapper and wrapper.Parent then
+            local card = wrapper:FindFirstChild("Card")
+            if card then
+                local tween = card:GetAttribute("ActiveTween")
+                if typeof(tween) == "Instance" and tween:IsA("Tween") then
+                    tween:Cancel()
+                end
+            end
+            wrapper:Destroy()
+        end
     end
-    if activeAwardToast then
-        activeAwardToast:Destroy()
-        activeAwardToast = nil
+    table.clear(activeAwardWrappers)
+    for _, child in ipairs(awardToastContainer:GetChildren()) do
+        if child:IsA("Frame") and child ~= awardToastLayout then
+            child:Destroy()
+        end
     end
-    awardQueueRunning = false
 end
 
 local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, spacing)
@@ -481,7 +491,7 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
             local dot = Instance.new("Frame")
             dot.Name = "TextureDot"
             dot.Size = UDim2.fromOffset(6, 6)
-            dot.Position = UDim2.fromOffset(8 + (column - 1) * spacing, 7 + (row - 1) * spacing)
+            dot.Position = UDim2.fromOffset(7 + (column - 1) * spacing, 7 + (row - 1) * spacing)
             dot.BackgroundColor3 = dotColor
             dot.BackgroundTransparency = dotTransparency
             dot.BorderSizePixel = 0
@@ -491,19 +501,62 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
     end
 end
 
+local awardIcons = {
+    ["Gol"] = "⚽",
+    ["Autogol"] = "⚽",
+    ["Asistencia directa"] = "↗",
+    ["Asistencia indirecta"] = "↗",
+    ["Preasistencia"] = "↗",
+    ["Pase clave"] = "↗",
+    ["Pase progresivo"] = "↗",
+    ["Cambio de orientación"] = "↔",
+    ["Intercepción"] = "✣",
+    ["Intercepción clave"] = "✣",
+    ["Recuperación"] = "◉",
+    ["Corte clave"] = "◆",
+    ["Parada decisiva"] = "◆",
+    ["Entrada ganada"] = "✦",
+    ["Conducción progresiva"] = "➜",
+    ["Pérdida peligrosa"] = "!",
+    ["Pérdida crítica"] = "!",
+    ["Despeje"] = "↗",
+}
+
 local function createAwardToast(award)
     awardToastSequence += 1
+    local eventName = tostring(award.eventName or "Acción")
+    local eventLength = #eventName
+    local eventFontSize = eventLength >= 21 and 24 or (eventLength >= 15 and 28 or 33)
+    local textBounds = TextService:GetTextSize(
+        eventName,
+        eventFontSize,
+        Enum.Font.GothamBold,
+        Vector2.new(300, 40)
+    )
+    local leftWidth = math.clamp(math.ceil(textBounds.X + 48), 164, 242)
+    local pointsWidth = 86
+    local totalWidth = leftWidth + pointsWidth
+    local positiveAward = (award.points or 0) > 0
+
+    local wrapper = Instance.new("Frame")
+    wrapper.Name = "AwardRow_" .. tostring(awardToastSequence)
+    wrapper.Size = UDim2.fromOffset(totalWidth, 62)
+    wrapper.BackgroundTransparency = 1
+    wrapper.BorderSizePixel = 0
+    wrapper.LayoutOrder = -awardToastSequence
+    wrapper.Parent = awardToastContainer
+
     local toast = Instance.new("CanvasGroup")
-    toast.Name = "MatchAward_" .. tostring(awardToastSequence)
+    toast.Name = "Card"
     toast.AnchorPoint = Vector2.new(1, 0)
-    toast.Position = UDim2.new(1, 24, 0, 0)
-    toast.Size = UDim2.fromOffset(340, 62)
+    toast.Position = UDim2.new(1, 18, 0, 0)
+    toast.Size = UDim2.fromOffset(totalWidth, 62)
     toast.BackgroundColor3 = Color3.fromRGB(29, 46, 34)
     toast.BackgroundTransparency = 0
     toast.GroupTransparency = 1
     toast.BorderSizePixel = 0
     toast.ClipsDescendants = true
-    toast.Parent = awardToastContainer
+    toast.Parent = wrapper
 
     Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 7)
     local outline = Instance.new("UIStroke", toast)
@@ -513,35 +566,46 @@ local function createAwardToast(award)
 
     local creamPanel = Instance.new("Frame")
     creamPanel.Name = "EventPanel"
-    creamPanel.Size = UDim2.new(0.69, 0, 1, 0)
+    creamPanel.Size = UDim2.fromOffset(leftWidth, 62)
     creamPanel.BackgroundColor3 = Color3.fromRGB(246, 240, 218)
     creamPanel.BorderSizePixel = 0
     creamPanel.ClipsDescendants = true
     creamPanel.Parent = toast
-    addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.62, 14, 3, 15)
+    addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.62, math.ceil(leftWidth / 15), 3, 15)
 
     local pointsPanel = Instance.new("Frame")
     pointsPanel.Name = "PointsPanel"
-    pointsPanel.Position = UDim2.new(0.69, 0, 0, 0)
-    pointsPanel.Size = UDim2.new(0.31, 0, 1, 0)
+    pointsPanel.Position = UDim2.fromOffset(leftWidth, 0)
+    pointsPanel.Size = UDim2.fromOffset(pointsWidth, 62)
     pointsPanel.BackgroundColor3 = Color3.fromRGB(27, 45, 33)
     pointsPanel.BorderSizePixel = 0
     pointsPanel.ClipsDescendants = true
     pointsPanel.Parent = toast
-    addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.74, 7, 3, 15)
+    addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.74, 6, 3, 15)
 
-    local positiveAward = (award.points or 0) > 0
+    local eventIcon = Instance.new("TextLabel")
+    eventIcon.Name = "EventIcon"
+    eventIcon.Position = UDim2.fromOffset(10, 0)
+    eventIcon.Size = UDim2.fromOffset(20, 62)
+    eventIcon.BackgroundTransparency = 1
+    eventIcon.Font = Enum.Font.GothamBold
+    eventIcon.Text = awardIcons[eventName] or "◆"
+    eventIcon.TextSize = 24
+    eventIcon.TextColor3 = Color3.fromRGB(38, 43, 35)
+    eventIcon.TextXAlignment = Enum.TextXAlignment.Center
+    eventIcon.TextYAlignment = Enum.TextYAlignment.Center
+    eventIcon.Parent = creamPanel
+
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(13, 0)
-    eventLabel.Size = UDim2.new(1, -26, 1, 0)
+    eventLabel.Position = UDim2.fromOffset(34, 0)
+    eventLabel.Size = UDim2.new(1, -40, 1, 0)
     eventLabel.BackgroundTransparency = 1
     eventLabel.Font = Enum.Font.GothamBold
-    eventLabel.Text = tostring(award.eventName or "Acción")
-    local eventLength = #eventLabel.Text
-    eventLabel.TextSize = eventLength >= 20 and 15 or (eventLength >= 15 and 17 or 20)
+    eventLabel.Text = eventName
+    eventLabel.TextSize = eventFontSize
     eventLabel.TextColor3 = Color3.fromRGB(35, 39, 33)
-    eventLabel.TextXAlignment = Enum.TextXAlignment.Center
+    eventLabel.TextXAlignment = Enum.TextXAlignment.Left
     eventLabel.TextYAlignment = Enum.TextYAlignment.Center
     eventLabel.TextTruncate = Enum.TextTruncate.AtEnd
     eventLabel.TextWrapped = false
@@ -553,87 +617,70 @@ local function createAwardToast(award)
     pointsLabel.BackgroundTransparency = 1
     pointsLabel.Font = Enum.Font.GothamBlack
     pointsLabel.Text = positiveAward and ("+" .. tostring(award.points)) or tostring(award.points or 0)
-    pointsLabel.TextSize = 23
+    pointsLabel.TextSize = 36
     pointsLabel.TextColor3 = positiveAward and Color3.fromRGB(76, 225, 133) or Color3.fromRGB(222, 143, 119)
     pointsLabel.TextXAlignment = Enum.TextXAlignment.Center
     pointsLabel.TextYAlignment = Enum.TextYAlignment.Center
     pointsLabel.Parent = pointsPanel
 
-    return toast
+    return wrapper, toast
 end
 
-local function runAwardQueue()
-    if awardQueueRunning then return end
-    awardQueueRunning = true
-    local generation = awardFeedGeneration
-    task.spawn(function()
-        while generation == awardFeedGeneration and #awardQueue > 0 do
-            local award = table.remove(awardQueue, 1)
-            local toast = createAwardToast(award)
-            activeAwardToast = toast
-
-            -- One restrained slide/fade entrance; no bounce, flashing or random placement.
-            local enter = TweenService:Create(
-                toast,
-                TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }
-            )
-            activeAwardTween = enter
-            enter:Play()
-            enter.Completed:Wait()
-            activeAwardTween = nil
-            if generation ~= awardFeedGeneration then break end
-
-            local holdSeconds = award.eventName == "Gol" and 2.8
-                or ((award.points or 0) <= -30 and 2.7 or 2.15)
-            local holdStarted = os.clock()
-            while generation == awardFeedGeneration and os.clock() - holdStarted < holdSeconds do
-                task.wait(0.05)
-            end
-            if generation ~= awardFeedGeneration then break end
-
-            local leave = TweenService:Create(
-                toast,
-                TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                { Position = UDim2.new(1, 18, 0, 0), GroupTransparency = 1 }
-            )
-            activeAwardTween = leave
-            leave:Play()
-            leave.Completed:Wait()
-            activeAwardTween = nil
-            if toast.Parent then toast:Destroy() end
-            activeAwardToast = nil
+local function removeAwardWrapper(wrapper)
+    for index, existing in ipairs(activeAwardWrappers) do
+        if existing == wrapper then
+            table.remove(activeAwardWrappers, index)
+            break
         end
-
-        if generation == awardFeedGeneration then
-            awardQueueRunning = false
-        end
-    end)
+    end
+    if wrapper and wrapper.Parent then wrapper:Destroy() end
 end
 
 local function showAwardToast(award)
     if type(award) ~= "table" or type(award.points) ~= "number" then return end
 
     local now = os.clock()
-    -- Repeated identical awards in the same burst are collapsed; the match total is
-    -- still updated by the server and the MVP table remains exact.
-    if lastQueuedAwardName == award.eventName and now - lastQueuedAwardAt < 0.85 then
+    local dedupeKey = tostring(award.eventName) .. ":" .. tostring(award.points)
+    if now - (recentAwardKeys[dedupeKey] or -math.huge) < 0.55 then
         return
     end
-    lastQueuedAwardName = award.eventName
-    lastQueuedAwardAt = now
+    recentAwardKeys[dedupeKey] = now
 
-    -- Keep the queue short. Important match events can displace the oldest minor notice.
-    if #awardQueue >= 4 then
-        local important = award.eventName == "Gol" or award.eventName == "Autogol"
-            or string.find(award.eventName or "", "Asistencia", 1, true) ~= nil
-            or (award.points or 0) <= -12
-        if not important then return end
-        table.remove(awardQueue, 1)
+    -- Forget old keys so the lookup stays bounded during long matches.
+    for key, timestamp in pairs(recentAwardKeys) do
+        if now - timestamp > 5 then recentAwardKeys[key] = nil end
     end
 
-    table.insert(awardQueue, table.clone(award))
-    runAwardQueue()
+    local wrapper, toast = createAwardToast(award)
+    table.insert(activeAwardWrappers, wrapper)
+
+    -- Match the reference clip: right-aligned rows, three at most, newest at the top.
+    while #activeAwardWrappers > 3 do
+        local oldest = table.remove(activeAwardWrappers, 1)
+        if oldest and oldest.Parent then oldest:Destroy() end
+    end
+
+    local enter = TweenService:Create(
+        toast,
+        TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }
+    )
+    enter:Play()
+
+    local holdSeconds = award.eventName == "Gol" and 2.65
+        or ((award.points or 0) <= -30 and 2.5 or 2.0)
+    task.delay(0.16 + holdSeconds, function()
+        if not wrapper.Parent then return end
+        local leave = TweenService:Create(
+            toast,
+            TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            { Position = UDim2.new(1, 14, 0, 0), GroupTransparency = 1 }
+        )
+        leave:Play()
+        leave.Completed:Once(function()
+            removeAwardWrapper(wrapper)
+        end)
+    end)
 end
 
 showPerformanceAward = showAwardToast
