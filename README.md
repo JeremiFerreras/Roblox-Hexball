@@ -74,6 +74,23 @@ Local tests (Luau CLI 0.748):
 
 Open the generated Simple-Soccer-Game-4v4.rbxlx artifact in Roblox Studio using File → Open from File.
 
+## Admin bot commands
+
+Server-only chat commands for authorized users are configured in
+`src/ServerScriptService/HaxballLab/AdminCommandConfig/init.luau`. Edit the
+`AUTHORIZED_USERNAMES` array there to grant or revoke access. Usernames are matched
+case-insensitively against the Roblox username (`Player.Name`), not the display name.
+The initial allowlist contains only `zeozatoyt`.
+
+- `/v4` fills the opponent's team to four players, based on the administrator's current side.
+- `/v4 a` fills the left/red team to four.
+- `/v4 b` fills the right/blue team to four.
+
+Bots occupy open slots; a human joining a full team replaces a bot in that same slot.
+A team filled with an admin command stays full as players join or leave: a departing human's
+vacated slot is restored with a bot. Bot decisions and physics inputs run on the server;
+clients only receive and render the authoritative player positions.
+
 ## Dynamic stadium audio
 
 The soundtrack is client-rendered from eight uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713); the Soccer ball sound upload (asset ID 105073190508472) supplies ball-kick and player-ball contact impacts. The server remains authoritative for match outcomes and sends compact StadiumEvent and StadiumCue messages to the players in the match; clients never send audio or gameplay decisions back to the server.
