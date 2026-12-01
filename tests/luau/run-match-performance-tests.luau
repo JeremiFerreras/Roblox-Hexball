@@ -129,10 +129,10 @@ do
     }, state(211, 370, 0, 4, 0, {
         [1] = { -40, 0 }, [2] = { 180, 0 }, [3] = { 240, 0 }, [5] = { 120, 8 },
     }))
-    check("deflected pass still completes", awardHas(goal, "Asistencia indirecta", 101, 45))
+    check("deflected pass still completes as indirect assist", awardHas(goal, "Asistencia indirecta", 101, 45))
 end
 
--- If the opponent follows its interception with another touch or a kick, the passer is not credited.
+-- An opponent touch followed by a controlled kick is an interception, not an assist.
 do
     local p = newPerformance()
     observe(p, 300, {
@@ -145,5 +145,70 @@ do
     }, nil, state(301, 80, 0, 2, 0, {
         [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { 140, 0 },
     }))
-    const placeholder = nil
+    local interception = observe(p, 310, {
+        { kind = "kick", targetId = "ball", playerId = 5 },
+    }, nil, state(310, 130, 0, -3, 0, {
+        [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { 140, 0 },
+    }))
+    check("confirmed opposition control awards key interception", awardHas(interception, "Intercepción clave", 105, 22))
 end
+
+-- A defender blocking a projected on-target shot earns a defensive award.
+do
+    local p = newPerformance()
+    observe(p, 400, {
+        { kind = "kick", targetId = "ball", playerId = 1 },
+    }, nil, state(400, 210, 0, 4, 0, {
+        [1] = { 200, 0 }, [2] = { 100, 0 }, [3] = { 150, 0 }, [5] = { 340, 0 },
+    }))
+    local block = observe(p, 401, {
+        { kind = "discContact", discA = "ball", discB = 5, normalSpeedBefore = -1.2, impulse = 0.6 },
+    }, nil, state(401, 340, 0, 2, 0, {
+        [1] = { 200, 0 }, [2] = { 100, 0 }, [3] = { 150, 0 }, [5] = { 340, 0 },
+    }))
+    check("last-defender block awards decisive save", awardHas(block, "Parada decisiva", 105, 40))
+end
+
+-- A body challenge only counts beside the current ball carrier.
+do
+    local p = newPerformance()
+    local tackle = observe(p, 500, {
+        { kind = "discContact", discA = "ball", discB = 1, normalSpeedBefore = -0.8, impulse = 0.3 },
+        { kind = "discContact", discA = 1, discB = 5, normalSpeedBefore = -0.7, impulse = 0.2 },
+    }, nil, state(500, -35, 0, 1, 0, {
+        [1] = { -40, 0 }, [2] = { 80, 0 }, [3] = { 160, 0 }, [5] = { -25, 0 },
+    }))
+    check("near-ball defensive challenge awards won tackle", awardHas(tackle, "Entrada ganada", 105, 12))
+end
+
+-- Low-value safe passes still count, without awarding for ordinary ball contact.
+do
+    local p = newPerformance()
+    observe(p, 600, {
+        { kind = "kick", targetId = "ball", playerId = 1 },
+    }, nil, state(600, -95, 0, 1.5, 0, {
+        [1] = { -100, 0 }, [2] = { -90, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    local safe = observe(p, 601, {
+        { kind = "discContact", discA = "ball", discB = 2, normalSpeedBefore = -0.5, impulse = 0.1 },
+    }, nil, state(601, -90, 0, 1.1, 0, {
+        [1] = { -100, 0 }, [2] = { -90, 0 }, [3] = { 100, 0 }, [5] = { 340, 0 },
+    }))
+    check("safe pass awards three points", awardHas(safe, "Pase seguro", 101, 3))
+end
+
+-- Match reset clears the scoreboard and the ranking remains points-first.
+do
+    local p = newPerformance()
+    observe(p, 700, {}, {
+        { kind = "goalScored", team = "red", tick = 700, lastTouch = { playerId = 1, team = "red" } },
+    }, state(700, 370, 0, 4, 0, {
+        [1] = { 200, 0 }, [2] = { 100, 0 }, [3] = { 150, 0 }, [5] = { 340, 0 },
+    }))
+    local before = p:Snapshot()
+    check("MVP snapshot sorts the highest point total first", before.players[1].userId == 101 and before.players[1].points == 125)
+    local after = p:Reset(roster())
+    check("new match resets every player to zero", #after.players == 4 and after.players[1].points == 0)
+end
+
+print(string.format("PASS %d match performance checks", passed))
