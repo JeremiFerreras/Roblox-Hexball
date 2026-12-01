@@ -1,10 +1,13 @@
--- Observe the AI in a live match with a manually controlled human teammate.
--- Test opponents use the harness' ordinary input driver; the partner uses keyboard inputs.
+-- A manually driven human teammate plays while the balancing bot supports them.
+-- Position metrics and the recorded clip cover the exact same 18-second live sequence.
 local Scenario = { title = "Compañero humano e IA en partido" }
 
 local function distance(a,b)
 	local dx,dy=a.x-b.x,a.y-b.y
 	return math.sqrt(dx*dx+dy*dy)
+end
+local function sign(v)
+	return v<0 and -1 or v>0 and 1 or 0
 end
 
 function Scenario.run(sim)
@@ -16,7 +19,8 @@ function Scenario.run(sim)
 	sim:join(red2,"red","play")
 	red2.bot=true
 	sim:join(blue1,"blue","play")
-	-- blue1 is intentionally NOT an automated test player: we drive it manually.
+	-- blue1 is not a test bot. Its input driver represents an ordinary human
+	-- following the ball imperfectly and taking a short moment to attempt a kick.
 	sim:run(0.5)
 
 	local blueSlot=require("../runtime/bots").ownSlot(blue1)
@@ -29,66 +33,69 @@ function Scenario.run(sim)
 		string.format("human slot %s, bot slot %s",tostring(blueSlot),tostring(botSlot)))
 	if not blueSlot or not botSlot then return end
 
-	local human=sim.match.state.players[blueSlot]
-	local humanStart={x=human.x,y=human.y}
-	sim:keyboardDrive(blue1,-1,0,false)
-	sim:run(1.4)
-	sim:keyboardDrive(blue1,0,0,false)
-	local humanMovement=distance(humanStart,human)
-	sim:check("bot-play: manual teammate input reaches the match",humanMovement>8,
-		string.format("human moved %.1f units",humanMovement))
-
-	-- Capture an actual sequence while a human moves, the bot chooses support/attack,
-	-- and the two automated opponents pressure the other side.
-	sim:keyboardDrive(blue1,-1,0,false)
-	sim:record("ai-companion-human",blue1,8,15)
-	sim:keyboardDrive(blue1,0,0,false)
-
-	local previous={x=sim.match.state.players[botSlot].x,y=sim.match.state.players[botSlot].y}
-	local pathLength=0
-	local closeSamples=0
-	local teammateDistance=0
-	local botClosest=0
-	local humanClosest=0
-	local validSamples=0
-	for index=1,48 do
-		if index%16<8 then sim:keyboardDrive(blue1,0,1,false)
-		else sim:keyboardDrive(blue1,-1,0,false) end
-		sim:run(0.25)
-		local state=sim.match.state
+	local frameCount=0
+	local botPath,humanPath=0,0
+	local teammateDistance,closeSamples,botClosest,humanClosest,samples=0,0,0,0,0
+	local previousBot,previousHuman=nil,nil
+	blue1.script=function(harness,client)
+		frameCount+=1
+		local state=harness.match.state
+		local human=state.players[blueSlot]
 		local bot=state.players[botSlot]
-		local mate=state.players[blueSlot]
 		local ball=state.ball
-		if bot and mate and bot.ownerUserId~=nil and mate.ownerUserId~=nil then
-			pathLength+=distance(previous,bot)
-			previous={x=bot.x,y=bot.y}
-			local separation=distance(bot,mate)
+		if not human or not bot or not ball then return end
+		local dx,dy=ball.x-human.x,ball.y-human.y
+		local gap=math.sqrt(dx*dx+dy*dy)
+		local x,y,kick=0,0,false
+		if ball.enabled~=false and gap>42 then
+			x=math.abs(dx/gap)>0.32 and sign(dx) or 0
+			y=math.abs(dy/gap)>0.32 and sign(dy) or 0
+		elseif ball.enabled~=false and gap<46 then
+			kick=frameCount%42<9
+		end
+		harness:keyboardDrive(client,x,y,kick)
+
+		-- Sample on the same frames as the recorded match, not in a separate
+		-- scripted movement phase after the clip.
+		if frameCount%6==0 then
+			if previousBot then botPath+=distance(previousBot,bot) end
+			if previousHuman then humanPath+=distance(previousHuman,human) end
+			previousBot={x=bot.x,y=bot.y}
+			previousHuman={x=human.x,y=human.y}
+			local separation=distance(bot,human)
 			teammateDistance+=separation
 			if separation<44 then closeSamples+=1 end
 			local botBall=distance(bot,ball)
-			local humanBall=distance(mate,ball)
+			local humanBall=distance(human,ball)
 			if botBall+7<humanBall then botClosest+=1
 			elseif humanBall+7<botBall then humanClosest+=1 end
-			validSamples+=1
+			samples+=1
 		end
 	end
-	sim:keyboardDrive(blue1,0,0,false)
-	local averageSeparation=validSamples>0 and teammateDistance/validSamples or 0
-	local closeRatio=validSamples>0 and closeSamples/validSamples or 1
-	local botClosestRatio=validSamples>0 and botClosest/validSamples or 0
-	local humanClosestRatio=validSamples>0 and humanClosest/validSamples or 0
-	sim:metric("bot gameplay","AI path length",pathLength,"field units")
+
+	sim:record("ai-companion-human",blue1,18,15)
+	blue1.script=nil
+	local averageSeparation=samples>0 and teammateDistance/samples or 0
+	local closeRatio=samples>0 and closeSamples/samples or 1
+	local botClosestRatio=samples>0 and botClosest/samples or 0
+	local humanClosestRatio=samples>0 and humanClosest/samples or 0
+	sim:metric("bot gameplay","AI path length",botPath,"field units")
+	sim:metric("bot gameplay","human path length",humanPath,"field units")
 	sim:metric("bot gameplay","average teammate separation",averageSeparation,"field units")
-	sim:metric("bot gameplay","samples near teammate",closeRatio*100,"%")
+	sim:metric("bot gameplay","samples within 44 units",closeRatio*100,"%")
 	sim:metric("bot gameplay","bot closer to ball",botClosestRatio*100,"%")
 	sim:metric("bot gameplay","human closer to ball",humanClosestRatio*100,"%")
+	sim:metric("bot gameplay","sample count",samples,"samples")
 
-	sim:check("bot-play: AI moves instead of standing still",pathLength>100,
-		string.format("%.1f field units in 12 seconds",pathLength))
-	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.65,
+	sim:check("bot-play: the human input driver actually plays the ball",humanPath>100,
+		string.format("human moved %.1f field units",humanPath))
+	sim:check("bot-play: AI moves instead of standing still",botPath>100,
+		string.format("bot moved %.1f field units",botPath))
+	sim:check("bot-play: AI stays within useful passing distance on average",averageSeparation<220,
+		string.format("average teammate gap %.1f units",averageSeparation))
+	sim:check("bot-play: AI does not constantly collide with its teammate",closeRatio<0.65,
 		string.format("%.0f%% of samples within 44 units",closeRatio*100))
-	sim:check("bot-play: AI leaves some ball initiative to its human teammate",
-		humanClosestRatio>0.03 or botClosestRatio<0.95,
+	sim:check("bot-play: human still gets meaningful ball initiative",humanClosestRatio>0.05 or botClosestRatio<0.95,
 		string.format("human closest %.0f%%, bot closest %.0f%%",humanClosestRatio*100,botClosestRatio*100))
 end
 
