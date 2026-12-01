@@ -1259,6 +1259,7 @@ else
 end
 
 -- Match intermission is a visit to the same authoritative waiting room as the menu's LOBBY button.
+-- Both use LobbyView and LobbyClient; only the host and the overlaid countdown/MVP panel differ.
 local function showIntermissionRoom()
     if not lobbyClient then
         mvpSubtitle.Text = "SALA DE ESPERA NO DISPONIBLE"
