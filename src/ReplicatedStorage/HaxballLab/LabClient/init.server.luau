@@ -231,6 +231,11 @@ local stadiumRenderer = nil
 local mainMenu = nil
 -- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
 local lobbyClient = nil
+local LobbyViewModule = require(lab:WaitForChild("LobbyView"))
+local function nameOfPlayer(userId)
+    local other = Players:GetPlayerByUserId(userId)
+    return other and (other.DisplayName ~= "" and other.DisplayName or other.Name) or "Jugador"
+end
 local matchHud = nil
 local firstRenderReady = false
 
@@ -722,64 +727,25 @@ lobbyGui.IgnoreGuiInset = true
 lobbyGui.DisplayOrder = 25
 lobbyGui.Enabled = false
 lobbyGui.Parent = player:WaitForChild("PlayerGui")
-local lobbyHeader = Instance.new("Frame")
-lobbyHeader.Name = "IntermissionHeader"
-lobbyHeader.AnchorPoint = Vector2.new(0.5, 0)
-lobbyHeader.Position = UDim2.new(0.5, 0, 0, 14)
-lobbyHeader.Size = UDim2.fromOffset(420, 54)
-lobbyHeader.BackgroundColor3 = Color3.fromRGB(36, 57, 43)
-lobbyHeader.BackgroundTransparency = 0.08
-lobbyHeader.BorderSizePixel = 0
-lobbyHeader.Parent = lobbyGui
-Instance.new("UICorner", lobbyHeader).CornerRadius = UDim.new(0, 12)
-local lobbyHeaderStroke = Instance.new("UIStroke", lobbyHeader)
-lobbyHeaderStroke.Color = Color3.fromRGB(199, 235, 187)
-lobbyHeaderStroke.Transparency = 0.45
-local lobbyTitle = Instance.new("TextLabel")
-lobbyTitle.Name = "LobbyTitle"
-lobbyTitle.Size = UDim2.new(1, -22, 1, 0)
-lobbyTitle.Position = UDim2.fromOffset(11, 0)
-lobbyTitle.BackgroundTransparency = 1
-lobbyTitle.Font = Enum.Font.GothamBlack
-lobbyTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
-lobbyTitle.TextSize = 19
-lobbyTitle.Text = "LOBBY · SIGUIENTE PARTIDO"
-lobbyTitle.Parent = lobbyHeader
-local lobbyPlaques = {}
+
+-- The intermission reuses the exact LobbyView + LobbyServer room used by the menu's LOBBY button.
+local lobbyRoomHost = Instance.new("Frame")
+lobbyRoomHost.Name = "IntermissionRoomHost"
+lobbyRoomHost.AnchorPoint = Vector2.new(0.5, 0.5)
+lobbyRoomHost.Position = UDim2.fromScale(0.5, 0.56)
+lobbyRoomHost.Size = UDim2.fromScale(0.97, 0.86)
+lobbyRoomHost.BackgroundTransparency = 1
+lobbyRoomHost.BorderSizePixel = 0
+lobbyRoomHost.ClipsDescendants = true
+lobbyRoomHost.ZIndex = 1
+lobbyRoomHost.Parent = lobbyGui
+
 local lobbyScales = {}
 local function addLobbyScale(parent)
     local scale = Instance.new("UIScale")
     scale.Parent = parent
     table.insert(lobbyScales, scale)
 end
-addLobbyScale(lobbyHeader)
-local function makeLobbyPlaque(team, x)
-    local plaque = Instance.new("Frame")
-    plaque.Name = team == "red" and "RedLobbyPlaque" or "BlueLobbyPlaque"
-    plaque.AnchorPoint = Vector2.new(0.5, 0)
-	plaque.Position = UDim2.new(x, 0, 0, 82)
-	plaque.Size = UDim2.fromOffset(154, 58)
-    plaque.BorderSizePixel = 0
-    plaque.BackgroundColor3 = Color3.fromRGB(170, 88, 77)
-    plaque.Parent = lobbyGui
-    Instance.new("UICorner", plaque).CornerRadius = UDim.new(0, 14)
-    local stroke = Instance.new("UIStroke", plaque)
-    stroke.Color = Color3.fromRGB(244, 247, 232)
-    stroke.Transparency = 0.55
-    local title = Instance.new("TextLabel")
-    title.Name = "TeamName"
-    title.Size = UDim2.fromScale(1, 1)
-    title.BackgroundTransparency = 1
-    title.Font = Enum.Font.GothamBlack
-    title.TextColor3 = Color3.fromRGB(244, 247, 232)
-    title.TextSize = 23
-    title.Text = team == "red" and "ROJO" or "AZUL"
-    title.Parent = plaque
-    lobbyPlaques[team] = { frame = plaque, label = title }
-    addLobbyScale(plaque)
-end
-makeLobbyPlaque("red", 0.43)
-makeLobbyPlaque("blue", 0.57)
 
 local mvpPanel = Instance.new("Frame")
 mvpPanel.Name = "MatchMVPBoard"
@@ -969,7 +935,7 @@ do
     settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, guiInset.Y + top))
 end
 local lobbyModeVisible = false
-local shownLobbyTheme = nil
+local intermissionLobbyView = nil
 local function updateLobbyScale()
     local width = lobbyGui.AbsoluteSize.X
     local scale = width > 0 and math.clamp(width / 760, 0.55, 1) or 1
@@ -1261,11 +1227,8 @@ else
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     mainMenu = MainMenu.new({
         lobby = lobbyClient,
-        LobbyView = require(lab:WaitForChild("LobbyView")),
-        nameOf = function(userId)
-            local other = Players:GetPlayerByUserId(userId)
-            return other and (other.DisplayName ~= "" and other.DisplayName or other.Name) or "Jugador"
-        end,
+        LobbyView = LobbyViewModule,
+        nameOf = nameOfPlayer,
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
@@ -1293,6 +1256,57 @@ else
     pcall(function()
         RunService:Set3dRenderingEnabled(false)
     end)
+end
+
+-- Match intermission is a visit to the same authoritative waiting room as the menu's LOBBY button.
+local function showIntermissionRoom()
+    if not lobbyClient then
+        mvpSubtitle.Text = "SALA DE ESPERA NO DISPONIBLE"
+        return
+    end
+    if not intermissionLobbyView then
+        intermissionLobbyView = LobbyViewModule.new(lobbyRoomHost, {
+            nameOf = nameOfPlayer,
+            playerRadius = lobbyClient.playerRadius,
+            ballRadius = lobbyClient.ballRadius,
+        })
+    end
+    lobbyClient:attachView(intermissionLobbyView)
+    lobbyClient.onFull = function()
+        mvpSubtitle.Text = "SALA COMPLETA · ESPERANDO"
+    end
+    lobbyClient.onBusy = function()
+        mvpSubtitle.Text = "CONECTANDO CON LA SALA..."
+    end
+    lobbyClient.onFailed = function()
+        mvpSubtitle.Text = "NO SE PUDO ENTRAR A LA SALA"
+    end
+    if not lobbyClient:isInside() then
+        lobbyClient:enter()
+    end
+    lobbyGui.Enabled = true
+    matchHud.Enabled = false
+    if stadiumRenderer and stadiumRenderer.gui then
+        stadiumRenderer.gui.Enabled = false
+    end
+end
+
+local function hideIntermissionRoom()
+    if lobbyClient then
+        if lobbyClient:isInside() then
+            lobbyClient:leave()
+        end
+        lobbyClient:detachView()
+    end
+    if intermissionLobbyView then
+        intermissionLobbyView:destroy()
+        intermissionLobbyView = nil
+    end
+    lobbyGui.Enabled = false
+    matchHud.Enabled = true
+    if stadiumRenderer and stadiumRenderer.gui then
+        stadiumRenderer.gui.Enabled = true
+    end
 end
 
 local function sendCoreInput(move, kick, now)
@@ -1332,6 +1346,12 @@ local function readKick()
 end
 
 local function onKickEdge(kick)
+	if latest and latest.matchPhase == "finished" then
+		if lobbyClient and lobbyClient.active then
+			lobbyClient:onKickEdge(readMove(), kick)
+		end
+		return
+	end
 	if lobbyClient and lobbyClient.active and not ownSlot then
 		lobbyClient:onKickEdge(readMove(), kick)
 		return
@@ -1451,11 +1471,15 @@ RunService.RenderStepped:Connect(function(dt)
 		local closingMenu = mainMenu
 		mainMenu = nil
 		closingMenu:close(function()
-			if stadiumRenderer and stadiumRenderer.gui then
-				stadiumRenderer.gui.Enabled = true
-			end
-			if matchHud then
-				matchHud.Enabled = true
+			-- The match may have ended during the menu fade; do not re-enable the pitch HUD over the room.
+			local intermissionNow = latest ~= nil and latest.matchPhase == "finished"
+			if not intermissionNow then
+				if stadiumRenderer and stadiumRenderer.gui then
+					stadiumRenderer.gui.Enabled = true
+				end
+				if matchHud then
+					matchHud.Enabled = true
+				end
 			end
 			if touchControls then
 				-- The pitch is landscape; the menu may have been used in portrait.
@@ -1467,6 +1491,21 @@ RunService.RenderStepped:Connect(function(dt)
 		end)
 		setBootStage("READY", "Conectado · partida 4v4 sincronizada")
 	end
+	local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"
+	if intermissionActive then
+		if not lobbyModeVisible then
+			lobbyModeVisible = true
+			table.clear(delayedInputQueue)
+			showIntermissionRoom()
+		end
+		if lobbyClient then
+			lobbyClient:update(dt, move, kick)
+		end
+	elseif lobbyModeVisible then
+		lobbyModeVisible = false
+		hideIntermissionRoom()
+	end
+
 	snapshotAge = latest and math.max(0, now - lastAuthorityAt) or 0
 	if ownSlot and now >= nextPingAt then
 		nextPingAt = now + 1
@@ -1480,17 +1519,19 @@ RunService.RenderStepped:Connect(function(dt)
 			controlRemote:FireServer("ping", pingNonce)
 		end
 	end
-	if latest and latest.coreMode and ownSlot then
+	if latest and latest.coreMode and ownSlot and not intermissionActive then
 		sendCoreInput(move, kick, now)
-	elseif latest and not latest.coreMode then
+	elseif latest and not latest.coreMode and not intermissionActive then
 		if move.X ~= lastSentX or move.Y ~= lastSentY or kick ~= lastSentKick then
 			lastSentX, lastSentY, lastSentKick = move.X, move.Y, kick
 			inputRemote:FireServer(move.X, move.Y, kick)
 		end
 	end
-	while delayedInputQueue[1] and delayedInputQueue[1].due <= now do
-		local queued = table.remove(delayedInputQueue, 1)
-		sendWire(queued.wire, queued.reliable)
+	if not intermissionActive then
+		while delayedInputQueue[1] and delayedInputQueue[1].due <= now do
+			local queued = table.remove(delayedInputQueue, 1)
+			sendWire(queued.wire, queued.reliable)
+		end
 	end
 	if not latest then
         if now >= nextPingAt - 0.05 then
@@ -1634,37 +1675,13 @@ RunService.RenderStepped:Connect(function(dt)
 		cameraFocus.y += (target.y - cameraFocus.y) * blend
 	end
 	local lobbyActive = latest.matchPhase == "finished"
-	if lobbyActive ~= lobbyModeVisible then
-		lobbyModeVisible = lobbyActive
-		lobbyGui.Enabled = lobbyActive
-		matchHud.Enabled = not lobbyActive
-		if stadiumRenderer then
-			stadiumRenderer.fitWholePitch = lobbyActive
-			if stadiumRenderer.setLobbyMode then
-				stadiumRenderer:setLobbyMode(lobbyActive)
-			end
-		end
-		if lobbyActive then
-			cameraFocus = { x = 0, y = 0 }
-		end
-	end
 	if lobbyActive then
 		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
-		lobbyTitle.Text = string.format("INTERMEDIO · SIGUIENTE PARTIDO EN %02d", seconds)
-		renderMvpBoard()
-		if shownLobbyTheme ~= currentTeamTheme then
-			shownLobbyTheme = currentTeamTheme
-			for team, entry in pairs(lobbyPlaques) do
-				local style = currentTeamTheme == "blackWhite"
-					and (team == "red" and { name = "NEGRO", fill = Color3.fromRGB(35, 39, 38), text = Color3.fromRGB(244, 247, 232) }
-						or { name = "BLANCO", fill = Color3.fromRGB(232, 237, 225), text = Color3.fromRGB(35, 39, 38) })
-					or (team == "red" and { name = "ROJO", fill = Color3.fromRGB(170, 88, 77), text = Color3.fromRGB(244, 247, 232) }
-						or { name = "AZUL", fill = Color3.fromRGB(76, 109, 163), text = Color3.fromRGB(244, 247, 232) })
-				entry.frame.BackgroundColor3 = style.fill
-				entry.label.TextColor3 = style.text
-				entry.label.Text = style.name
-			end
+		local countdown = string.format("SIGUIENTE PARTIDO EN %02d", seconds)
+		if mvpSubtitle.Text ~= countdown then
+			mvpSubtitle.Text = countdown
 		end
+		renderMvpBoard()
 	end
 	if stadiumRenderer then
         local rendered = stadiumRenderer:render({

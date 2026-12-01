@@ -294,7 +294,7 @@ local function assignMatchSlot(player, preferredTeam)
 		player.UserId, player.Name, player.DisplayName, slot,
 		slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", false
 	)
-	player:SetAttribute("SimpleSoccerInMatch", true)
+	player:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
 	if state.players and state.players[slot] then
 		RosterAllocator.activate(state.players[slot], player.UserId)
 		state.players[slot].isBot = false
@@ -748,6 +748,10 @@ local function newState(pairEnabled, crowdEnabled, legacyPhysicsEnabled, startWi
 		endRules = MatchRules2D.endConfig,
 	}) or nil
 	matchState = localMatch and localMatch.match or MatchRules2D.newMatch()
+	-- Keep lobby membership mutually exclusive with the active match, except during intermission.
+	for _, participant in pairs(participants) do
+		participant:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
+	end
 	matchAudioEvents = localMatch
 		and MatchAudioEvents.new(StadiumProfile2D, { ballSoundGate = BallSoundGate })
 		or nil
@@ -1420,7 +1424,14 @@ RunService.Heartbeat:Connect(function(dt)
 				currentInputs[1] = { x = 1, y = 0, kick = false }
 			end
 			currentInput = currentInputs[1]
+			local wasIntermission = matchState.phase == "finished"
 			local result = localMatch:step(currentInputs)
+			local isIntermission = result.phase == "finished"
+			if wasIntermission ~= isIntermission then
+				for _, participant in pairs(participants) do
+					participant:SetAttribute("SimpleSoccerInMatch", not isIntermission)
+				end
+			end
 			for slot, input in pairs(result.inputs) do
 				lastAppliedMasks[slot] = NetCodec.mask(input.x, input.y, input.kick)
 			end

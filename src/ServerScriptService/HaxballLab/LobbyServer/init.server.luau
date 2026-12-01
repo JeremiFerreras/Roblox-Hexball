@@ -41,7 +41,8 @@ local lastRequest = {}
 local stepDt = 1 / Profile.Simulation.tickRate.value
 local accumulator = 0
 local MAX_CATCH_UP = 8
--- Set by LabServer while a player holds a match slot: nobody is in the match and the lobby at once.
+-- LabServer clears this during intermission so match participants can enter the shared waiting room.
+-- It is restored when the next kickoff begins, which removes them from the room again.
 local IN_MATCH = "SimpleSoccerInMatch"
 
 local function ackOf(slot)
