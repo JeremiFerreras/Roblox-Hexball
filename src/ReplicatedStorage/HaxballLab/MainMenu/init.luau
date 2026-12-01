@@ -737,6 +737,10 @@ function MainMenu:showHome()
 	end
 	self.page = "home"
 	self.pageChangedAt = os.clock()
+	-- showTeams releases the preview renderer; recreate it before revealing the home page.
+	if not self.show or not self.renderer then
+		self:_startShowcase()
+	end
 	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 end
