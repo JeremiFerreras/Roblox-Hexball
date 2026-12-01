@@ -119,22 +119,45 @@ function Scenario.run(sim)
     sim:check("feed: awards work again after a match reset", #afterFresh == 1)
 
     -- Long Spanish event names must remain complete inside the 220 px feed width.
-    local textService = sim.server.service("TextService")
+    -- Match the deterministic TextService width model from sim/runtime/services.luau
+    -- without calling a server-side TextService instance from a client-GUI scenario.
+    local function estimatedTextWidth(text, size)
+        local units = 0
+        for _, codepoint in utf8.codes(text) do
+            local factor = 0.56
+            if codepoint == 32 then
+                factor = 0.32
+            elseif codepoint < 128 then
+                local character = string.char(codepoint)
+                if string.find("ilI.,'!:;|", character, 1, true) then
+                    factor = 0.28
+                elseif string.find("MW@#%&", character, 1, true) then
+                    factor = 0.82
+                elseif codepoint >= 65 and codepoint <= 90 then
+                    factor = 0.64
+                end
+            else
+                factor = 0.58
+            end
+            units += factor
+        end
+        return units * size
+    end
     for index, eventName in ipairs({ "Asistencia indirecta", "Cambio de orientación" }) do
         local sequence = 5 + index
         sendAward(stadiumEvent, desktop, sequence, eventName, index == 1 and 45 or 8)
         sim:run(0.25)
-        local feedContainer, currentRows = rows(sim, desktop)
+        local _, currentRows = rows(sim, desktop)
         local newest = currentRows[1]
         local card = newest and newest:FindFirstChild("Card")
         local panel = card and card:FindFirstChild("EventPanel")
         local label = panel and panel:FindFirstChild("EventName")
-        local bounds = textService:GetTextSize(eventName, label.TextSize, label.Font, feedContainer.AbsoluteSize)
         if label and card then
             local _, _, labelWidth = sim.layout.rect(label)
             local _, _, cardWidth = sim.layout.rect(card)
-            sim:check("feed: long label fits completely (" .. eventName .. ")", labelWidth + 0.1 >= bounds.X,
-                string.format("%.1f px available / %.1f px needed", labelWidth, bounds.X))
+            local neededWidth = estimatedTextWidth(eventName, label.TextSize)
+            sim:check("feed: long label fits completely (" .. eventName .. ")", labelWidth + 0.1 >= neededWidth,
+                string.format("%.1f px available / %.1f px needed", labelWidth, neededWidth))
             sim:check("feed: long label stays within the compact 220 px card", cardWidth <= 220,
                 string.format("card width %.1f", cardWidth))
         else
