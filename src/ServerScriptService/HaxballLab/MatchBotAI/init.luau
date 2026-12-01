@@ -22,7 +22,8 @@ local function capture(state,tick,match)
 	local players={}
 	for slot,p in ipairs(state.players or {}) do
 		if p.enabled~=false and p.ownerUserId~=nil then
-			players[slot]={slot=slot,team=p.team,x=p.x,y=p.y,vx=p.vx or 0,vy=p.vy or 0,radius=p.radius or 15}
+			players[slot]={slot=slot,team=p.team,isBot=p.isBot==true,x=p.x,y=p.y,
+				vx=p.vx or 0,vy=p.vy or 0,radius=p.radius or 15}
 		end
 	end
 	local b=state.ball
@@ -99,10 +100,12 @@ function BotAI:findPass(frame,me,mates,attack)
 			if progress>24 and d>=48 and d<=225 then
 				local _,space=closest(frame.players,{x=mate.x,y=mate.y},function(p)return p.team~=me.team end)
 				local score=progress-d*0.16+clamp(space,0,110)*0.22
+				-- Prefer involving a human teammate when the passing lane is comparable.
+				if not mate.isBot then score+=14 end
 				if space<28 then score-=(28-space)*1.4 end
 				if bestScore==nil or score>bestScore then
 					bestScore=score
-					best={x=mate.x+clamp((mate.vx or 0)*7,-24,24),y=mate.y+(mate.vy or 0)*5}
+					best={x=mate.x+clamp((mate.vx or 0)*7,-24,24),y=mate.y+(mate.vy or 0)*5,isBot=mate.isBot==true}
 				end
 			end
 		end
@@ -127,8 +130,9 @@ function BotAI:attack(frame,me,bot,attack,mates,opponents)
 		return self:approachBall(frame,me,bot,clamp(b.x+attack*48,-330,330),
 			clamp(b.y+side*(48+self:random(bot)*24),-142,142))
 	end
+	local humanPassBonus=pass and not pass.isBot and 0.14 or 0
 	if pass and passScore and passScore>28 and goalDistance>92
-		and self:random(bot)<clamp(0.22+(bot.skill-0.5)*0.9,0.15,0.31) then
+		and self:random(bot)<clamp(0.22+(bot.skill-0.5)*0.9+humanPassBonus,0.15,0.42) then
 		return self:approachBall(frame,me,bot,pass.x,pass.y)
 	end
 	if goalDistance<205 or (goalDistance<285 and (not pass or self:random(bot)<0.32)) then
@@ -175,54 +179,81 @@ function BotAI:decide(frame,bot)
 		local target=bot.restTarget
 		if not target or frame.tick >= (bot.restUntil or 0)
 			or dist(me.x-target.x,me.y-target.y)<12 then
-			target={x=-330+self:random(bot)*260,y=-100+self:random(bot)*200}
+			local attack=bot.team=="red" and 1 or -1
+			target={x=-attack*(120+self:random(bot)*130),y=-85+self:random(bot)*170}
 			bot.restTarget=target
 			bot.restUntil=frame.tick+45+math.floor(self:random(bot)*90)
 		end
 		local x,y=self:steer(me,target,bot,frame.tick)
 		return {x=x,y=y,kick=false}
 	end
-	if not frame.ball.enabled then return {x=0,y=0,kick=false} end
+	if not frame.ball.enabled or frame.phase~="playing" then return {x=0,y=0,kick=false} end
+
 	local team,attack=bot.team,bot.team=="red" and 1 or -1
 	local mates,opponents={},{}
 	for _,p in pairs(frame.players) do
 		if p.team==team then table.insert(mates,p) else table.insert(opponents,p) end
 	end
-	local _,mateDistance=closest(frame.players,frame.ball,function(p)return p.team==team and p.slot~=bot.slot end)
+	local nearestMate,mateDistance=closest(frame.players,frame.ball,
+		function(p)return p.team==team and p.slot~=bot.slot end)
+	local humanMate,humanMateDistance=closest(frame.players,frame.ball,
+		function(p)return p.team==team and p.slot~=bot.slot and not p.isBot end)
+	local myDistance=dist(frame.ball.x-me.x,frame.ball.y-me.y)
+	-- When a human is already close to the loose ball, let them make the play.
+	-- The bot opens a passing angle instead of racing its own teammate.
+	local humanHasPriority=humanMate~=nil and humanMateDistance<125
+		and humanMateDistance<=myDistance+24
 	local carrier,carrierDistance=closest(frame.players,frame.ball)
 	local ourPossession=carrier and carrier.team==team and carrierDistance<=38
 	local rivalPossession=carrier and carrier.team~=team and carrierDistance<=38
+
 	local scoreFor=frame.score[team] or 0
 	local other=team=="red" and "blue" or "red"
 	local scoreAgainst=frame.score[other] or 0
 	local danger=rivalPossession and frame.ball.x*attack<95 and 1 or 0
 	bot.pressure=clamp(bot.pressure*0.965+danger*0.035,0,1)
-	-- Gentle adaptive difficulty from score and pressure; no physical/stat advantage.
+	-- Opponent strength is a gentle, gradual adjustment (skill remains within ±0.06).
 	local desiredSkill=clamp(0.50+(scoreAgainst-scoreFor)*0.012+(bot.pressure-0.25)*0.10,0.44,0.56)
 	bot.skill+=(desiredSkill-bot.skill)*0.045
-	if frame.phase~="playing" then return {x=0,y=0,kick=false} end
+
 	if frame.kickoffTeam and frame.kickoffTeam~=team then
 		local x,y=self:steer(me,self:support(frame,me,bot,attack,nil),bot,frame.tick)
 		return {x=x,y=y,kick=false}
 	end
+
 	if ourPossession then
-		if carrier.slot==bot.slot then return self:attack(frame,me,bot,attack,mates,opponents) end
-		local x,y=self:steer(me,self:support(frame,me,bot,attack,carrier),bot,frame.tick)
+		if carrier.slot==bot.slot and not humanHasPriority then
+			return self:attack(frame,me,bot,attack,mates,opponents)
+		end
+		local supportCarrier=(humanHasPriority and humanMate) or carrier
+		local x,y=self:steer(me,self:support(frame,me,bot,attack,supportCarrier),bot,frame.tick)
 		return {x=x,y=y,kick=false}
 	end
+
 	if rivalPossession then
-		if mateDistance<carrierDistance*0.92 then
-			local x,y=self:steer(me,self:support(frame,me,bot,attack,carrier),bot,frame.tick)
+		-- Only the closest teammate presses the carrier. Other bots protect the
+		-- goal-side passing lane instead of collapsing onto the same opponent.
+		if mateDistance+10<myDistance then
+			local cover={
+				x=clamp(carrier.x-attack*78,-335,335),
+				y=clamp(carrier.y+bot.lane*66,-142,142),
+			}
+			local x,y=self:steer(me,cover,bot,frame.tick)
 			return {x=x,y=y,kick=false}
 		end
 		local x,y=self:defend(frame,me,bot,attack,carrier,mateDistance)
 		return {x=x,y=y,kick=false}
 	end
-	local myDistance=dist(frame.ball.x-me.x,frame.ball.y-me.y)
-	if mateDistance+4<myDistance then
-		local x,y=self:steer(me,self:support(frame,me,bot,attack,nil),bot,frame.tick)
+
+	if humanHasPriority then
+		local x,y=self:steer(me,self:support(frame,me,bot,attack,humanMate),bot,frame.tick)
 		return {x=x,y=y,kick=false}
 	end
+	if mateDistance+12<myDistance then
+		local x,y=self:steer(me,self:support(frame,me,bot,attack,nearestMate),bot,frame.tick)
+		return {x=x,y=y,kick=false}
+	end
+
 	local predicted={x=frame.ball.x+frame.ball.vx*3,y=frame.ball.y+frame.ball.vy*3}
 	local rival=closest(frame.players,frame.ball,function(p)return p.team~=team end)
 	if rival and dist(rival.x-frame.ball.x,rival.y-frame.ball.y)<90 then
