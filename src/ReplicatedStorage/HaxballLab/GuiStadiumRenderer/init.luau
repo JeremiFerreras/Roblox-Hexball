@@ -301,14 +301,14 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         local botTag = create(ui, "TextLabel", frame, {
             Name = "BotTag",
             AnchorPoint = ui.vector(0.5, 0.5),
-            Position = ui.scale(0.79, 0.14),
-            Size = ui.offset(18, 9),
-            BackgroundColor3 = colorFrom(ui, scene.palette, "ball"),
+            Position = ui.scale(0.5, 0.02),
+            Size = ui.offset(28, 12),
+            BackgroundColor3 = ui.color(25, 27, 29),
             BackgroundTransparency = 0.04,
             BorderSizePixel = 0,
             Text = "BOT",
-            TextColor3 = colorFrom(ui, scene.palette, "goal"),
-            TextSize = 7,
+            TextColor3 = colorFrom(ui, scene.palette, "ball"),
+            TextSize = 8,
             TextScaled = false,
             TextWrapped = false,
             Font = ui.boldFont,
@@ -532,6 +532,19 @@ function Renderer:render(frame, focus)
             local botVisible = actor.isBot == true
             if token.botTag.Visible ~= botVisible then
                 token.botTag.Visible = botVisible
+            end
+            -- Scale the floating BOT pill with the player token so it remains
+            -- legible without overwhelming the disc when the field is zoomed out.
+            local badgeWidth = math.max(15, math.min(28, diameter * 0.58))
+            local badgeHeight = math.max(8, math.min(12, diameter * 0.25))
+            local badgeTextSize = math.max(6, math.min(8, diameter * 0.17))
+            if token.botTagWidth ~= badgeWidth then
+                token.botTagWidth = badgeWidth
+                token.botTag.Size = self.ui.offset(badgeWidth, badgeHeight)
+            end
+            if token.botTagTextSize ~= badgeTextSize then
+                token.botTagTextSize = badgeTextSize
+                token.botTag.TextSize = badgeTextSize
             end
         end
     end
