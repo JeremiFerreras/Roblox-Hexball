@@ -185,6 +185,12 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
         points = points,
         total = record.points,
         awardSeq = self.awardSequence,
+        goals = record.goals,
+        assists = record.assists,
+        preAssists = record.preAssists,
+        passes = record.passes,
+        interceptions = record.interceptions,
+        defensiveActions = record.defensiveActions,
         tick = tick,
     }
 end
@@ -394,6 +400,12 @@ function Performance:Observe(result, state)
     local tick = state.tick or (state.coreWorld and state.coreWorld.tick) or 0
     local ball = state.ball
     local players = state.players or {}
+
+    -- Goal confirmation is emitted on the transition into goalPause. All other
+    -- non-playing phases (kickoff, intermission, finished) are deliberately scoreless.
+    if result.phase ~= "playing" and result.phase ~= "goalPause" then
+        return awards
+    end
 
     if self.pendingPass and tick - self.pendingPass.tick > self.tickRate * 4 then
         if self.pendingPass.opponentTouchSlot then
