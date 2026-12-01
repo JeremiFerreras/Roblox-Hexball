@@ -220,4 +220,28 @@ do
 	check("replacement: stale opponent deflection is discarded", performance.pendingPass == nil)
 end
 
+-- A departing human keeps their historical record but clears live state before a bot takes the slot.
+do
+	local performance = Performance.new(Profile)
+	performance:RegisterPlayer(101, "Human", "Human", 5, "blue", false)
+	performance.slotUsers[5] = 101
+	performance.lastPossessionSlot = 5
+	performance.lastPossessionTeam = "blue"
+	performance.possessionFrontier = 110
+	performance.dribbles[5] = { startX = 40, awarded = true }
+	performance.pendingPass = { passerSlot = 5, passerUserId = 101 }
+	performance.pendingShot = { shooterSlot = 5, shooterTeam = "blue" }
+	performance.passChain = {
+		{ passerSlot = 5, passerUserId = 101, receiverSlot = 1, receiverUserId = 201 },
+		{ passerSlot = 1, passerUserId = 201, receiverSlot = 5, receiverUserId = 101 },
+	}
+	performance:UnregisterSlot(5, 101)
+	check("replacement: departing human keeps history but clears live slot state",
+		performance.records[101] ~= nil and performance.slotUsers[5] == nil
+			and performance.lastPossessionSlot == nil and performance.lastPossessionTeam == nil
+			and performance.possessionFrontier == nil and performance.dribbles[5] == nil
+			and performance.pendingPass == nil and performance.pendingShot == nil
+			and #performance.passChain == 0)
+end
+
 print(string.format("PASS %d match bot checks", passed))

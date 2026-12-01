@@ -99,12 +99,12 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
 end
 
 function Performance:UnregisterSlot(slot, userId, removeRecord)
-    if self.slotUsers[slot] == userId then self.slotUsers[slot] = nil end
-    if removeRecord then
-        self.records[userId] = nil
-        self.cooldowns[userId] = nil
-        -- A replacement human inherits the physical slot, not the previous bot's
-        -- possession, dribble, pass, shot or scoring history.
+    local ownsSlot = self.slotUsers[slot] == userId
+    if ownsSlot then
+        self.slotUsers[slot] = nil
+        -- The departing player keeps their historical record unless explicitly
+        -- removed, but live state belongs to the slot and must not leak to its
+        -- next occupant (which may be a balancing bot).
         self.dribbles[slot] = nil
         if self.lastPossessionSlot == slot then
             self.lastPossessionSlot = nil
@@ -112,14 +112,25 @@ function Performance:UnregisterSlot(slot, userId, removeRecord)
             self.possessionFrontier = nil
         end
         if self.pendingPass and (
-            self.pendingPass.passerUserId == userId
-            or self.pendingPass.passerSlot == slot
+            self.pendingPass.passerSlot == slot
             or self.pendingPass.opponentTouchSlot == slot
         ) then
             self.pendingPass = nil
         end
         if self.pendingShot and self.pendingShot.shooterSlot == slot then
             self.pendingShot = nil
+        end
+        for index = #self.passChain, 1, -1 do
+            if self.passChain[index].passerSlot == slot or self.passChain[index].receiverSlot == slot then
+                table.remove(self.passChain, index)
+            end
+        end
+    end
+    if removeRecord then
+        self.records[userId] = nil
+        self.cooldowns[userId] = nil
+        if self.pendingPass and self.pendingPass.passerUserId == userId then
+            self.pendingPass = nil
         end
         for index = #self.passChain, 1, -1 do
             if self.passChain[index].passerUserId == userId or self.passChain[index].receiverUserId == userId then
