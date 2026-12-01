@@ -36,6 +36,10 @@ local stadiumEventRemote = requireRemote("StadiumEvent", "RemoteEvent")
 local stadiumCueRemote = requireRemote("StadiumCue", "UnreliableRemoteEvent")
 local processStadiumCue = nil
 local processStadiumEvent = nil
+local handlePerformanceMessage = nil
+local showPerformanceAward = nil
+local clearPerformanceFeed = nil
+local earlyPerformanceEvents = {}
 local earlyStadiumEvents = {}
 local processSnapshot = nil
 local processStatePacket = nil
@@ -193,6 +197,14 @@ settingsPanel:onToggle(function(isOpen)
     end
 end)
 processStadiumEvent = function(kind, payload)
+    if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" or kind == "performanceAward" then
+        if handlePerformanceMessage then
+            handlePerformanceMessage(kind, payload)
+        else
+            retainEarly(earlyPerformanceEvents, { kind = kind, payload = payload }, 64)
+        end
+        if kind ~= "matchSync" then return end
+    end
     local ok, failure = pcall(function()
         stadiumAudio:HandleEvent(kind, payload)
         chantDirector:HandleEvent(kind)
@@ -418,6 +430,114 @@ matchHud.IgnoreGuiInset = true
 matchHud.DisplayOrder = 20
 matchHud.Parent = player:WaitForChild("PlayerGui")
 matchHud.Enabled = false
+
+local TweenService = game:GetService("TweenService")
+local awardToastContainer = Instance.new("Frame")
+awardToastContainer.Name = "MatchAwardFeed"
+awardToastContainer.AnchorPoint = Vector2.new(1, 0)
+awardToastContainer.Position = UDim2.new(1, -16, 0, 84)
+awardToastContainer.Size = UDim2.fromOffset(238, 132)
+awardToastContainer.BackgroundTransparency = 1
+awardToastContainer.Parent = matchHud
+local awardToastLayout = Instance.new("UIListLayout")
+awardToastLayout.FillDirection = Enum.FillDirection.Vertical
+awardToastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+awardToastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+awardToastLayout.Padding = UDim.new(0, 5)
+awardToastLayout.Parent = awardToastContainer
+local awardToastSequence, lastSafePassToast = 0, -math.huge
+local function clearAwardFeed()
+    for _, child in ipairs(awardToastContainer:GetChildren()) do
+        if child:IsA("CanvasGroup") then child:Destroy() end
+    end
+end
+local function showAwardToast(award)
+    if award.eventName == "Pase seguro" then
+        local now = os.clock()
+        if now - lastSafePassToast < 4.5 then return end
+        lastSafePassToast = now
+    end
+    awardToastSequence += 1
+    local toast = Instance.new("CanvasGroup")
+    toast.Name = "Award_" .. tostring(awardToastSequence)
+    toast.LayoutOrder = -awardToastSequence
+    toast.Size = UDim2.new(1, 0, 0, 34)
+    toast.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
+    toast.BackgroundTransparency = 0.08
+    toast.GroupTransparency = 1
+    toast.BorderSizePixel = 0
+    toast.Parent = awardToastContainer
+    Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", toast)
+    stroke.Color = Color3.fromRGB(120, 153, 111)
+    stroke.Transparency = 0.55
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(0, 3, 1, -10)
+    accent.Position = UDim2.fromOffset(0, 5)
+    accent.BackgroundColor3 = Color3.fromRGB(133, 220, 139)
+    accent.BorderSizePixel = 0
+    accent.Parent = toast
+    local symbol = Instance.new("TextLabel")
+    symbol.BackgroundTransparency = 1
+    symbol.Position = UDim2.fromOffset(9, 0)
+    symbol.Size = UDim2.fromOffset(17, 34)
+    symbol.Font = Enum.Font.GothamBlack
+    symbol.Text = "✦"
+    symbol.TextSize = 13
+    symbol.TextColor3 = Color3.fromRGB(170, 224, 158)
+    symbol.Parent = toast
+    local eventLabel = Instance.new("TextLabel")
+    eventLabel.BackgroundTransparency = 1
+    eventLabel.Position = UDim2.fromOffset(28, 0)
+    eventLabel.Size = UDim2.new(1, -96, 1, 0)
+    eventLabel.Font = Enum.Font.GothamBold
+    eventLabel.Text = tostring(award.eventName or "Acción")
+    eventLabel.TextSize = 13
+    eventLabel.TextColor3 = Color3.fromRGB(244, 247, 232)
+    eventLabel.TextXAlignment = Enum.TextXAlignment.Left
+    eventLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    eventLabel.Parent = toast
+    local scoreBlock = Instance.new("Frame")
+    scoreBlock.AnchorPoint = Vector2.new(1, 0)
+    scoreBlock.Position = UDim2.new(1, 0, 0, 0)
+    scoreBlock.Size = UDim2.fromOffset(65, 34)
+    scoreBlock.BackgroundColor3 = Color3.fromRGB(44, 77, 51)
+    scoreBlock.BorderSizePixel = 0
+    scoreBlock.Parent = toast
+    Instance.new("UICorner", scoreBlock).CornerRadius = UDim.new(0, 8)
+    local scoreText = Instance.new("TextLabel")
+    scoreText.Size = UDim2.fromScale(1, 1)
+    scoreText.BackgroundTransparency = 1
+    scoreText.Font = Enum.Font.GothamBlack
+    scoreText.Text = "+" .. tostring(award.points or 0)
+    scoreText.TextSize = 14
+    scoreText.TextColor3 = Color3.fromRGB(119, 239, 148)
+    scoreText.Parent = scoreBlock
+    local scale = Instance.new("UIScale")
+    scale.Scale = 0.92
+    scale.Parent = toast
+    TweenService:Create(toast, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { GroupTransparency = 0 }):Play()
+    TweenService:Create(scale, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+    local rows = {}
+    for _, child in ipairs(awardToastContainer:GetChildren()) do
+        if child:IsA("CanvasGroup") then table.insert(rows, child) end
+    end
+    if #rows > 3 then
+        local oldest
+        for _, row in ipairs(rows) do
+            if not oldest or row.LayoutOrder > oldest.LayoutOrder then oldest = row end
+        end
+        if oldest and oldest ~= toast then oldest:Destroy() end
+    end
+    task.delay(2.35, function()
+        if toast.Parent then
+            TweenService:Create(toast, TweenInfo.new(0.28, Enum.EasingStyle.Quad), { GroupTransparency = 1 }):Play()
+            task.delay(0.3, function() if toast.Parent then toast:Destroy() end end)
+        end
+    end)
+end
+showPerformanceAward = showAwardToast
+
 local currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
 local function teamName(team)
     if currentTeamTheme == "blackWhite" then
@@ -516,6 +636,176 @@ local function makeLobbyPlaque(team, x)
 end
 makeLobbyPlaque("red", 0.43)
 makeLobbyPlaque("blue", 0.57)
+
+local mvpPanel = Instance.new("Frame")
+mvpPanel.Name = "MatchMVPBoard"
+mvpPanel.AnchorPoint = Vector2.new(1, 0)
+mvpPanel.Position = UDim2.new(1, -18, 0, 76)
+mvpPanel.Size = UDim2.fromOffset(274, 310)
+mvpPanel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
+mvpPanel.BackgroundTransparency = 0.06
+mvpPanel.BorderSizePixel = 0
+mvpPanel.Parent = lobbyGui
+Instance.new("UICorner", mvpPanel).CornerRadius = UDim.new(0, 12)
+local mvpStroke = Instance.new("UIStroke", mvpPanel)
+mvpStroke.Color = Color3.fromRGB(157, 181, 139)
+mvpStroke.Transparency = 0.42
+addLobbyScale(mvpPanel)
+local mvpTitle = Instance.new("TextLabel")
+mvpTitle.Position = UDim2.fromOffset(13, 8)
+mvpTitle.Size = UDim2.new(1, -26, 0, 23)
+mvpTitle.BackgroundTransparency = 1
+mvpTitle.Font = Enum.Font.GothamBlack
+mvpTitle.Text = "MVP DEL PARTIDO"
+mvpTitle.TextSize = 15
+mvpTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
+mvpTitle.TextXAlignment = Enum.TextXAlignment.Left
+mvpTitle.Parent = mvpPanel
+local mvpSubtitle = Instance.new("TextLabel")
+mvpSubtitle.Position = UDim2.fromOffset(13, 30)
+mvpSubtitle.Size = UDim2.new(1, -26, 0, 16)
+mvpSubtitle.BackgroundTransparency = 1
+mvpSubtitle.Font = Enum.Font.GothamMedium
+mvpSubtitle.Text = "CLASIFICACIÓN · PUNTOS DEL ENCUENTRO"
+mvpSubtitle.TextSize = 9
+mvpSubtitle.TextColor3 = Color3.fromRGB(172, 190, 166)
+mvpSubtitle.TextXAlignment = Enum.TextXAlignment.Left
+mvpSubtitle.Parent = mvpPanel
+local mvpRows = {}
+for index = 1, 8 do
+    local row = Instance.new("Frame")
+    row.Name = "Rank_" .. tostring(index)
+    row.Position = UDim2.fromOffset(9, 52 + (index - 1) * 30)
+    row.Size = UDim2.new(1, -18, 0, 26)
+    row.BackgroundColor3 = index == 1 and Color3.fromRGB(47, 71, 49) or Color3.fromRGB(34, 52, 40)
+    row.BackgroundTransparency = index == 1 and 0.05 or 0.28
+    row.BorderSizePixel = 0
+    row.Visible = false
+    row.Parent = mvpPanel
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    local rank = Instance.new("TextLabel")
+    rank.Position = UDim2.fromOffset(5, 0)
+    rank.Size = UDim2.fromOffset(22, 26)
+    rank.BackgroundTransparency = 1
+    rank.Font = Enum.Font.GothamBlack
+    rank.Text = tostring(index)
+    rank.TextSize = 12
+    rank.TextColor3 = index == 1 and Color3.fromRGB(160, 230, 150) or Color3.fromRGB(184, 198, 178)
+    rank.Parent = row
+    local name = Instance.new("TextLabel")
+    name.Position = UDim2.fromOffset(30, 0)
+    name.Size = UDim2.new(1, -132, 1, 0)
+    name.BackgroundTransparency = 1
+    name.Font = Enum.Font.GothamBold
+    name.Text = ""
+    name.TextSize = 12
+    name.TextColor3 = Color3.fromRGB(244, 247, 232)
+    name.TextXAlignment = Enum.TextXAlignment.Left
+    name.TextTruncate = Enum.TextTruncate.AtEnd
+    name.Parent = row
+    local team = Instance.new("TextLabel")
+    team.Position = UDim2.new(1, -101, 0, 0)
+    team.Size = UDim2.fromOffset(43, 26)
+    team.BackgroundTransparency = 1
+    team.Font = Enum.Font.GothamBold
+    team.Text = ""
+    team.TextSize = 9
+    team.Parent = row
+    local points = Instance.new("TextLabel")
+    points.AnchorPoint = Vector2.new(1, 0)
+    points.Position = UDim2.new(1, -7, 0, 0)
+    points.Size = UDim2.fromOffset(52, 26)
+    points.BackgroundTransparency = 1
+    points.Font = Enum.Font.GothamBlack
+    points.Text = ""
+    points.TextSize = 12
+    points.TextColor3 = Color3.fromRGB(119, 239, 148)
+    points.TextXAlignment = Enum.TextXAlignment.Right
+    points.Parent = row
+    mvpRows[index] = { frame = row, name = name, team = team, points = points }
+end
+
+local performancePlayers = {}
+local performanceRevision = 0
+local performanceSeenAwards = {}
+local renderedMvpRevision = -1
+local renderedMvpTheme = nil
+local function sortPerformancePlayers()
+    table.sort(performancePlayers, function(a, b)
+        if a.points ~= b.points then return a.points > b.points end
+        if (a.goals or 0) ~= (b.goals or 0) then return (a.goals or 0) > (b.goals or 0) end
+        if (a.assists or 0) ~= (b.assists or 0) then return (a.assists or 0) > (b.assists or 0) end
+        return a.userId < b.userId
+    end)
+end
+local function renderMvpBoard()
+    if renderedMvpRevision == performanceRevision and renderedMvpTheme == currentTeamTheme then return end
+    renderedMvpRevision = performanceRevision
+    renderedMvpTheme = currentTeamTheme
+    for index, widgets in ipairs(mvpRows) do
+        local record = performancePlayers[index]
+        widgets.frame.Visible = record ~= nil
+        if record then
+            widgets.name.Text = record.displayName or record.name or "Jugador"
+            widgets.team.Text = teamName(record.team)
+            if currentTeamTheme == "blackWhite" then
+                widgets.team.TextColor3 = record.team == "red"
+                    and Color3.fromRGB(199, 207, 195) or Color3.fromRGB(245, 247, 240)
+            else
+                widgets.team.TextColor3 = record.team == "red"
+                    and Color3.fromRGB(221, 143, 132) or Color3.fromRGB(150, 183, 224)
+            end
+            widgets.points.Text = "+" .. tostring(record.points or 0)
+        end
+    end
+end
+local function applyPerformanceSnapshot(snapshot)
+    table.clear(performancePlayers)
+    for _, record in ipairs(snapshot and snapshot.players or {}) do
+        table.insert(performancePlayers, table.clone(record))
+    end
+    sortPerformancePlayers()
+    performanceRevision += 1
+end
+local function clearPerformanceFeed()
+    table.clear(performanceSeenAwards)
+    lastSafePassToast = -math.huge
+    clearAwardFeed()
+end
+handlePerformanceMessage = function(kind, payload)
+    if not payload then return end
+    if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" then
+        applyPerformanceSnapshot(kind == "matchSync" and payload.performance or payload)
+        if kind == "performanceReset" then clearPerformanceFeed() end
+        return
+    end
+    if kind == "performanceAward" then
+        local sequence = payload.awardSeq
+        if sequence and performanceSeenAwards[sequence] then return end
+        if sequence then performanceSeenAwards[sequence] = true end
+        local record
+        for _, item in ipairs(performancePlayers) do
+            if item.userId == payload.userId then record = item; break end
+        end
+        if not record then
+            record = { userId = payload.userId, name = payload.playerName, displayName = payload.displayName,
+                team = payload.team, points = 0, goals = 0, assists = 0, preAssists = 0 }
+            table.insert(performancePlayers, record)
+        end
+        record.name = payload.playerName or record.name
+        record.displayName = payload.displayName or record.displayName
+        record.team = payload.team or record.team
+        record.points = payload.total or ((record.points or 0) + (payload.points or 0))
+        sortPerformancePlayers()
+        performanceRevision += 1
+        if payload.userId == player.UserId and showPerformanceAward then showPerformanceAward(payload) end
+    end
+end
+for _, event in ipairs(earlyPerformanceEvents) do
+    handlePerformanceMessage(event.kind, event.payload)
+end
+table.clear(earlyPerformanceEvents)
+
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
