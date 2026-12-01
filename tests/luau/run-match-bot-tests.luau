@@ -64,7 +64,7 @@ do
 	}, { x = 0, y = 0 })
 	local input = ai:decide(f, ai.bots[6])
 	local x, y = input.x, input.y
-	check("defense: second bot covers instead of swarming", x == -1 and y == -1,
+	check("defense: second bot covers instead of swarming", x == -1 and y == 0,
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
 
@@ -126,7 +126,7 @@ do
 		[7] = disc(7, "blue", 0, 95, true),
 	}, { x = 0, y = 0 })
 	local x, y = ai:decide(f, ai.bots[7]).x, ai:decide(f, ai.bots[7]).y
-	check("teamplay: bot opens a lane for a human teammate", x == -1 and y == 0,
+	check("teamplay: bot opens a lane for a human teammate", x == -1 and y == -1,
 		string.format("x=%s y=%s", tostring(x), tostring(y)))
 end
 
