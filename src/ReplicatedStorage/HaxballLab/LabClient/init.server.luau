@@ -448,10 +448,8 @@ awardFeedScale.Parent = awardToastContainer
 local function updateAwardFeedScale()
     local width = matchHud.AbsoluteSize.X
     local scale = width > 0 and math.clamp(width / 420, 0.75, 1) or 1
+    -- AnchorPoint.Y = 0 keeps the top edge at the safe-area offset while scaling.
     awardFeedScale.Scale = scale
-    -- UIScale also scales the Y offset around the container's top anchor.
-    -- Divide the logical offset so the physical safe-area margin stays constant.
-    awardToastContainer.Position = UDim2.new(1, -10, 0, (awardGuiInset.Y + 8) / scale)
 end
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
 updateAwardFeedScale()
