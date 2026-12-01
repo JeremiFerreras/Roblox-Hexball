@@ -423,6 +423,9 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
                 if flight.opponentTouchSlot ~= slot or heldLongEnough then
                     self:_finishInterception(flight, tick, awards)
                     self.pendingPass = nil
+                else
+                    -- Repeated solver contacts in the same tick are still just a deflection.
+                    deflectionOnly = true
                 end
             else
                 flight.deflected = true
