@@ -79,7 +79,11 @@ function BotAI:approachBall(frame,me,bot,targetX,targetY)
 	local x,y=self:steer(me,{x=b.x-ux*back,y=b.y-uy*back},bot,frame.tick)
 	local gap=dist(b.x-me.x,b.y-me.y)
 	local forward=(b.x-me.x)*ux+(b.y-me.y)*uy
-	local kick=gap<=me.radius+b.radius+4 and forward>2 and frame.tick>=bot.nextKick
+	local ballSpeed=dist(b.vx or 0,b.vy or 0)
+	local alreadyTravelling=forward>2 and ballSpeed>3.5
+		and (b.vx*ux+b.vy*uy)>2.8
+	local kick=gap<=me.radius+b.radius+4 and forward>2
+		and frame.tick>=bot.nextKick and not alreadyTravelling
 	if kick then bot.nextKick=frame.tick+KICK_RETRY end
 	return {x=x,y=y,kick=kick}
 end
@@ -223,6 +227,12 @@ function BotAI:decide(frame,bot)
 
 	if ourPossession then
 		if carrier.slot==bot.slot then
+			-- If the human is already close enough to contest the ball, give
+			-- them room rather than repeatedly tapping it away from their feet.
+			if humanMate and humanMateDistance<=52 then
+				local x,y=self:steer(me,self:support(frame,me,bot,attack,humanMate),bot,frame.tick)
+				return {x=x,y=y,kick=false}
+			end
 			return self:attack(frame,me,bot,attack,mates,opponents)
 		end
 		local supportCarrier=(humanHasPriority and humanMate) or carrier
