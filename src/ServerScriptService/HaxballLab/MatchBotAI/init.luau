@@ -121,11 +121,11 @@ function BotAI:attack(frame,me,bot,attack,mates,opponents)
 	local rival=closest(frame.players,b,function(p)return p.team~=me.team end)
 	local rivalGap=rival and dist(rival.x-b.x,rival.y-b.y) or math.huge
 	-- Occasional rebound or feint when the geometry/opponent suggests an opening.
-	if pass and math.abs(b.y)>82 and self:random(bot)<0.14 then
+	if pass and math.abs(b.y)>82 and self:random(bot)<0.06 then
 		local wallY=sign(b.y)*170
 		return self:approachBall(frame,me,bot,pass.x,2*wallY-pass.y)
 	end
-	if rival and rivalGap<88 and self:random(bot)<(0.16+bot.skill*0.12) then
+	if rival and rivalGap<88 and self:random(bot)<(0.06+bot.skill*0.04) then
 		local side=rival.y>=b.y and -1 or 1
 		return self:approachBall(frame,me,bot,clamp(b.x+attack*48,-330,330),
 			clamp(b.y+side*(48+self:random(bot)*24),-142,142))
@@ -136,7 +136,7 @@ function BotAI:attack(frame,me,bot,attack,mates,opponents)
 		return self:approachBall(frame,me,bot,pass.x,pass.y)
 	end
 	if goalDistance<205 or (goalDistance<285 and (not pass or self:random(bot)<0.32)) then
-		local noise=5+(0.56-bot.skill)*36
+		local noise=10+(0.56-bot.skill)*34
 		local shotY=clamp((self:random(bot)-0.5)*noise*2,-52,52)
 		return self:approachBall(frame,me,bot,goalX,shotY)
 	end
@@ -222,7 +222,7 @@ function BotAI:decide(frame,bot)
 	end
 
 	if ourPossession then
-		if carrier.slot==bot.slot and not humanHasPriority then
+		if carrier.slot==bot.slot then
 			return self:attack(frame,me,bot,attack,mates,opponents)
 		end
 		local supportCarrier=(humanHasPriority and humanMate) or carrier
