@@ -400,6 +400,7 @@ function Performance:Observe(result, state)
     local tick = state.tick or (state.coreWorld and state.coreWorld.tick) or 0
     local ball = state.ball
     local players = state.players or {}
+    local previousPossessionSlot = self.lastPossessionSlot
 
     -- Goal confirmation is emitted on the transition into goalPause. All other
     -- non-playing phases (kickoff, intermission, finished) are deliberately scoreless.
@@ -478,12 +479,15 @@ function Performance:Observe(result, state)
     for _, event in ipairs(result.physicsEvents or {}) do
         if event.kind == "discContact" and type(event.discA) == "number" and type(event.discB) == "number"
             and self.lastPossessionSlot then
-            local carrierSlot = self.lastPossessionSlot
+            local carrierSlot = previousPossessionSlot
             local tacklerSlot = event.discA == carrierSlot and event.discB
                 or event.discB == carrierSlot and event.discA
-            local carrier = players[carrierSlot]
+            local carrier = carrierSlot and players[carrierSlot]
             local tackler = tacklerSlot and players[tacklerSlot]
-            if carrier and tackler and carrier.team ~= tackler.team and ball then
+            -- The challenge only counts as won if the challenger actually takes the ball
+            -- during this same simulation tick.
+            if carrier and tackler and carrier.team ~= tackler.team and ball
+                and self.lastPossessionSlot == tacklerSlot then
                 local near = magnitude(ball.x - carrier.x, ball.y - carrier.y) <= 55
                 if near then
                     local tackle = self:_award(tacklerSlot, "Entrada ganada", Performance.Points.WonTackle, tick,
