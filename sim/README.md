@@ -17,7 +17,7 @@ Requisitos: `luau` 0.748; para las imágenes, Pillow, `ffmpeg` y (opcional) la f
 |---|---|---|
 | Física, reglas, partido, intermedio | Instancias, señales diferidas, `task`, atributos | Rendimiento en el motor de Roblox |
 | Red: códec, entradas, predicción, búfer | Remotos con latencia, fluctuación y pérdida | Protocolo y ancho de banda reales |
-| Menú, lobby, HUD, render 2D | Cálculo de posiciones y tamaños de la GUI | Dibujo exacto, fuentes, imágenes y avatares |
+| HUD del HUB 3D, menú y partido 2D | Árbol Parts/Models, R15 emulado y movimiento por frame | Render 3D real, iluminación, físicas del motor y apariencia R15 final |
 | Lógica de audio | Carga, duración y fin de cada `Sound` | Cómo suena |
 | Controles táctiles y de teclado | Pulsaciones y dedos de jugadores automáticos | Dispositivos reales, mando |
 
@@ -28,8 +28,8 @@ Detalles que conviene saber:
 
 - Los bytes de red son una estimación del contenido de cada mensaje.
 - El tiempo de CPU se mide en Luau fuera de Roblox: sirve para comparar entre commits, no como dato del juego.
-- Las capturas dibujan la interfaz calculada con Pillow (Montserrat en lugar de Gotham; los avatares son
-  una silueta).
+- Las capturas dibujan solo la interfaz 2D con Pillow (Montserrat en lugar de Gotham). El HUB 3D se
+  comprueba estructuralmente; el simulador no renderiza Parts ni la apariencia real de avatares R15.
 - `Random` es repetible pero no es el generador de Roblox; `math.random` usa el de Luau.
 - Los jugadores automáticos son sencillos: sirven para mover el partido, no para juzgar la jugabilidad.
 
@@ -50,7 +50,8 @@ tamaño) se lista en el informe sin fallar.
 
 | Nombre | Qué recorre |
 |---|---|
-| `smoke` | Carga, menú, configuración, JUGAR, VOLVER, LOBBY y un 1 contra 1 |
+| `smoke` | Carga, menú, configuración, HUB, JUGAR, selección de equipo y un 1 contra 1 |
+| `hub_world` | Curvas y simetría, 28 spawns, R15 emulado y movimiento suave |
 | `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
 | `bot_balance` | 1v0, movimiento, equilibrio automático, reemplazo humano y retirada de bots |

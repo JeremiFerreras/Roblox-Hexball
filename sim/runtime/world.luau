@@ -87,6 +87,25 @@ function World.new(sim, kind, options)
 	service("RunService")
 	service("Workspace")
 
+	-- Replicate the server-created Hub model into simulated client Workspaces.
+	if kind == "client" and sim.server then
+		local sourceHub = sim.server.service("Workspace"):FindFirstChild("SimpleSoccerHub")
+		if sourceHub then
+			local function copyTree(source, parent)
+				local original = record(source)
+				local copy = system.create(world, original.class, original.name)
+				local target = record(copy)
+				for key, value in pairs(original.props) do target.props[key] = value end
+				for key, value in pairs(original.attributes) do target.attributes[key] = value end
+				copy.Parent = parent
+				world.paths[system.fullName(copy)] = copy
+				for _, child in ipairs(original.children) do copyTree(child, copy) end
+				return copy
+			end
+			copyTree(sourceHub, service("Workspace"))
+		end
+	end
+
 	-- Globals the game's scripts see. Nothing from the simulator leaks in.
 	local task = scheduler:library(world)
 	local function robloxType(value)
@@ -112,7 +131,8 @@ function World.new(sim, kind, options)
 			new = function(className, parent)
 				local inst = system.create(world, className)
 				if className == "Sound" or className == "SoundGroup" or system.record(inst).def.isa.GuiBase2d
-					or system.record(inst).def.isa.UIBase or className == "BindableFunction" or className == "Folder"
+					or system.record(inst).def.isa.UIBase or system.record(inst).def.isa.BasePart
+					or className == "Model" or className == "BindableFunction" or className == "Folder"
 					or className == "Configuration" then
 					world.created = (world.created or 0) + 1
 				else

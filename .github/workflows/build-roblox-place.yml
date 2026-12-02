@@ -54,7 +54,12 @@ jobs:
                   names.setdefault(name, []).append(item)
 
           assert "SimpleSoccerGame" in names, "SimpleSoccerGame model/folder missing"
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance"):
+          player_config = json.loads(Path("src/Players/instance.json").read_text())
+          player_props = next(field["children"] for field in player_config["fields"] if field["tag"] == "Properties")
+          player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
+          assert player_values.get("MaxPlayersInternal") == "28"
+          assert player_values.get("PreferredPlayersInternal") == "28"
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "HubWorld", "HubServer", "HubPresentation", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance"):
               assert required in names, f"{required} missing from place XML"
 
           scripts = []
@@ -67,7 +72,7 @@ jobs:
                       None,
                   )
                   scripts.append((name, source.text if source is not None else None))
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer"):
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "HubWorld", "HubServer", "HubPresentation", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer"):
               assert any(name == required and source for name, source in scripts), (
                   f"{required} script source missing or empty"
               )

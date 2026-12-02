@@ -42,7 +42,8 @@ function Classes.build(types, enum)
 
 	-- Services ------------------------------------------------------------------
 	class("Players", "Instance", { LocalPlayer = NONE, CharacterAutoLoads = true }, { "PlayerAdded", "PlayerRemoving" })
-	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE }, { "Chatted" })
+	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE },
+		{ "Chatted", "CharacterAdded", "CharacterRemoving" })
 	class("PlayerGui", "Instance", { ScreenOrientation = NONE, CurrentScreenOrientation = NONE })
 	class("PlayerScripts", "Instance")
 	class("RunService", "Instance", {}, { "Heartbeat", "RenderStepped", "Stepped", "PreSimulation", "PostSimulation", "PreRender" })
@@ -62,6 +63,21 @@ function Classes.build(types, enum)
 		PlaybackRegion = types.NumberRange.new(0, 60000), SoundGroup = NONE, TimePosition = 0,
 		RollOffMaxDistance = 10000,
 	}, { "Ended", "Loaded", "Stopped", "Played" })
+
+	-- Structural 3D classes; the simulator verifies the tree and movement, not rendering.
+	class("Model", "Instance")
+	class("BasePart", "Instance", {
+		Anchored = false, CanCollide = true, CanTouch = true, CanQuery = true, CastShadow = true,
+		Position = types.Vector3.new(0, 0, 0), Size = types.Vector3.new(4, 1, 2),
+		Color = Color3.fromRGB(163, 162, 165), Transparency = 0,
+		Material = enum.Material.Plastic, TopSurface = enum.SurfaceType.Smooth,
+		BottomSurface = enum.SurfaceType.Smooth,
+	})
+	class("Part", "BasePart", { Shape = enum.PartType.Block })
+	class("Humanoid", "Instance", {
+		AutoRotate = true, WalkSpeed = 16, Health = 100, MaxHealth = 100,
+		RigType = enum.HumanoidRigType.R15,
+	}, { "Died", "Running", "Jumping", "StateChanged" })
 
 	-- GUI -----------------------------------------------------------------------
 	class("GuiBase2d", "Instance", { AutoLocalize = true })

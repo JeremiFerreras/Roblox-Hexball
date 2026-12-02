@@ -144,10 +144,12 @@
     "ReplicatedStorage/HaxballLab/LobbyClient",
     "ReplicatedStorage/HaxballLab/ShopCatalog",
     "ReplicatedStorage/HaxballLab/CosmeticArt",
-    "ReplicatedStorage/HaxballLab/ShopPanel"
+    "ReplicatedStorage/HaxballLab/ShopPanel",
+    "ReplicatedStorage/HaxballLab/HubPresentation"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

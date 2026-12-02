@@ -22,6 +22,10 @@ on:
       - "src/ReplicatedStorage/HaxballLab/ShowcasePhysics/**"
       - "tools/showcase_seal.*"
       - "src/ReplicatedStorage/HaxballLab/MainMenu/**"
+      - "src/ReplicatedStorage/HaxballLab/HubPresentation/**"
+      - "src/ServerScriptService/HaxballLab/HubWorld/**"
+      - "src/ServerScriptService/HaxballLab/HubServer/**"
+      - "src/Players/instance.json"
       - "src/ReplicatedStorage/HaxballLab/PredictionLab2D/**"
       - "src/ReplicatedStorage/HaxballLab/SnapshotBuffer/**"
       - "src/ReplicatedStorage/HaxballLab/LabClient/**"
@@ -129,6 +133,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import json
           client = Path("src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau").read_text()
           server = Path("src/ServerScriptService/HaxballLab/LabServer/init.server.luau").read_text()
           codec = Path("src/ReplicatedStorage/HaxballLab/NetCodec/init.luau").read_text()
@@ -140,6 +145,10 @@ jobs:
           match = Path("src/ServerScriptService/HaxballLab/LocalMatch2D/init.luau").read_text()
           profile_rules = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
           renderer = Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
+          hub_world = Path("src/ServerScriptService/HaxballLab/HubWorld/init.luau").read_text()
+          hub_server = Path("src/ServerScriptService/HaxballLab/HubServer/init.server.luau").read_text()
+          hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
+          players_config = json.loads(Path("src/Players/instance.json").read_text())
           assert "local studsPerUnit = StadiumProfile2D.Presentation.studsPerUnit" in client
           assert "SCALE\n)" not in client, "undefined legacy SCALE format argument remains"
           for remote in ("snapshotRemote.OnClientEvent:Connect", "stateStream.OnClientEvent:Connect", "controlRemote.OnClientEvent:Connect"):
@@ -252,6 +261,17 @@ jobs:
           print("PASS: server-authoritative match rewards and lobby-only USD wallet")
           print("PASS: robust join acknowledgement and Studio wallet synchronization")
           print("PASS: early event listeners, correct input path, 4v4 roster and 400-byte codec")
+          player_props = next(field["children"] for field in players_config["fields"] if field["tag"] == "Properties")
+          player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
+          assert player_values.get("MaxPlayersInternal") == "28"
+          assert player_values.get("PreferredPlayersInternal") == "28"
+          assert "LoadCharacterWithAvatarRulesAsync" in hub_server and "PlayerChoice" in hub_server
+          assert "Enum.PartType.Ball" in hub_world and "NorthArch" in hub_world and "WestArch" in hub_world
+          assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
+          menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("-- The home page's live demo")]
+          assert "self:_buildHubHome()" in menu_constructor
+          assert "self:_buildLobby()" not in menu_constructor and "self:_startShowcase()" not in menu_constructor
+          print("PASS: 28-player cap, R15 PlayerChoice, curved symmetry and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
 
