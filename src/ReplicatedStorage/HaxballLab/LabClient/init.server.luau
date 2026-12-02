@@ -1162,12 +1162,25 @@ processControlEvent = function(kind, nonce)
         networkMetrics:add("rttMs", sample * 1000)
         rtt = rtt == 0 and sample or rtt * 0.8 + sample * 0.2
     elseif kind == "joined" then
+        -- The acknowledgement already carries the authoritative slot. Do not make
+        -- the menu wait for the separate Snapshot RemoteEvent to establish ownership.
+        if type(nonce) == "number" then
+            ownSlot = nonce
+        end
         if mainMenu then
             mainMenu:onJoined()
         end
     elseif kind == "full" then
         if mainMenu then
             mainMenu:onFull()
+        end
+    elseif kind == "busy" then
+        if mainMenu then
+            mainMenu:onBusy()
+        end
+    elseif kind == "invalid" then
+        if mainMenu then
+            mainMenu:onRejected()
         end
     end
 end
