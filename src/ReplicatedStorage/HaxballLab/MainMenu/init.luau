@@ -167,6 +167,13 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	return item, colors
 end
 
+-- Kept dormant while the new room browser is being implemented; it documents the retired flow.
+function MainMenu:_legacyLobbyEntry()
+	if self:_mountLobby() and self.options.lobby then
+		self.options.lobby:enter()
+	end
+end
+
 function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
