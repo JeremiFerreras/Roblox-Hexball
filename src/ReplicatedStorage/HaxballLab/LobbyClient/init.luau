@@ -24,11 +24,12 @@ function Client.new(deps)
 		lastAuthorityAt = 0,
 		nextReadyAt = 0,
 		enteredAt = 0,
-		-- Callbacks the UI can set: onChanged(active), onFull(), onBusy(), onFailed(reason).
+		-- Callbacks the UI can set: onChanged(active), onFull(), onBusy(), onFailed(reason), onPlate(team).
 		onChanged = nil,
 		onFull = nil,
 		onBusy = nil,
 		onFailed = nil,
+		onPlate = nil,
 	}, Client)
 	self:_resetNet()
 	return self
@@ -171,6 +172,10 @@ function Client:handleControl(kind, value)
 		if self.entering then
 			self.entering = false
 			self:_notify("onFull")
+		end
+	elseif kind == "plate" then
+		if self.active and (value == "red" or value == "blue") then
+			self:_notify("onPlate", value)
 		end
 	elseif kind == "busy" then
 		if self.entering then

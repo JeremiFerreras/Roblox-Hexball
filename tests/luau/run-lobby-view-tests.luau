@@ -122,6 +122,26 @@ local courtRatio = (cs.ScaleX * 840) / (cs.ScaleY * 400)
 check("the drawn court keeps the match pitch proportions", math.abs(courtRatio - 740 / 340) < 0.08)
 check("the court is smaller than half the room width", cs.ScaleX < 0.5)
 
+-- Team plates ------------------------------------------------------------------------------------------------------
+local redPlate, bluePlate = find(root, "RedLobbyPlate"), find(root, "BlueLobbyPlate")
+check("both team plates exist on the floor", redPlate ~= nil and bluePlate ~= nil)
+check("the plates sit at the top centre, one on each side of the middle",
+	redPlate.Position.ScaleX < 0.5 and bluePlate.Position.ScaleX > 0.5 and redPlate.Position.ScaleY < 0.5
+		and math.abs((redPlate.Position.ScaleX + redPlate.Size.ScaleX) - (1 - bluePlate.Position.ScaleX)) < 1e-6)
+check("the plates have the same size", redPlate.Size.ScaleX == bluePlate.Size.ScaleX and redPlate.Size.ScaleY == bluePlate.Size.ScaleY)
+check("the plates are not drawn over the practice court",
+	redPlate.Position.ScaleY + redPlate.Size.ScaleY < find(root, "PracticeCourt").Position.ScaleY
+		or redPlate.Position.ScaleX + redPlate.Size.ScaleX < find(root, "PracticeCourt").Position.ScaleX)
+check("a plate says what to do", find(redPlate, "PlateHint").Text == "PISA PARA UNIRTE" and find(redPlate, "PlateCount").Text == "0 / 4")
+view:setPlates({
+	red = { name = "NEGRO", color = fakeUI.color(20, 20, 20), ink = fakeUI.color(240, 240, 240), text = "2 / 4", hint = "PISA PARA UNIRTE" },
+	blue = { name = "BLANCO", color = fakeUI.color(240, 240, 240), ink = fakeUI.color(20, 20, 20), text = "4 / 4", hint = "LLENO", enabled = false },
+})
+check("plates take the team theme and counts",
+	find(redPlate, "PlateName").Text == "NEGRO" and redPlate.BackgroundColor3.R == 20 and find(redPlate, "PlateCount").Text == "2 / 4"
+		and find(bluePlate, "PlateName").Text == "BLANCO")
+check("a full plate looks disabled", bluePlate.BackgroundTransparency > 0.2 and find(bluePlate, "PlateHint").Text == "LLENO")
+
 -- Rendering -------------------------------------------------------------------------------------------------------
 local function frameWith(ownerSlots, ball, goal)
 	local players = {}

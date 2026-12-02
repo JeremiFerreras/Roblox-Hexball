@@ -229,6 +229,8 @@ processStadiumCue = function(isKick, ballSpeed)
 end
 local stadiumRenderer = nil
 local mainMenu = nil
+local createMainMenu = nil
+local returnToLobby = nil
 -- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
 local lobbyClient = nil
 local LobbyViewModule = require(lab:WaitForChild("LobbyView"))
@@ -1183,6 +1185,10 @@ processControlEvent = function(kind, nonce)
         if mainMenu then
             mainMenu:onRejected()
         end
+    elseif kind == "matchLeft" then
+        if returnToLobby then
+            returnToLobby(type(nonce) == "table" and nonce or {})
+        end
     end
 end
 
@@ -1275,6 +1281,12 @@ else
         lobbyState.OnClientEvent:Connect(function(bytes)
             client:handleState(bytes)
         end)
+        client.onPlate = function(team)
+            -- Stepping on a team plate in the waiting room asks for a place on that side.
+            if mainMenu and not ownSlot then
+                mainMenu:chooseTeam(team)
+            end
+        end
         lobbyClient = client
     end)
     if not lobbyOk then
@@ -1296,6 +1308,7 @@ else
     end
 
     local MainMenu = require(lab:WaitForChild("MainMenu"))
+    createMainMenu = function()
     mainMenu = MainMenu.new({
         player = player,
         lobby = lobbyClient,
@@ -1321,6 +1334,8 @@ else
             controlRemote:FireServer("join", team, preference)
         end,
     })
+    end
+    createMainMenu()
     firstRenderReady = true
     setBootStage("READY", "Menú principal listo · simulación local preparada")
     lab:SetAttribute("ClientBootReady", true)
@@ -1527,6 +1542,47 @@ local function updateStatus(s)
 		shownPhase, shownTeam, shownSeconds, shownDetail, shownTheme = phase, team, seconds, detail, currentTeamTheme
 		matchStatus = matchStatusText(phase, team, seconds, detail)
 		statusLabel.Text = matchStatus
+	end
+end
+
+-- The match is over: the server took us out of it. Drop the match view and show the shared waiting
+-- room, where the team plates are the way back in.
+returnToLobby = function(result)
+	if ownSlot == nil and mainMenu then
+		return
+	end
+	ownSlot, latest, bootstrap = nil, nil, nil
+	lastAuthorityAt = 0
+	table.clear(delayedInputQueue)
+	lastSentX, lastSentY, lastSentKick = nil, nil, nil
+	resetInputs(nil, nil, 0)
+	presentation = SnapshotBuffer.new()
+	prediction = NetPrediction.new()
+	if stadiumRenderer and stadiumRenderer.gui then
+		stadiumRenderer.gui.Enabled = false
+	end
+	if matchHud then
+		matchHud.Enabled = false
+	end
+	if touchControls then
+		touchControls:setEnabled(false)
+	end
+	pcall(function()
+		player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Sensor
+	end)
+	if not createMainMenu then
+		return
+	end
+	createMainMenu()
+	local notice = "Pisa una placa de equipo para jugar otra vez"
+	if result.draw then
+		notice = "EMPATE " .. tostring(result.red or 0) .. " - " .. tostring(result.blue or 0) .. " · " .. notice
+	elseif result.winner then
+		notice = "GANA " .. string.upper(teamName(result.winner)) .. " " .. tostring(result.red or 0) .. " - "
+			.. tostring(result.blue or 0) .. " · " .. notice
+	end
+	if mainMenu then
+		mainMenu:showLobby(notice)
 	end
 end
 

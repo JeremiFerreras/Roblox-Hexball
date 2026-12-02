@@ -37,6 +37,23 @@ LobbyWorld.Court = {
 	goalDepth = 24,
 }
 
+-- Two team plates on the floor at the top centre. Standing on one for a moment joins that team's side
+-- of the match (red = the first team, blue = the second; the theme decides the colours).
+LobbyWorld.Plates = {
+	red = { minX = -125, maxX = -15, minY = 82, maxY = 142 },
+	blue = { minX = 15, maxX = 125, minY = 82, maxY = 142 },
+}
+
+-- "red", "blue" or nil: the plate under a disc centre.
+function LobbyWorld.plateAt(x, y)
+	for team, plate in pairs(LobbyWorld.Plates) do
+		if x >= plate.minX and x <= plate.maxX and y >= plate.minY and y <= plate.maxY then
+			return team
+		end
+	end
+	return nil
+end
+
 LobbyWorld.BallSpawn = { x = LobbyWorld.Court.centerX, y = LobbyWorld.Court.centerY }
 
 -- Eight waiting spots on the rug side of the room. A newcomer takes the freest one.

@@ -224,6 +224,51 @@ local function buildCourt(ui, room)
 	return nets
 end
 
+-- Team plates: stand on one to join that team's side of the match.
+local function buildPlates(ui, room)
+	local plates = {}
+	local defaults = {
+		red = { "ROJO", PITCH.red },
+		blue = { "AZUL", PITCH.blue },
+	}
+	for team, plate in pairs(LobbyWorld.Plates) do
+		local tag = team == "red" and "RedLobbyPlate" or "BlueLobbyPlate"
+		local base = defaults[team][2]
+		local frame = rect(ui, room, tag, plate.minX, plate.minY, plate.maxX, plate.maxY, base, 6, { corner = 0.12 })
+		local stroke = create(ui, "UIStroke", frame, {
+			Color = rgb(ui, PITCH.rim),
+			Thickness = 3,
+			ApplyStrokeMode = ui.strokeBorder,
+		})
+		local function labelAt(name, content, y1, y2, size)
+			return create(ui, "TextLabel", frame, {
+				Name = name,
+				AnchorPoint = ui.vector(0.5, 0.5),
+				Position = ui.scale(0.5, (y1 + y2) / 2),
+				Size = ui.scale(0.88, y2 - y1),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Text = content,
+				TextColor3 = rgb(ui, PITCH.ink),
+				TextScaled = true,
+				Font = ui.boldFont,
+				ZIndex = 7,
+			})
+		end
+		plates[team] = {
+			frame = frame,
+			stroke = stroke,
+			name = labelAt("PlateName", defaults[team][1], 0.1, 0.5),
+			count = labelAt("PlateCount", "0 / 4", 0.5, 0.74),
+			hint = labelAt("PlateHint", "PISA PARA UNIRTE", 0.76, 0.92),
+			ink = rgb(ui, PITCH.ink),
+			color = rgb(ui, base),
+			standing = false,
+		}
+	end
+	return plates
+end
+
 -- Moving parts ---------------------------------------------------------------------------------------------
 
 -- Same construction as GuiStadiumRenderer's player token: team fill, dark rim, avatar and slot number.
@@ -376,9 +421,31 @@ function View.new(host, options)
 	buildFloor(ui, self.container)
 	buildHeader(ui, self.container)
 	self.nets = buildCourt(ui, self.container)
+	self.plates = buildPlates(ui, self.container)
 	self.players = buildPlayers(ui, self.container)
 	self.ball = buildBall(ui, self.container)
 	return self
+end
+
+-- info[team] = { name, color, ink, text, hint, enabled } with colours as the UI layer's colour values.
+function View:setPlates(info)
+	for team, plate in pairs(self.plates) do
+		local data = info and info[team]
+		if data then
+			if data.color then plate.color = data.color end
+			if data.ink then plate.ink = data.ink end
+			plate.name.Text = data.name or plate.name.Text
+			plate.count.Text = data.text or plate.count.Text
+			plate.hint.Text = data.hint or plate.hint.Text
+			plate.enabled = data.enabled ~= false
+		end
+		plate.frame.BackgroundColor3 = plate.enabled == false and self.ui.color(105, 122, 100) or plate.color
+		plate.frame.BackgroundTransparency = plate.enabled == false and 0.35 or 0
+		for _, text in ipairs({ plate.name, plate.count, plate.hint }) do
+			text.TextColor3 = plate.ink
+		end
+		plate.stroke.Color = plate.ink
+	end
 end
 
 function View:setLocalSlot(slot)
@@ -420,6 +487,22 @@ function View:render(frame, now)
 			token.tag.BackgroundTransparency = isLocal and 0.15 or 0.4
 			token.body.Visible, token.shadow.Visible, token.tag.Visible = true, true, true
 			token.kickRing.Visible = data.kickHeld == true
+		end
+	end
+
+	-- A plate lights up while someone stands on it.
+	for team, plate in pairs(self.plates) do
+		local standing = false
+		for slot, data in pairs(frame.players or {}) do
+			if data.ownerUserId and LobbyWorld.plateAt(data.x, data.y) == team then
+				standing = true
+				break
+			end
+		end
+		if standing ~= plate.standing then
+			plate.standing = standing
+			plate.stroke.Thickness = standing and 6 or 3
+			plate.stroke.Color = standing and rgb(ui, PITCH.line) or plate.ink
 		end
 	end
 

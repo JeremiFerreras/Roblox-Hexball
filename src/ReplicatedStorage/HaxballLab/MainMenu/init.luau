@@ -340,29 +340,35 @@ function MainMenu:_lobbyNotice(message)
 	end
 end
 
--- Red/blue join buttons, equal size, in the top-left corner of the room (over the header band).
-function MainMenu:_buildLobbyCards(parent)
-	self.lobbyCards = {}
-	for _, team in ipairs({ "red", "blue" }) do
-		local style = TEAMS[team]
-		local x = team == "red" and 0.105 or 0.285
-		local card, colorState = button(parent, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate", "", x, 0.0625,
-			0.165, 0.098, { idle = style.color, hover = style.hover, pressed = style.color }, style.ink, 12)
-		card.ZIndex = 60
-		local stroke = outline(card, style.ink, 0.62, 2)
-		local teamName = label(card, "TeamName", style.name, 0.3, 0.5, 0.5, 0.62, style.ink, 24, Enum.Font.GothamBlack)
-		local count = label(card, "TeamCount", "0 / 4", 0.78, 0.3, 0.38, 0.36, style.ink, 16)
-		local action = label(card, "TeamAction", "UNIRME", 0.78, 0.72, 0.4, 0.3, style.ink, 13)
-		teamName.ZIndex, count.ZIndex, action.ZIndex = 61, 61, 61
-		self.lobbyCards[team] = { card = card, colorState = colorState, stroke = stroke, teamName = teamName,
-			count = count, action = action, players = team == "red" and (self.roster and self.roster.red or 0)
-				or (self.roster and self.roster.blue or 0),
-			bots = team == "red" and (self.roster and self.roster.redBots or 0)
-				or (self.roster and self.roster.blueBots or 0) }
-		card.Activated:Connect(function()
-			self:chooseTeam(team)
-		end)
+-- The two team plates are drawn by LobbyView on the floor; this keeps their counts and repaints them.
+function MainMenu:_initPlates()
+	local roster = self.roster or {}
+	self.lobbyCards = {
+		red = { players = roster.red or 0, bots = roster.redBots or 0 },
+		blue = { players = roster.blue or 0, bots = roster.blueBots or 0 },
+	}
+	self:_refreshPlates()
+end
+
+function MainMenu:_refreshPlates()
+	if not (self.lobbyView and self.lobbyView.setPlates) then
+		return
 	end
+	local info = {}
+	for team, entry in pairs(self.lobbyCards or {}) do
+		local style = TEAMS[team]
+		local full = entry.players >= 4 and (entry.bots or 0) == 0
+		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
+		info[team] = {
+			name = style.name,
+			color = style.color,
+			ink = style.ink,
+			text = tostring(entry.players) .. " / 4",
+			hint = self.pendingTeam == team and "ENTRANDO..." or (full and "LLENO" or (replaceBot and "PISA: CAMBIAR BOT" or "PISA PARA UNIRTE")),
+			enabled = not full,
+		}
+	end
+	self.lobbyView:setPlates(info)
 end
 
 function MainMenu:_mountLobby()
@@ -374,7 +380,7 @@ function MainMenu:_mountLobby()
 			ballRadius = lobby and lobby.ballRadius,
 		})
 		self.lobbyView = view
-		self:_buildLobbyCards(view.container)
+		self:_initPlates()
 		if lobby then
 			lobby:attachView(view)
 		end
@@ -628,25 +634,9 @@ function MainMenu:_refreshCards()
 		end
 	end
 	self.backButton.Visible = self.pendingTeam == nil
-	for team, entry in pairs(self.lobbyCards or {}) do
-		local style = TEAMS[team]
-		local full = entry.players >= 4 and (entry.bots or 0) == 0
-		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
-		entry.count.Text = tostring(entry.players) .. " / 4"
-		entry.card.Active = not full and self.pendingTeam == nil
-		entry.card.BackgroundColor3 = full and Palette.disabled or style.color
-		entry.teamName.Text = style.name
-		entry.teamName.TextColor3 = full and Palette.text or style.ink
-		entry.count.TextColor3 = full and Palette.text or style.ink
-		entry.action.TextColor3 = full and Palette.text or style.ink
-		entry.action.Text = self.pendingTeam == team and "ENTRANDO..." or (replaceBot and "CAMBIAR BOT" or (full and "LLENO" or "UNIRME"))
-		entry.stroke.Color = full and Palette.text or style.ink
-		entry.colorState.idle = style.color
-		entry.colorState.hover = style.hover
-		entry.colorState.pressed = style.color
-	end
-	if self.lobbyStatus then
-		self.lobbyStatus.Text = self.pendingTeam and "RESERVANDO TU PLAZA..." or ""
+	self:_refreshPlates()
+	if self.lobbyStatus and self.pendingTeam then
+		self.lobbyStatus.Text = "RESERVANDO TU PLAZA..."
 	end
 end
 
@@ -671,13 +661,7 @@ function MainMenu:setTheme(theme)
 		entry.colorState.hover = style.hover
 		entry.colorState.pressed = style.color
 	end
-	for team, entry in pairs(self.lobbyCards or {}) do
-		local style = TEAMS[team]
-		entry.card.BackgroundColor3 = style.color
-		entry.colorState.idle = style.color
-		entry.colorState.hover = style.hover
-		entry.colorState.pressed = style.color
-	end
+	self:_refreshPlates()
 	self:_paintGoalBanner()
 	if self.renderer and self.renderer.refreshTeamTheme then
 		-- Repaint the palette here too: the menu must not depend on which listener runs first.
@@ -715,13 +699,14 @@ function MainMenu:setRoster(red, blue, redBots, blueBots)
 	self:_refreshCards()
 end
 
-function MainMenu:showLobby()
+-- `notice` is shown over the room until something replaces it (e.g. the result of the match just played).
+function MainMenu:showLobby(notice)
 	if self.closed or self.page == "lobby" or self.pendingTeam then return end
 	self.page = "lobby"
 	self.pageChangedAt = os.clock()
 	if self.renderer then self.renderer:destroy(); self.renderer = nil end
 	self.show = nil
-	self.lobbyStatus.Text = ""
+	self.lobbyStatus.Text = type(notice) == "string" and notice or ""
 	self.lobbyPage.Visible = true
 	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
 	if self:_mountLobby() and self.options.lobby then

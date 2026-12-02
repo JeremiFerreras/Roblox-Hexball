@@ -167,12 +167,18 @@ jobs:
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
           assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.83' in main_menu
           assert 'self:showLobby()' in main_menu and '"LobbyPage"' in main_menu
-          assert 'RedLobbyPlate' in main_menu and 'BlueLobbyPlate' in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
           assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
+          # Joining is done by stepping on a team plate in the room (no join buttons); the match sends everybody back there.
+          assert '"RedLobbyPlate"' in lobby_view or 'RedLobbyPlate' in lobby_view
+          assert 'BlueLobbyPlate' in lobby_view and 'setPlates' in lobby_view and "_buildLobbyCards" not in main_menu
+          assert "_refreshPlates" in main_menu and "client.onPlate = function(team)" in client
+          assert '"plate", plate.team' in lobby_server and "PlateDwellTicks" in Path("src/ServerScriptService/HaxballLab/LobbyRoom/init.luau").read_text()
+          assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server
+          assert 'kind == "matchLeft"' in client and "returnToLobby" in client and "mainMenu:showLobby(notice)" in client
           # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
           assert "self:_mountLobby()" in main_menu and "options.lobby:enter()" in main_menu and "leaveLobby" in main_menu
           assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client

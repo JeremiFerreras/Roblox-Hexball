@@ -789,15 +789,8 @@ Players.PlayerAdded:Connect(onPlayerAdded)
 for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
-Players.PlayerRemoving:Connect(function(player)
-    walletWaitingForId[player] = nil
-    local walletProfile = walletProfiles[player.UserId]
-    if walletProfile and walletProfile.player == player then
-        walletProfile.player = nil
-    end
-	controlRequests[player.UserId] = nil
-	adminCommandTicks[player.UserId] = nil
-	teamPreferences[player.UserId] = nil
+-- Frees the match slot a human holds (leaving the server or going back to the waiting room).
+local function releaseMatchSlot(player)
 	participants[player.UserId] = nil
 	local slot = playerUserSlots[player.UserId]
 	if slot then
@@ -811,9 +804,43 @@ Players.PlayerRemoving:Connect(function(player)
 		lastCoreKickInputs[slot] = nil
 		touchingCoreBall[slot] = nil
 		if state.players and state.players[slot] then
-            RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
-        end
+			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+		end
 	end
+	return slot
+end
+
+-- Once the final result has been on screen for a moment, everybody goes back to the shared waiting
+-- room. Nobody is placed in the next match automatically: they pick a team plate there if they want in.
+local LOBBY_RETURN_TICKS = 360
+local lobbyReturnAt, lobbyReturnResult = nil, nil
+local function sendHumansToLobby(result)
+	for userId, player in pairs(table.clone(participants)) do
+		releaseMatchSlot(player)
+		teamPreferences[userId] = nil
+		if player.Parent then
+			player:SetAttribute("SimpleSoccerInMatch", nil)
+			controlRemote:FireClient(player, "matchLeft", {
+				winner = result and result.winner or nil,
+				draw = result and result.draw == true or false,
+				red = result and result.red or nil,
+				blue = result and result.blue or nil,
+			})
+		end
+	end
+	reconcileBots()
+end
+
+Players.PlayerRemoving:Connect(function(player)
+    walletWaitingForId[player] = nil
+    local walletProfile = walletProfiles[player.UserId]
+    if walletProfile and walletProfile.player == player then
+        walletProfile.player = nil
+    end
+	controlRequests[player.UserId] = nil
+	adminCommandTicks[player.UserId] = nil
+	teamPreferences[player.UserId] = nil
+	releaseMatchSlot(player)
 	if player == controlledPlayer then
 		controlledPlayer = nil
 		for _, candidate in Players:GetPlayers() do
@@ -1746,6 +1773,24 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 			network:epoch(matchId, localMatch.round, state.tick)
 			publishMatchAudio(result)
+			local restarted = false
+			for _, ruleEvent in ipairs(result.ruleEvents or {}) do
+				if ruleEvent.kind == "matchFinished" then
+					lobbyReturnAt = state.tick + LOBBY_RETURN_TICKS
+					lobbyReturnResult = {
+						winner = ruleEvent.winner,
+						draw = ruleEvent.draw,
+						red = state.score.red,
+						blue = state.score.blue,
+					}
+				elseif ruleEvent.kind == "matchStarted" then
+					restarted = true
+				end
+			end
+			if lobbyReturnAt and (state.tick >= lobbyReturnAt or restarted) then
+				lobbyReturnAt = nil
+				sendHumansToLobby(lobbyReturnResult)
+			end
 			if debugEnabled then
 				physicsStepInfo = recordCoreDiagnostics(result)
 			end
