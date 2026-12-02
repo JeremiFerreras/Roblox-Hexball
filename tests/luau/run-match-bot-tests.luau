@@ -245,6 +245,60 @@ do
 		string.format("receiver=%s passer=%s", tostring(ai.bots[2].role), tostring(ai.bots[1].role)))
 end
 
+-- Anti-loop: the presser does not change between near-equal runners, only for a clearly faster one.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	ai:AddBot(6, "blue", -6)
+	ai:AddBot(7, "blue", -7)
+	local function press(x5, x6, tick)
+		local f = frame({
+			[1] = disc(1, "red", 0, 0, false),
+			[5] = disc(5, "blue", x5, 0, true),
+			[6] = disc(6, "blue", x6, 0, true),
+			[7] = disc(7, "blue", 300, 60, true),
+		}, { x = 4, y = 0 }, tick)
+		ai:prepareFrame(f)
+		return f.plans.blue.pressSlot
+	end
+	local first = press(150, 130, 30)
+	local second = press(125, 130, 35)
+	local third = press(40, 130, 70)
+	check("anti-loop: presser is stable between near-equal runners", first == 6 and second == 6,
+		string.format("first=%s second=%s", tostring(first), tostring(second)))
+	check("anti-loop: a clearly faster teammate takes the press", third == 5, "third=" .. tostring(third))
+end
+
+-- Anti-loop: the side chosen to swing around the ball is kept, so the bot does not circle it.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local a = disc(1, "red", 10, 4, true)
+	local first = ai:approachBall(frame({ [1] = a }, { x = 0, y = 0 }), a, bot, 370, 0)
+	local b = disc(1, "red", 10, -2, true)
+	local second = ai:approachBall(frame({ [1] = b }, { x = 0, y = 0 }, 35), b, bot, 370, 0)
+	check("anti-loop: swing side does not flip while still level with the ball",
+		first.y > 0 and second.y > 0,
+		string.format("first y=%.2f second y=%.2f", first.y, second.y))
+end
+
+-- Anti-loop: a bot that chases a motionless ball without touching it switches to a direct charge.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local me = disc(1, "red", -20, 8, true)
+	local keptWaiting = true
+	for tick = 30, 55, 5 do
+		local r = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }, tick), me, bot, 370, 0)
+		if r.kick then keptWaiting = false end
+	end
+	local charge = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }, 60), me, bot, 370, 0)
+	check("anti-loop: no kick while the angle is wrong", keptWaiting)
+	check("anti-loop: a stalled chase ends in a charge that kicks", charge.kick == true)
+end
+
 -- Decision + command delays must prevent an instant zero-ping reaction.
 do
 	local ai = newAI()

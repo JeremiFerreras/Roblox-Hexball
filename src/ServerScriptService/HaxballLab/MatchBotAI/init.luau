@@ -23,6 +23,15 @@ local POSSESSION_MEMORY_RADIUS = 42
 local INTERCEPT_HORIZON = 48
 local INTERCEPT_SAMPLE_STEP = 1
 local KEEPER_BOX_DEPTH = 130
+-- Anti-loop tuning. Roles and approach sides are sticky so two bots (or a bot and a rival)
+-- cannot trade places every think, and a bot that makes no progress breaks the standoff.
+local ROLE_HOLD_TICKS = 30      -- the presser keeps the role at least this long
+local PRESS_SWITCH_MARGIN = 7   -- ...and then only changes for a clearly better runner
+local ENGAGE_EXIT = 26          -- extra range before a bot gives up a duel it started
+local SWING_EXIT_FORWARD = 14
+local SWING_HOLD_TICKS = 45
+local FRUSTRATION_TICKS = 30    -- chasing the ball this long without moving it = charge
+local CHARGE_TICKS = 24
 -- Waiting spots (progress along the attack axis, y) outside the 75-unit kickoff
 -- circle for the side that does not take the kickoff.
 local KICKOFF_SPOTS = { { -110, -72 }, { -110, 72 }, { -190, 0 }, { -245, 0 } }
@@ -169,6 +178,7 @@ function BotAI.new(profile, deps)
 		nextTeamThink = 0,
 		thinkSeed = 9176,
 		possessionMemory = nil,
+		teamState = { red = {}, blue = {} },
 		playerAcceleration = acceleration,
 		playerKickAcceleration = playerPhysics.kickAcceleration or acceleration,
 		playerDamping = damping,
@@ -221,6 +231,11 @@ end
 
 function BotAI:RemoveBot(slot)
 	self.bots[slot] = nil
+	for _, state in pairs(self.teamState) do
+		if state.pressSlot == slot then
+			state.pressSlot = nil
+		end
+	end
 	for _, observation in pairs(self.history) do
 		if observation.players then
 			observation.players[slot] = nil
@@ -237,6 +252,7 @@ function BotAI:Reset()
 	self.nextTeamThink = 0
 	self.thinkSeed = 9176
 	self.possessionMemory = nil
+	self.teamState = { red = {}, blue = {} }
 end
 
 function BotAI:random(bot)
@@ -605,18 +621,22 @@ function BotAI:teamPlan(frame, team, attack)
 	-- The keeper owns any loose or own ball inside the box when it can win the
 	-- race; nobody else is sent into the same crowded corner.
 	local keeperEngaged = false
+	local sticky = self.teamState[team]
+	local wasEngaged = sticky.keeperEngaged == true
 	if keeperSlot and not rivalHasBall then
 		local keeper = frame.players[keeperSlot]
 		local ballDepth = (frame.ball.x - ownGoalX) * attack
-		if keeper and ballDepth < KEEPER_BOX_DEPTH and math.abs(frame.ball.y) < 115 then
+		if keeper and ballDepth < KEEPER_BOX_DEPTH + (wasEngaged and 20 or 0)
+			and math.abs(frame.ball.y) < 115 + (wasEngaged and 15 or 0) then
 			local keeperGap = dist(keeper.x - frame.ball.x, keeper.y - frame.ball.y)
 			local rivalGap = math.huge
 			for _, opponent in ipairs(opponents) do
 				rivalGap = math.min(rivalGap, dist(opponent.x - frame.ball.x, opponent.y - frame.ball.y))
 			end
-			keeperEngaged = keeperGap <= rivalGap + 10
+			keeperEngaged = keeperGap <= rivalGap + (wasEngaged and 25 or 10)
 		end
 	end
+	sticky.keeperEngaged = keeperEngaged
 
 	local pressCandidate, pressTarget, pressTick, pressEta
 	local bestPressScore = math.huge
@@ -641,6 +661,36 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
+	-- Sticky press: the current presser keeps the job for a while and is replaced only by a
+	-- clearly faster teammate. Without this two similar runners swap press/cover every think,
+	-- which looks like one bot walking up to the ball and away again.
+	if pressCandidate and sticky.pressSlot and sticky.pressSlot ~= pressCandidate.slot then
+		local incumbent
+		for _, player in ipairs(bots) do
+			if player.slot == sticky.pressSlot and player.slot ~= keeperSlot then
+				incumbent = player
+			end
+		end
+		if incumbent then
+			local target, sampleTick, eta = self:findInterception(frame, incumbent)
+			local score = eta + sampleTick * 0.035
+			local margin = (frame.tick - (sticky.pressSince or -1000) < ROLE_HOLD_TICKS)
+				and math.huge or PRESS_SWITCH_MARGIN
+			if score <= bestPressScore + margin then
+				pressCandidate, pressTarget, pressTick, pressEta = incumbent, target, sampleTick, eta
+				bestPressScore = score
+			end
+		end
+	end
+	if pressCandidate then
+		if sticky.pressSlot ~= pressCandidate.slot then
+			sticky.pressSlot = pressCandidate.slot
+			sticky.pressSince = frame.tick
+		end
+	else
+		sticky.pressSlot = nil
+	end
+
 	-- Let a human take the interception when their estimated arrival is close
 	-- to or faster than the bot's. A human already moving to the ball should
 	-- not have a bot cut across their line.
@@ -660,9 +710,10 @@ function BotAI:teamPlan(frame, team, attack)
 	end
 
 	if humanPressSlot and humanBestDistance <= PRESSURE_RADIUS + 25
-		and (pressEta == nil or humanBestEta <= pressEta + 6) then
+		and (pressEta == nil or humanBestEta <= pressEta + (sticky.humanPriority and 14 or 6)) then
 		humanHasPriority = true
 	end
+	sticky.humanPriority = humanHasPriority
 
 	local pressSlot = nil
 	if frame.possessionTeam ~= team and not humanHasPriority and pressCandidate then
@@ -765,8 +816,22 @@ function BotAI:steer(me, target, bot, tick)
 	return inputX, inputY
 end
 
-function BotAI:moveTo(frame, me, bot, target, spacingStrength)
+-- smooth (0..1, default 0.55): low-pass on the destination so small changes between thinks
+-- do not make the bot twitch; 1 follows the target exactly (keeper, pass receiver).
+function BotAI:moveTo(frame, me, bot, target, spacingStrength, smooth)
 	local spaced = self:separateTarget(frame, me, target, spacingStrength or 1)
+	smooth = smooth or 0.55
+	local last = bot.lastMoveTarget
+	if smooth < 1 and last and frame.tick - (bot.lastMoveTick or -100) <= 12 then
+		local sx = last.x + (spaced.x - last.x) * smooth
+		local sy = last.y + (spaced.y - last.y) * smooth
+		if dist(sx - last.x, sy - last.y) < 5 then
+			sx, sy = last.x, last.y
+		end
+		spaced = { x = sx, y = sy }
+	end
+	bot.lastMoveTarget = spaced
+	bot.lastMoveTick = frame.tick
 	local x, y = self:steer(me, spaced, bot, frame.tick)
 	return { x = x, y = y, kick = false }
 end
@@ -782,28 +847,69 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	if ux == 0 and uy == 0 then
 		ux = me.team == "red" and 1 or -1
 	end
+	local attackDir = me.team == "red" and 1 or -1
 
 	local back = me.radius + ball.radius + 2
 	local dx, dy = ball.x - me.x, ball.y - me.y
 	local gap = dist(dx, dy)
 	local forward = dx * ux + dy * uy
 	local lateral = math.abs(dx * uy - dy * ux)
+	local reach = me.radius + ball.radius + 4
+
+	local rivalGap = math.huge
+	for _, other in pairs(frame.players) do
+		if other.team ~= me.team then
+			rivalGap = math.min(rivalGap, dist(other.x - ball.x, other.y - ball.y))
+		end
+	end
+	local contested = rivalGap < 48
+
+	-- Frustration: chasing the ball for a while without ever moving it (orbiting it, or a
+	-- standoff with a rival that wants the opposite side) triggers a short direct charge.
+	if gap < 90 then
+		if not bot.chaseStart or frame.tick - (bot.lastApproachTick or -100) > 15 then
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		end
+		bot.lastApproachTick = frame.tick
+		if dist(ball.x - bot.chaseBallX, ball.y - bot.chaseBallY) > 30 then
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		elseif frame.tick - bot.chaseStart >= FRUSTRATION_TICKS then
+			bot.chargeUntil = frame.tick + CHARGE_TICKS
+			bot.swingSide = nil
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		end
+	else
+		bot.chaseStart = nil
+	end
+	local charging = bot.chargeUntil ~= nil and frame.tick < bot.chargeUntil
+
+	-- A bot level with or past the ball swings around it first. The side is chosen once and
+	-- kept until the bot is clearly behind the ball, so it cannot flip sides and circle.
+	if bot.swingSide ~= nil and (forward >= SWING_EXIT_FORWARD or frame.tick > (bot.swingUntil or 0)) then
+		bot.swingSide = nil
+	end
+	if bot.swingSide == nil and forward < 4 and not charging then
+		local cross = dx * uy - dy * ux
+		bot.swingSide = cross > 0.5 and 1 or cross < -0.5 and -1 or (me.slot % 2 == 0 and 1 or -1)
+		bot.swingUntil = frame.tick + SWING_HOLD_TICKS
+	end
 
 	local target
-	if forward < 8 then
-		local cross = dx * uy - dy * ux
-		local side = cross > 0.5 and 1 or cross < -0.5 and -1 or (me.slot % 2 == 0 and 1 or -1)
+	if charging then
+		target = { x = ball.x - ux * 4, y = ball.y - uy * 4 }
+	elseif bot.swingSide ~= nil then
+		local side = bot.swingSide
 		local swing = me.radius + ball.radius + 14
 		target = {
 			x = clamp(ball.x - uy * side * swing - ux * (back - 11), -self.playerBoundX, self.playerBoundX),
 			y = clamp(ball.y + ux * side * swing - uy * (back - 11), -self.playerBoundY, self.playerBoundY),
 		}
 	else
-		-- Do not apply teammate repulsion to this precision point. Moving it sideways
-		-- can put the bot outside the kick cone and start a repeated orbit around the ball.
+		-- No teammate repulsion here: moving this precision point sideways can put the bot
+		-- outside the kick cone and start a repeated orbit around the ball.
 		target = {
-			x = ball.x - ux * back,
-			y = ball.y - uy * back,
+			x = clamp(ball.x - ux * back, -self.playerBoundX, self.playerBoundX),
+			y = clamp(ball.y - uy * back, -self.playerBoundY, self.playerBoundY),
 		}
 	end
 
@@ -811,14 +917,23 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
 		and ((ball.vx or 0) * ux + (ball.vy or 0) * uy) > 2.8
 
-	local aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
-	local kick = gap <= me.radius + ball.radius + 4
+	local aligned
+	if charging then
+		-- Any contact that does not send the ball back towards our own goal.
+		aligned = gap > 1e-6 and (dx * attackDir) >= -0.3 * gap
+	elseif contested then
+		aligned = forward > 6 and lateral <= forward * 0.6
+	else
+		aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
+	end
+	local kick = gap <= reach
 		and aligned
 		and frame.tick >= bot.nextKick
-		and not alreadyTravelling
+		and (charging or not alreadyTravelling)
 
 	if kick then
 		bot.nextKick = frame.tick + KICK_RETRY
+		bot.chaseStart = nil
 	end
 
 	local x, y = self:steer(me, target, bot, frame.tick)
@@ -883,7 +998,7 @@ function BotAI:keeperPlay(frame, me, bot, attack, plan)
 		return self:keeperClear(frame, me, bot, attack, plan)
 	end
 	local x, y = self:keeperSpot(frame, me, attack)
-	return self:moveTo(frame, me, bot, { x = x, y = y }, 0.2)
+	return self:moveTo(frame, me, bot, { x = x, y = y }, 0.2, 1)
 end
 
 -- Formation spot while the other side takes the kickoff (outside the centre circle).
@@ -1208,23 +1323,26 @@ end
 function BotAI:looseBallPlay(frame, me, bot, attack, plan)
 	local intercept = plan.pressTarget or frame.ball
 	local currentGap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
-	local contestRange = me.radius + frame.ball.radius + 10
+	local contestRange = me.radius + frame.ball.radius + 10 + (bot.engaged and ENGAGE_EXIT or 0)
 
 	-- Get to the predicted crossing point first. Once close enough to contest
 	-- the actual ball, line up a deliberate clearance/pass/shot.
-	if currentGap <= contestRange then
+	bot.engaged = currentGap <= contestRange
+	if bot.engaged then
 		-- Once the presser reaches a loose ball, use the same pass/shot/dribble
 		-- decision tree as a controlled carrier instead of always clearing blindly.
 		return self:attack(frame, me, bot, attack, plan.members, plan.opponents)
 	end
 
-	return self:moveTo(frame, me, bot, intercept, 0.35)
+	return self:moveTo(frame, me, bot, intercept, 0.35, 0.75)
 end
 
 function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	local target = self:pressTarget(frame, me, bot, attack, carrier)
 	local gap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
-	if gap <= me.radius + frame.ball.radius + 18 then
+	local engageRange = me.radius + frame.ball.radius + 18 + (bot.engaged and ENGAGE_EXIT or 0)
+	bot.engaged = gap <= engageRange
+	if bot.engaged then
 		local goals = self.profile.Goals
 		local ownGoalX = attack == 1 and goals.leftX or goals.rightX
 		local ownDepth = (frame.ball.x - ownGoalX) * attack
@@ -1236,7 +1354,7 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 		local shotY, _, _, goalX = self:selectShot(frame, me, attack, plan.opponents)
 		return self:approachBall(frame, me, bot, goalX, shotY)
 	end
-	return self:moveTo(frame, me, bot, target, 0.35)
+	return self:moveTo(frame, me, bot, target, 0.35, 0.75)
 end
 
 function BotAI:decide(frame, bot)
@@ -1291,6 +1409,9 @@ function BotAI:decide(frame, bot)
 	local isKeeper = plan.keeperSlot == bot.slot
 	local isPresser = plan.pressSlot == bot.slot
 	local isCarrier = ourPossession and carrier and carrier.slot == bot.slot
+	if not isPresser and not isCarrier then
+		bot.engaged = false
+	end
 	local pendingPass = bot.attackIntent and bot.attackIntent.kind == "pass"
 		and frame.tick <= (bot.attackIntentUntil or 0)
 	local receiverHasBall = pendingPass and carrier
@@ -1330,7 +1451,7 @@ function BotAI:decide(frame, bot)
 	if plan.passReceiverSlot == bot.slot and not isKeeper and not rivalPossession then
 		bot.role = "receive"
 		local intercept = self:findInterception(frame, me)
-		return self:moveTo(frame, me, bot, intercept, 0.18)
+		return self:moveTo(frame, me, bot, intercept, 0.18, 1)
 	end
 
 	if ourPossession then
