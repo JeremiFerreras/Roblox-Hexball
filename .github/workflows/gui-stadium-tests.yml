@@ -224,7 +224,18 @@ jobs:
           assert 'label(page, "LobbyMoney"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
           assert 'Name = "LobbyWalletBalance"' in client and "lobbyWalletLabel.Parent = lobbyGui" in client
           assert "player = player," in client
+          # Wallet sync must use the Player instance so negative Studio UserIds also update.
+          assert "local target = profile and profile.player" in server
+          assert "Players:GetPlayerByUserId(userId)" not in server
+          # A successful slot allocation is acknowledged before optional sync work can fail.
+          join_handler = server[server.index("controlRemote.OnServerEvent:Connect"):]
+          assert "pcall(assignMatchSlot, player, nonce)" in join_handler
+          assert join_handler.index('controlRemote:FireClient(player, "joined", slot)') < join_handler.index("reconcileBots()")
+          # The starting wallet value is displayed as $0 rather than a loading placeholder.
+          assert '"💵 CARGANDO..."' not in client and '"💵 CARGANDO..."' not in main_menu
+          assert "formatWalletMoney(balance)" in client and "formatMoney(balance)" in main_menu
           print("PASS: server-authoritative match rewards and lobby-only USD wallet")
+          print("PASS: robust join acknowledgement and Studio wallet synchronization")
           print("PASS: early event listeners, correct input path, 4v4 roster and 400-byte codec")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
