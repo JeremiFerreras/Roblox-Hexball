@@ -779,11 +779,12 @@ walletStroke.Transparency = 0.35
 addLobbyScale(lobbyWalletLabel)
 
 local function refreshLobbyWallet()
-    if player:GetAttribute("SimpleSoccerMoneyReady") ~= true then
-        lobbyWalletLabel.Text = "💵 CARGANDO..."
-    else
-        lobbyWalletLabel.Text = "💵 $" .. formatWalletMoney(player:GetAttribute("SimpleSoccerMoney"))
+    -- Money starts at zero, so the lobby never needs a blocking "loading" label.
+    local balance = player:GetAttribute("SimpleSoccerMoney")
+    if type(balance) ~= "number" then
+        balance = 0
     end
+    lobbyWalletLabel.Text = "💵 $" .. formatWalletMoney(balance)
 end
 player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(refreshLobbyWallet)
 player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshLobbyWallet)
