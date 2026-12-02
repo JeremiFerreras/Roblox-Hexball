@@ -162,7 +162,7 @@ jobs:
           assert "task.wait(0.1)" not in boot, "boot screen must not poll attributes"
           assert "Set3dRenderingEnabled(false)" in client and "clampCamera" in Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
           assert "EnableSimpleSoccerDiagnostics" in client and "EnableSimpleSoccerDiagnostics" in server
-          assert 'controlRemote:FireServer("join", team, preference)' in client and 'assignMatchSlot(player, nonce)' in server
+          assert 'controlRemote:FireServer("join", team, preference)' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
           assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.83' in main_menu
