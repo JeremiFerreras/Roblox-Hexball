@@ -35,6 +35,7 @@ local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local matchPerformance = MatchPerformance.new(StadiumProfile2D)
 local walletStore = DataStoreService:GetDataStore("SimpleSoccerWallet_v1")
 local walletProfiles = {}
+local walletWaitingForId = {}
 local paidMatchTransactions = {}
 local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
 
@@ -58,6 +59,20 @@ end
 
 local function startWalletLoad(player)
     local userId = player.UserId
+    if userId == 0 then
+        if walletWaitingForId[player] then return end
+        walletWaitingForId[player] = true
+        task.spawn(function()
+            while player.Parent == Players and player.UserId == 0 do
+                task.wait()
+            end
+            walletWaitingForId[player] = nil
+            if player.Parent == Players then
+                startWalletLoad(player)
+            end
+        end)
+        return
+    end
     local existing = walletProfiles[userId]
     if existing then
         if existing.loaded then
@@ -66,10 +81,25 @@ local function startWalletLoad(player)
         return
     end
 
-    local profile = { balance = 0, loaded = false, pendingRewards = {}, queuedTransactions = {}, saving = false }
+    local profile = {
+        balance = 0,
+        loaded = false,
+        pendingRewards = {},
+        queuedTransactions = {},
+        saving = false,
+        persistent = userId > 0 and userId % 1 == 0,
+    }
     walletProfiles[userId] = profile
     player:SetAttribute("SimpleSoccerMoney", 0)
     player:SetAttribute("SimpleSoccerMoneyReady", false)
+
+    -- Studio multi-client players use negative IDs. Keep their wallets session-only;
+    -- those synthetic accounts must never create persistent DataStore records.
+    if not profile.persistent then
+        profile.loaded = true
+        syncWalletAttributes(userId)
+        return
+    end
 
     task.spawn(function()
         local lastFailure
@@ -184,6 +214,12 @@ local function awardWallet(userId, amount, transactionId)
             task.wait(0.05)
         end
         if profile.queuedTransactions[transactionId] then
+            return
+        end
+        if not profile.persistent then
+            profile.queuedTransactions[transactionId] = true
+            profile.balance += amount
+            syncWalletAttributes(userId)
             return
         end
 
@@ -456,6 +492,12 @@ local function assignMatchSlot(player, preferredTeam)
 			state.players[slot].isBot = false
 		end
 	end
+	local playerDisc = state.players and state.players[slot]
+	if not playerDisc then return nil end
+	-- Activate before reserving the slot in the roster tables. If activation fails,
+	-- the player must not be left as a phantom participant who can never receive a snapshot.
+	RosterAllocator.activate(playerDisc, player.UserId)
+	playerDisc.isBot = false
 	playerUserSlots[player.UserId] = slot
 	slotUserIds[slot] = player.UserId
 	participants[player.UserId] = player
@@ -465,10 +507,6 @@ local function assignMatchSlot(player, preferredTeam)
         localMatch ~= nil and localMatch.elapsedTicks == 0 and matchState.phase == "kickoff"
 	)
 	player:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
-	if state.players and state.players[slot] then
-		RosterAllocator.activate(state.players[slot], player.UserId)
-		state.players[slot].isBot = false
-	end
 	network:release(slot)
 	currentInputs[slot] = { x = 0, y = 0, kick = false }
 	lastCoreKickInputs[slot] = nil
@@ -730,6 +768,7 @@ for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
 Players.PlayerRemoving:Connect(function(player)
+    walletWaitingForId[player] = nil
 	controlRequests[player.UserId] = nil
 	adminCommandTicks[player.UserId] = nil
 	teamPreferences[player.UserId] = nil
@@ -1180,16 +1219,24 @@ end
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 	local previous = controlRequests[player.UserId] or -100
 	if state.tick - previous < 15 then
+		if kind == "join" then
+			controlRemote:FireClient(player, "busy")
+		end
 		return
 	end
 	if kind == "join" then
+		-- Studio can briefly expose UserId 0 before assigning its synthetic negative ID.
+		if type(player.UserId) ~= "number" or player.UserId == 0 or player.UserId % 1 ~= 0 then
+			controlRemote:FireClient(player, "busy")
+			return
+		end
 		-- The second argument is the side picked in the menu; anything else is rejected.
 		if (nonce ~= nil and nonce ~= "red" and nonce ~= "blue")
 			or (preference ~= "redBlue" and preference ~= "blackWhite" and preference ~= "both")
 		then
+			controlRemote:FireClient(player, "invalid")
 			return
 		end
-		controlRequests[player.UserId] = state.tick
 		teamPreferences[player.UserId] = preference
 		local slot = assignMatchSlot(player, nonce)
 		if not slot then
@@ -1197,6 +1244,7 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 			controlRemote:FireClient(player, "full")
 			return
 		end
+		controlRequests[player.UserId] = state.tick
 		reconcileBots()
 		publishTeamTheme()
 		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
