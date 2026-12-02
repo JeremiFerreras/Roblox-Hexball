@@ -12,9 +12,20 @@
 -- ellipse, so they read as smooth strokes of varying width.
 local Art = {}
 
-Art.OUTLINE = 0.075
+Art.OUTLINE = 0.055
 
-local INK = { 46, 32, 24 }
+-- Worn items are drawn smaller than they are designed so they sit on the disc instead of dominating it.
+-- Scale is applied around the point where a hat meets the head (0, PIVOT_Y); 1 keeps the designed size.
+local PIVOT_Y = -0.9
+Art.Scale = {
+	headband = 1, sprout = 0.8, beanie = 0.8, cap = 0.82, party = 0.7, cone = 0.66, santa = 0.7, bunny = 0.62,
+	cat = 0.8, halo = 0.8, chef = 0.7, ball = 0.72, devil = 0.78, cowboy = 0.8, mohawk = 0.74, wizard = 0.62,
+	pirate = 0.8, viking = 0.74, tophat = 0.72, propeller = 0.74, trophy = 0.66, crown = 0.78,
+}
+-- Colours are pulled a little towards grey so they sit with the muted team and pitch colours.
+local MUTE = 0.28
+
+local INK = { 52, 44, 40 }
 local GOLD = { 247, 201, 62 }
 local RED = { 214, 56, 62 }
 local WHITE = { 250, 248, 240 }
@@ -406,10 +417,34 @@ end
 
 -- The frames a cosmetic is drawn with, bottom to top: contour, fill, details. Each entry is
 -- { spec = part, layer = "outline" | "fill" | "detail", grow = units added on every side }.
+local function toned(color)
+	local gray = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
+	return darken(mix(color, { gray, gray, gray }, MUTE), 0.03)
+end
+
+-- The designed part, scaled for wearing and with the muted colour.
+local function worn(spec, scale)
+	local copy = {}
+	for key, value in pairs(spec) do
+		copy[key] = value
+	end
+	copy.x = spec.x * scale
+	copy.y = PIVOT_Y + (spec.y - PIVOT_Y) * scale
+	copy.w = spec.w * scale
+	copy.h = spec.h * scale
+	copy.color = toned(spec.color)
+	return copy
+end
+
 function Art.layers(id)
-	local parts = id and Art.Parts[id]
-	if not parts then
+	local designed = id and Art.Parts[id]
+	if not designed then
 		return {}
+	end
+	local scale = Art.Scale[id] or 1
+	local parts = {}
+	for index, spec in ipairs(designed) do
+		parts[index] = worn(spec, scale)
 	end
 	local layers = {}
 	for _, spec in ipairs(parts) do
