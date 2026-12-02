@@ -1280,6 +1280,21 @@ else
     if not lobbyOk then
         warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
     end
+
+    -- Do not expose team buttons while the server is still loading modules or before
+    -- Control.OnServerEvent is connected. Early RemoteEvent requests are not queued.
+    setBootStage("WAITING_FOR_SERVER", "Esperando a que el servidor prepare los equipos 4v4")
+    local serverReadyDeadline = os.clock() + 30
+    while lab:GetAttribute("SimpleSoccerServerReady") ~= true and os.clock() < serverReadyDeadline do
+        task.wait(0.1)
+    end
+    if lab:GetAttribute("SimpleSoccerServerReady") ~= true then
+        setBootStage("ERROR", "El servidor de partida no terminó de iniciar",
+            "Revisa Output del servidor y vuelve a iniciar la sesión")
+        warn("Simple Soccer: server did not publish SimpleSoccerServerReady within 30 seconds")
+        return
+    end
+
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     mainMenu = MainMenu.new({
         player = player,
