@@ -102,6 +102,11 @@ function Instances.newSystem(types, enum, scheduler)
 		end
 		local old = rec.parent
 		if old then
+			local ancestor = old
+			while ancestor do
+				fire(state[ancestor], "DescendantRemoving", inst)
+				ancestor = state[ancestor].parent
+			end
 			local siblings = state[old].children
 			for i, child in ipairs(siblings) do
 				if child == inst then
@@ -116,6 +121,11 @@ function Instances.newSystem(types, enum, scheduler)
 			local p = state[parent]
 			p.children[#p.children + 1] = inst
 			fire(p, "ChildAdded", inst)
+			local ancestor = parent
+			while ancestor do
+				fire(state[ancestor], "DescendantAdded", inst)
+				ancestor = state[ancestor].parent
+			end
 			local waiting = p.waiters[rec.name]
 			if waiting then
 				p.waiters[rec.name] = nil

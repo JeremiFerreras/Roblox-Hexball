@@ -16,7 +16,8 @@ function Classes.build(types, enum)
 
 	class("Object", nil)
 	class("Instance", "Object", { Archivable = true },
-		{ "ChildAdded", "ChildRemoved", "Destroying", "AncestryChanged", "AttributeChanged", "Changed" })
+		{ "ChildAdded", "ChildRemoved", "DescendantAdded", "DescendantRemoving",
+			"Destroying", "AncestryChanged", "AttributeChanged", "Changed" })
 	class("Folder", "Instance")
 	class("Configuration", "Instance")
 	class("DataModel", "Instance", { JobId = "simulation-server" })

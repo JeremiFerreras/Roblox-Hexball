@@ -2,7 +2,7 @@ local Scenario = { title = "Salas públicas · capacidad y ciclo de vida" }
 
 function Scenario.run(sim)
 	local root = sim.server.service("ServerScriptService")
-	local folder = root:WaitForChild("HaxballLab")
+	local folder = root:WaitForChild("SimpleSoccerServerCore")
 	local Registry = require(folder:WaitForChild("PublicRoomRegistry"))
 
 	local clock = 100
