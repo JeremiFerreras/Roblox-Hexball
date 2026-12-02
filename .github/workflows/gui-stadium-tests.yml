@@ -6,6 +6,7 @@ on:
     branches:
       - "Visual-procces-haxball-(phase-6)"
       - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
+      - "Phase-1.-Re-Born-(The-most-Update-branch)"
     paths:
       - "src/ReplicatedStorage/HaxballLab/GuiStadiumScene/**"
       - "src/ReplicatedStorage/HaxballLab/StadiumReference2D/**"
@@ -64,6 +65,7 @@ on:
     branches:
       - "Visual-procces-haxball-(phase-6)"
       - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
+      - "Phase-1.-Re-Born-(The-most-Update-branch)"
   workflow_dispatch:
 
 permissions:

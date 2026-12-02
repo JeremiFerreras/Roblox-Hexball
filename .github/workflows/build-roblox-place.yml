@@ -5,6 +5,7 @@ on:
     branches:
       - "Visual-procces-haxball-(phase-6)"
       - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
+      - "Phase-1.-Re-Born-(The-most-Update-branch)"
     paths:
       - "src/**"
       - "tools/place.py"
@@ -43,6 +44,14 @@ jobs:
           from pathlib import Path
 
           place = Path("build/Simple-Soccer-Game-4v4.rbxlx")
+          player_config = json.loads(Path("src/Players/instance.json").read_text())
+          player_properties = {
+              prop.get("attributes", {}).get("name"): prop.get("text")
+              for field in player_config.get("fields", [])
+              for prop in field.get("children", [])
+          }
+          assert player_properties.get("MaxPlayersInternal") == "28", "server maximum must be 28 players"
+          assert player_properties.get("PreferredPlayersInternal") == "28", "preferred server size must be 28"
           root = ET.parse(place).getroot()
           assert root.tag == "roblox", root.tag
 

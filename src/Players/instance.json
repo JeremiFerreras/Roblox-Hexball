@@ -62,7 +62,7 @@
           "attributes": {
             "name": "MaxPlayersInternal"
           },
-          "text": "60",
+          "text": "28",
           "children": []
         },
         {
@@ -70,7 +70,7 @@
           "attributes": {
             "name": "PreferredPlayersInternal"
           },
-          "text": "60",
+          "text": "28",
           "children": []
         },
         {
