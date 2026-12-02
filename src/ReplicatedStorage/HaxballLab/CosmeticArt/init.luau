@@ -6,7 +6,7 @@
 -- A cosmetic is drawn as ONE shape, not as a pile of pieces:
 --   1. outline layer: every solid part, grown by OUTLINE, in dark ink (no per-part strokes), so the union of
 --      the parts gets a single continuous contour and no line ever shows between two touching parts;
---   2. fill layer: the same solid parts in their colours, with a soft top-to-bottom gradient for volume;
+--   2. fill layer: the same solid parts in flat colours (a simple, cartoon look: no gradients or glints);
 --   3. detail layer: highlights, bands, stitches and jewels drawn over the fill, without contour.
 -- Curves (brims, horns, tails, rings, moustache) are chains of overlapping discs sampled along a Bezier or an
 -- ellipse, so they read as smooth strokes of varying width.
@@ -36,7 +36,7 @@ local function darken(color, amount)
 end
 
 -- kind: "rect" | "circle" (an ellipse when w ~= h); corner is a fraction of the shorter side (0 = square).
--- opts: rot (degrees), corner, shade (0..1 gradient strength), detail (drawn over the fill, no contour).
+-- opts: rot (degrees), corner, detail (drawn over the fill, no contour).
 local function part(kind, x, y, w, h, color, opts)
 	local result = { kind = kind, x = x, y = y, w = w, h = h, color = color }
 	for key, value in pairs(opts or {}) do
@@ -65,13 +65,7 @@ local function stroke(fn, n, color, opts)
 	local parts = {}
 	for index = 0, n do
 		local x, y, d = fn(index / n)
-		local flat = {}
-		for key, value in pairs(opts or {}) do
-			flat[key] = value
-		end
-		-- A gradient per disc would show as a string of beads: strokes stay flat, highlights are separate strokes.
-		flat.shade = nil
-		table.insert(parts, oval(x, y, d, d, color, flat))
+		table.insert(parts, oval(x, y, d, d, color, opts))
 	end
 	return parts
 end
@@ -133,167 +127,267 @@ local function ring(cx, cy, rx, ry, a0, a1, n, d, color, opts)
 	end, n, color, opts)
 end
 
-local DARK = { 34, 36, 44 }
-local BLUE = { 60, 112, 205 }
-local PURPLE = { 104, 66, 176 }
-local BROWN = { 92, 54, 32 }
+local DARK = { 40, 42, 52 }
+local BLUE = { 66, 118, 210 }
+local PURPLE = { 112, 72, 184 }
+local GREEN = { 84, 178, 96 }
+local ORANGE = { 245, 150, 52 }
+local PINK = { 246, 156, 190 }
+local CREAM = { 244, 232, 196 }
+
+-- A straight, tapering spike (ears, cones, mohawk): a tube between two points.
+local function spike(x0, y0, x1, y1, d0, d1, n, color, opts)
+	return tube({ x0, y0 }, { x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3 }, { x0 + (x1 - x0) * 2 / 3, y0 + (y1 - y0) * 2 / 3 }, { x1, y1 }, d0, d1, n, color, opts)
+end
 
 local function build()
 	local parts = {}
 
-	-- Sports headband: a band that bends around the forehead, with a red stripe and a knot with two tails.
+	-- Sports headband: a band bending around the forehead, a red stripe and a knot tail.
 	do
-		local list = {}
-		add(list, stroke(function(t)
+		local list = stroke(function(t)
 			local x = -0.92 + 1.84 * t
 			return x, -0.5 + 0.12 * (x / 0.92) ^ 2, 0.32
-		end, 22, WHITE, { shade = 0.12 }))
-		add(list, { oval(0.97, -0.34, 0.44, 0.17, WHITE, { rot = 28, shade = 0.12 }) })
-		add(list, { oval(0.93, -0.16, 0.46, 0.16, WHITE, { rot = 62, shade = 0.12 }) })
+		end, 18, WHITE)
+		add(list, { oval(0.97, -0.34, 0.44, 0.17, WHITE, { rot = 28 }) })
+		add(list, { oval(0.93, -0.16, 0.46, 0.16, WHITE, { rot = 62 }) })
 		add(list, streak(function(t)
 			local x = -0.9 + 1.8 * t
-			return x, -0.5 + 0.12 * (x / 0.92) ^ 2, 0.075
+			return x, -0.5 + 0.12 * (x / 0.92) ^ 2, 0.09
 		end, 8, RED, { detail = true }))
-		add(list, { oval(0.97, -0.34, 0.36, 0.05, RED, { rot = 28, detail = true }) })
-		add(list, { oval(0.93, -0.16, 0.38, 0.05, RED, { rot = 62, detail = true }) })
 		parts.headband = list
 	end
 
-	-- Sunglasses: two glossy lenses, a bridge and the arms.
+	-- Sprout: a stem with two leaves.
 	do
-		local list = {}
-		add(list, { oval(-0.42, 0.04, 0.74, 0.5, DARK, { rot = 5, shade = 0.25 }) })
-		add(list, { oval(0.42, 0.04, 0.74, 0.5, DARK, { rot = -5, shade = 0.25 }) })
-		add(list, { rect(0, -0.07, 0.3, 0.11, DARK, { corner = 0.5 }) })
-		add(list, { rect(-0.93, -0.12, 0.3, 0.1, DARK, { corner = 0.5, rot = -14 }) })
-		add(list, { rect(0.93, -0.12, 0.3, 0.1, DARK, { corner = 0.5, rot = 14 }) })
-		add(list, { oval(-0.56, -0.08, 0.3, 0.1, { 140, 164, 205 }, { rot = -28, detail = true }) })
-		add(list, { oval(0.28, -0.08, 0.3, 0.1, { 140, 164, 205 }, { rot = -28, detail = true }) })
-		add(list, { oval(-0.26, 0.2, 0.12, 0.06, { 92, 108, 140 }, { rot = -28, detail = true }) })
-		add(list, { oval(0.58, 0.2, 0.12, 0.06, { 92, 108, 140 }, { rot = -28, detail = true }) })
-		parts.shades = list
+		local list = { rect(0, -1.3, 0.12, 0.6, GREEN, { corner = 0.5 }) }
+		add(list, { oval(-0.3, -1.68, 0.6, 0.3, GREEN, { rot = -28 }) })
+		add(list, { oval(0.3, -1.68, 0.6, 0.3, GREEN, { rot = 28 }) })
+		add(list, { oval(0, -1.1, 0.4, 0.2, darken(GREEN, 0.2)) })
+		parts.sprout = list
 	end
 
-	-- Baseball cap: a domed crown with panel seams, a button, a sweatband and a curved visor.
+	-- Beanie: a round knitted hat with a ribbed cuff and a pom-pom.
 	do
-		local list = {}
-		add(list, { oval(0.7, -0.5, 1.12, 0.3, darken(BLUE, 0.28), { rot = -7, shade = 0.2 }) })
-		add(list, { oval(0, -0.9, 1.62, 1.18, BLUE, { shade = 0.28 }) })
-		add(list, { rect(0, -0.5, 1.5, 0.2, darken(BLUE, 0.2), { corner = 0.5, shade = 0.15 }) })
-		add(list, { rect(0, -1.0, 0.045, 0.82, darken(BLUE, 0.3), { detail = true }) })
-		add(list, { rect(-0.4, -0.95, 0.045, 0.78, darken(BLUE, 0.3), { rot = 22, detail = true }) })
-		add(list, { rect(0.4, -0.95, 0.045, 0.78, darken(BLUE, 0.3), { rot = -22, detail = true }) })
+		local list = { oval(0, -0.82, 1.7, 1.2, { 214, 82, 96 }) }
+		add(list, { rect(0, -0.55, 1.78, 0.36, darken({ 214, 82, 96 }, 0.18), { corner = 0.5 }) })
+		add(list, { oval(0, -1.52, 0.42, 0.42, WHITE) })
+		for _, x in ipairs({ -0.5, -0.17, 0.17, 0.5 }) do
+			add(list, { rect(x, -0.55, 0.05, 0.26, darken({ 214, 82, 96 }, 0.4), { detail = true }) })
+		end
+		parts.beanie = list
+	end
+
+	-- Baseball cap: a domed crown, a band, a button and a curved visor.
+	do
+		local list = { oval(0.7, -0.5, 1.12, 0.3, darken(BLUE, 0.25), { rot = -7 }) }
+		add(list, { oval(0, -0.9, 1.62, 1.18, BLUE) })
+		add(list, { rect(0, -0.5, 1.5, 0.2, darken(BLUE, 0.18), { corner = 0.5 }) })
 		add(list, { oval(0, -1.46, 0.16, 0.1, darken(BLUE, 0.35), { detail = true }) })
-		add(list, { oval(-0.35, -1.12, 0.3, 0.12, lighten(BLUE, 0.45), { rot = -32, detail = true }) })
+		add(list, { rect(0, -1.0, 0.05, 0.8, darken(BLUE, 0.3), { detail = true }) })
 		parts.cap = list
 	end
 
-	-- Classic handlebar moustache: two tapering strokes that curl up at the ends.
+	-- Party hat: a striped cone with a gold tassel.
 	do
-		local half = tube({ -0.02, 0.5 }, { -0.4, 0.62 }, { -0.8, 0.6 }, { -0.9, 0.28 }, 0.32, 0.07, 14, BROWN, { shade = 0.28 })
-		local list = add({}, half)
-		add(list, mirrorX(half))
-		add(list, { oval(0, 0.5, 0.3, 0.2, BROWN, { shade = 0.28 }) })
-		local glint = streak(function(t)
-			local x, y = bezier({ -0.05, 0.44 }, { -0.4, 0.55 }, { -0.76, 0.53 }, { -0.86, 0.3 }, t)
-			return x, y, 0.08 - 0.06 * t
-		end, 6, lighten(BROWN, 0.4), { detail = true })
-		add(list, glint)
-		add(list, mirrorX(glint))
-		parts.mustache = list
+		local list = spike(-0.04, -0.96, 0.1, -2.15, 1.1, 0.14, 12, { 232, 82, 150 })
+		add(list, { oval(0.1, -2.18, 0.3, 0.3, GOLD) })
+		add(list, { rect(-0.02, -1.0, 1.04, 0.2, { 232, 82, 150 }, { corner = 0.4 }) })
+		add(list, { oval(0.0, -1.12, 0.78, 0.14, WHITE, { rot = -3, detail = true }) })
+		add(list, { oval(0.04, -1.5, 0.52, 0.12, WHITE, { rot = -5, detail = true }) })
+		add(list, { oval(0.07, -1.82, 0.28, 0.1, WHITE, { rot = -6, detail = true }) })
+		parts.party = list
+	end
+
+	-- Traffic cone: orange cone with two white stripes on a square base.
+	do
+		local list = spike(0, -1.05, 0, -2.3, 1.0, 0.16, 12, ORANGE)
+		add(list, { rect(0, -0.98, 1.26, 0.2, darken(ORANGE, 0.15), { corner = 0.3 }) })
+		add(list, { rect(0, -1.45, 0.66, 0.15, WHITE, { detail = true }) })
+		add(list, { rect(0, -1.82, 0.4, 0.13, WHITE, { detail = true }) })
+		parts.cone = list
 	end
 
 	-- Christmas hat: a red cone that droops to one side, a fluffy cuff and a pom-pom.
 	do
-		local list = {}
-		add(list, tube({ 0, -0.96 }, { 0, -1.95 }, { 0.85, -2.35 }, { 1.12, -1.72 }, 1.5, 0.3, 20, RED, { shade = 0.28 }))
-		add(list, { rect(0, -0.92, 1.84, 0.36, WHITE, { corner = 0.5, shade = 0.14 }) })
-		add(list, { oval(1.12, -1.6, 0.46, 0.46, WHITE, { shade = 0.14 }) })
-		for _, x in ipairs({ -0.62, -0.3, 0, 0.3, 0.62 }) do
-			add(list, { oval(x, -0.86, 0.16, 0.12, { 224, 226, 232 }, { detail = true }) })
-		end
-		add(list, { oval(0.04, -1.5, 0.1, 0.56, lighten(RED, 0.35), { rot = 16, detail = true }) })
+		local list = tube({ 0, -0.96 }, { 0, -1.95 }, { 0.85, -2.35 }, { 1.12, -1.72 }, 1.5, 0.3, 16, RED)
+		add(list, { rect(0, -0.92, 1.84, 0.36, WHITE, { corner = 0.5 }) })
+		add(list, { oval(1.12, -1.6, 0.46, 0.46, WHITE) })
 		parts.santa = list
 	end
 
-	-- Halo: a floating golden ring.
+	-- Bunny ears: two long ears with a pink inside.
 	do
-		local list = ring(0, -1.52, 0.66, 0.21, 0, 360, 40, 0.15, GOLD, { shade = 0.3 })
-		add(list, streak(function(t)
-			local angle = math.rad(205 + 130 * t)
-			return 0.66 * math.cos(angle), -1.52 + 0.21 * math.sin(angle), 0.05
-		end, 7, lighten(GOLD, 0.55), { detail = true }))
-		parts.halo = list
+		local ear = spike(-0.42, -0.9, -0.5, -2.35, 0.5, 0.36, 10, WHITE)
+		local inner = spike(-0.42, -1.0, -0.48, -2.1, 0.22, 0.14, 8, PINK, { detail = true })
+		local list = add({}, ear)
+		add(list, mirrorX(ear))
+		add(list, inner)
+		add(list, mirrorX(inner))
+		parts.bunny = list
+	end
+
+	-- Cat ears: two pointed ears with a pink inside.
+	do
+		local ear = spike(-0.62, -0.88, -0.78, -1.62, 0.62, 0.08, 8, ORANGE)
+		local inner = spike(-0.6, -0.95, -0.72, -1.4, 0.3, 0.06, 6, PINK, { detail = true })
+		local list = add({}, ear)
+		add(list, mirrorX(ear))
+		add(list, inner)
+		add(list, mirrorX(inner))
+		parts.cat = list
+	end
+
+	-- Halo: a floating golden ring.
+	parts.halo = ring(0, -1.52, 0.66, 0.21, 0, 360, 40, 0.15, GOLD)
+
+	-- Chef hat: a puffy white toque on a band.
+	do
+		local list = {
+			oval(-0.46, -1.5, 0.78, 0.78, WHITE),
+			oval(0.46, -1.5, 0.78, 0.78, WHITE),
+			oval(0, -1.78, 0.9, 0.9, WHITE),
+			rect(0, -1.0, 1.2, 0.46, WHITE, { corner = 0.12 }),
+			rect(0, -0.86, 1.2, 0.1, { 214, 218, 226 }, { detail = true }),
+		}
+		parts.chef = list
+	end
+
+	-- Soccer ball on the head.
+	do
+		local list = { oval(0, -1.45, 0.96, 0.96, WHITE) }
+		add(list, { oval(0, -1.45, 0.3, 0.3, DARK, { detail = true }) })
+		for _, spot in ipairs({ { -0.36, -1.62 }, { 0.36, -1.62 }, { -0.24, -1.17 }, { 0.24, -1.17 } }) do
+			add(list, { oval(spot[1], spot[2], 0.16, 0.16, DARK, { detail = true }) })
+		end
+		parts.ball = list
 	end
 
 	-- Little devil horns: two curved, tapering horns.
 	do
-		local horn = tube({ -0.44, -0.86 }, { -0.76, -1.06 }, { -0.74, -1.48 }, { -1.02, -1.78 }, 0.44, 0.06, 14, RED, { shade = 0.3 })
-		local shine = streak(function(t)
-			local x, y = bezier({ -0.5, -0.96 }, { -0.72, -1.1 }, { -0.72, -1.42 }, { -0.94, -1.66 }, t)
-			return x, y, 0.1 - 0.08 * t
-		end, 6, lighten(RED, 0.5), { detail = true })
-		local list = add({}, horn)
-		add(list, mirrorX(horn))
-		add(list, shine)
-		add(list, mirrorX(shine))
-		parts.devil = list
+		local horn = tube({ -0.44, -0.86 }, { -0.76, -1.06 }, { -0.74, -1.48 }, { -1.02, -1.78 }, 0.44, 0.06, 16, RED)
+		parts.devil = add(add({}, horn), mirrorX(horn))
 	end
 
-	-- Wizard hat: a wide brim, a tall cone that bends at the tip, a gold band and stars.
+	-- Cowboy hat: a brim curled up at both ends and a dented crown with a band.
 	do
+		local brown = { 170, 112, 58 }
+		local list = {
+			oval(0, -0.96, 1.9, 0.34, brown),
+			oval(-0.98, -1.1, 0.5, 0.26, brown, { rot = -35 }),
+			oval(0.98, -1.1, 0.5, 0.26, brown, { rot = 35 }),
+			oval(0, -1.44, 1.04, 0.92, brown),
+			rect(0, -1.12, 1.0, 0.16, darken(brown, 0.3), { detail = true }),
+			oval(0, -1.88, 0.5, 0.12, darken(brown, 0.25), { detail = true }),
+		}
+		parts.cowboy = list
+	end
+
+	-- Punk mohawk: a row of tall rounded pink spikes on a base.
+	do
+		local pink = { 236, 72, 153 }
 		local list = {}
-		add(list, tube({ -0.02, -1.0 }, { -0.02, -1.9 }, { 0.1, -2.42 }, { 0.78, -2.76 }, 1.2, 0.1, 22, PURPLE, { shade = 0.3 }))
-		add(list, streak(function(t)
-			local x, y = bezier({ -0.3, -1.1 }, { -0.3, -1.8 }, { -0.2, -2.3 }, { 0.3, -2.6 }, t)
-			return x, y, 0.12 - 0.09 * t
-		end, 7, lighten(PURPLE, 0.4), { detail = true }))
-		add(list, { oval(0, -0.94, 2.1, 0.46, darken(PURPLE, 0.18), { rot = -3, shade = 0.22 }) })
-		add(list, { oval(0, -1.1, 1.2, 0.28, GOLD, { shade = 0.3 }) })
-		add(list, { rect(0.0, -1.1, 0.2, 0.2, darken(GOLD, 0.25), { corner = 0.2, detail = true }) })
+		for _, sp in ipairs({ { -0.6, 0.8, -4 }, { -0.3, 1.05, -2 }, { 0, 1.25, 0 }, { 0.3, 1.05, 2 }, { 0.6, 0.8, 4 } }) do
+			add(list, { oval(sp[1], -0.88 - sp[2] / 2, 0.3, sp[2], pink, { rot = sp[3] }) })
+		end
+		add(list, { oval(0, -0.88, 1.4, 0.3, pink) })
+		parts.mohawk = list
+	end
+
+	-- Wizard hat: a wide brim, a tall cone bent at the tip, a gold band and two stars.
+	do
+		local list = tube({ -0.02, -1.0 }, { -0.02, -1.9 }, { 0.1, -2.42 }, { 0.78, -2.76 }, 1.2, 0.1, 16, PURPLE)
+		add(list, { oval(0, -0.94, 2.1, 0.46, darken(PURPLE, 0.18), { rot = -3 }) })
+		add(list, { oval(0, -1.1, 1.2, 0.28, GOLD) })
 		add(list, { rect(0.03, -1.78, 0.17, 0.17, GOLD, { rot = 45, detail = true }) })
-		add(list, { rect(-0.2, -1.5, 0.12, 0.12, GOLD, { rot = 45, detail = true }) })
-		add(list, { rect(0.2, -2.12, 0.1, 0.1, GOLD, { rot = 45, detail = true }) })
-		add(list, { oval(-0.12, -1.8, 0.07, 0.07, GOLD, { detail = true }) })
+		add(list, { rect(-0.2, -1.45, 0.12, 0.12, GOLD, { rot = 45, detail = true }) })
 		parts.wizard = list
 	end
 
-	-- Top hat: a glossy cylinder with a red band, a gold buckle and a curved brim.
+	-- Pirate hat: a black bicorne with a skull and crossbones.
 	do
-		local list = {}
-		add(list, { oval(0, -0.98, 2.04, 0.4, DARK, { shade = 0.2 }) })
-		add(list, { rect(0, -1.55, 1.22, 1.14, DARK, { corner = 0.1, shade = 0.3 }) })
-		add(list, { oval(0, -2.1, 1.22, 0.3, lighten(DARK, 0.12), { shade = 0.2 }) })
-		add(list, { rect(0, -1.2, 1.22, 0.24, RED, { detail = true }) })
-		add(list, { rect(0.28, -1.2, 0.22, 0.26, GOLD, { corner = 0.14, detail = true }) })
-		add(list, { rect(0.28, -1.2, 0.1, 0.14, darken(GOLD, 0.3), { corner = 0.2, detail = true }) })
-		add(list, { rect(-0.4, -1.62, 0.08, 0.7, { 112, 118, 138 }, { corner = 0.5, detail = true }) })
-		parts.tophat = list
+		local list = {
+			oval(0, -1.2, 2.0, 0.7, DARK),
+			oval(-0.98, -1.4, 0.44, 0.56, DARK, { rot = 28 }),
+			oval(0.98, -1.4, 0.44, 0.56, DARK, { rot = -28 }),
+			oval(0, -1.52, 1.0, 0.7, DARK),
+			oval(0, -1.28, 0.3, 0.26, WHITE, { detail = true }),
+			rect(0, -1.1, 0.5, 0.07, WHITE, { rot = 25, detail = true }),
+			rect(0, -1.1, 0.5, 0.07, WHITE, { rot = -25, detail = true }),
+		}
+		parts.pirate = list
 	end
 
-	-- King's crown: a band, five points with ball tips, jewels and a bright rim.
+	-- Viking helmet: a steel dome with a gold band and two curved horns.
+	do
+		local steel = { 168, 176, 190 }
+		local horn = tube({ -0.72, -0.98 }, { -1.12, -1.02 }, { -1.22, -1.5 }, { -1.0, -1.82 }, 0.36, 0.1, 16, CREAM)
+		local list = add({}, horn)
+		add(list, mirrorX(horn))
+		add(list, { oval(0, -0.95, 1.5, 1.0, steel) })
+		add(list, { rect(0, -0.62, 1.5, 0.2, GOLD, { corner = 0.4 }) })
+		for _, x in ipairs({ -0.5, 0, 0.5 }) do
+			add(list, { oval(x, -0.62, 0.1, 0.1, darken(GOLD, 0.3), { detail = true }) })
+		end
+		parts.viking = list
+	end
+
+	-- Top hat: a cylinder with a red band and a gold buckle.
+	do
+		parts.tophat = {
+			oval(0, -0.98, 2.04, 0.4, DARK),
+			rect(0, -1.55, 1.22, 1.14, DARK, { corner = 0.1 }),
+			oval(0, -2.1, 1.22, 0.3, lighten(DARK, 0.14)),
+			rect(0, -1.2, 1.22, 0.24, RED, { detail = true }),
+			rect(0.28, -1.2, 0.22, 0.26, GOLD, { corner = 0.14, detail = true }),
+		}
+	end
+
+	-- Propeller cap: a bright dome with a spinning two-blade propeller.
+	do
+		parts.propeller = {
+			oval(0, -0.85, 1.6, 1.1, { 232, 70, 80 }),
+			rect(0, -0.55, 1.5, 0.18, darken({ 232, 70, 80 }, 0.2), { corner = 0.5 }),
+			rect(0, -1.52, 0.12, 0.26, DARK, { corner = 0.3 }),
+			oval(-0.4, -1.7, 0.78, 0.18, BLUE, { rot = -6 }),
+			oval(0.4, -1.7, 0.78, 0.18, GOLD, { rot = 6 }),
+			oval(0, -1.68, 0.2, 0.2, DARK),
+		}
+	end
+
+	-- Golden trophy cup.
+	do
+		parts.trophy = {
+			oval(-0.52, -1.82, 0.36, 0.46, GOLD),
+			oval(0.52, -1.82, 0.36, 0.46, GOLD),
+			oval(0, -1.84, 0.96, 0.8, GOLD),
+			rect(0, -1.42, 0.16, 0.4, GOLD),
+			rect(0, -1.12, 0.66, 0.2, GOLD, { corner = 0.3 }),
+			oval(0, -2.0, 0.5, 0.22, lighten(GOLD, 0.55), { detail = true }),
+			oval(-0.52, -1.82, 0.14, 0.2, { 200, 150, 30 }, { detail = true }),
+			oval(0.52, -1.82, 0.14, 0.2, { 200, 150, 30 }, { detail = true }),
+		}
+	end
+
+	-- King's crown: a band, five points with ball tips and three jewels.
 	do
 		local list = {}
-		for _, spike in ipairs({
+		for _, sp in ipairs({
 			{ -0.66, -1.34, 0.28 },
 			{ -0.33, -1.46, 0.3 },
 			{ 0, -1.62, 0.42 },
 			{ 0.33, -1.46, 0.3 },
 			{ 0.66, -1.34, 0.28 },
 		}) do
-			add(list, { rect(spike[1], spike[2], spike[3], spike[3], GOLD, { rot = 45, shade = 0.28 }) })
+			add(list, { rect(sp[1], sp[2], sp[3], sp[3], GOLD, { rot = 45 }) })
 		end
-		add(list, { rect(0, -1.08, 1.66, 0.46, GOLD, { corner = 0.12, shade = 0.34 }) })
+		add(list, { rect(0, -1.08, 1.66, 0.46, GOLD, { corner = 0.12 }) })
 		for _, tip in ipairs({ { -0.66, -1.56 }, { -0.33, -1.7 }, { 0, -1.9 }, { 0.33, -1.7 }, { 0.66, -1.56 } }) do
-			add(list, { oval(tip[1], tip[2], 0.15, 0.15, GOLD, { shade = 0.3 }) })
+			add(list, { oval(tip[1], tip[2], 0.15, 0.15, GOLD) })
 		end
-		add(list, { rect(0, -1.27, 1.62, 0.05, lighten(GOLD, 0.6), { detail = true }) })
-		add(list, { oval(-0.46, -1.06, 0.2, 0.2, { 66, 132, 226 }, { shade = 0.3, detail = true }) })
-		add(list, { oval(0, -1.06, 0.26, 0.26, { 220, 52, 70 }, { shade = 0.3, detail = true }) })
-		add(list, { oval(0.46, -1.06, 0.2, 0.2, { 70, 184, 110 }, { shade = 0.3, detail = true }) })
-		add(list, { oval(-0.04, -1.1, 0.07, 0.05, WHITE, { detail = true }) })
-		add(list, { oval(-0.5, -1.1, 0.05, 0.04, WHITE, { detail = true }) })
-		add(list, { oval(0.42, -1.1, 0.05, 0.04, WHITE, { detail = true }) })
+		add(list, { oval(-0.46, -1.06, 0.2, 0.2, BLUE, { detail = true }) })
+		add(list, { oval(0, -1.06, 0.26, 0.26, { 220, 52, 70 }, { detail = true }) })
+		add(list, { oval(0.46, -1.06, 0.2, 0.2, GREEN, { detail = true }) })
 		parts.crown = list
 	end
 
@@ -389,14 +483,6 @@ function Art.apply(ui, holder, id, baseZ)
 			corner.CornerRadius = ui.udim and ui.udim(math.min(0.5, radius), 0) or ui.circleCorner
 		end
 		corner.Parent = frame
-
-		-- A soft vertical gradient gives the fill some volume; it needs the real ColorSequence type.
-		if entry.layer ~= "outline" and (spec.shade or 0) > 0 and ColorSequence and ColorSequence.new then
-			local gradient = ui.new("UIGradient")
-			gradient.Color = ColorSequence.new(rgb(ui, lighten(spec.color, spec.shade)), rgb(ui, darken(spec.color, spec.shade * 0.7)))
-			gradient.Rotation = 90
-			gradient.Parent = frame
-		end
 	end
 	return true
 end

@@ -16,7 +16,7 @@ end
 local strokes = 0
 local items = Catalog.Cosmetics
 check("the shop has the requested cosmetics",
-	Catalog.isValid("crown") and Catalog.isValid("santa") and Catalog.isValid("wizard") and #items >= 8)
+	Catalog.isValid("crown") and Catalog.isValid("santa") and Catalog.isValid("wizard") and #items >= 20)
 local seen, cheapest, atMinimum = {}, math.huge, 0
 local sorted = true
 for index, item in ipairs(items) do
@@ -31,6 +31,11 @@ for index, item in ipairs(items) do
 	check(item.id .. " is drawable", Art.has(item.id))
 end
 check("the cheapest cosmetic costs exactly 500 and none costs less", cheapest == 500 and Catalog.MIN_PRICE == 500 and atMinimum >= 1)
+check("shades and the moustache left the shop but are refunded", Catalog.get("shades") == nil and Catalog.get("mustache") == nil
+	and Catalog.Retired.shades == 600 and Catalog.Retired.mustache == 900)
+for _, id in ipairs({ "sprout", "beanie", "party", "cone", "bunny", "cat", "chef", "ball", "cowboy", "mohawk", "pirate", "viking", "propeller", "trophy" }) do
+	check(id .. " is a shop item with art", Catalog.isValid(id) and Art.has(id))
+end
 check("the list runs from cheapest to most expensive", sorted)
 check("the crown is the most expensive cosmetic", items[#items].id == "crown")
 check("every drawing has a catalogue entry", (function()

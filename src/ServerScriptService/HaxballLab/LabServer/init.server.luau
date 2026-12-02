@@ -99,6 +99,9 @@ local function loadStoredCosmetics(profile, saved)
     end
 end
 
+-- Cosmetics removed from the shop are refunded once (assigned after queueStoredChange exists).
+local refundRetiredCosmetics
+
 local function startWalletLoad(player)
     local userId = player.UserId
     if userId == 0 then
@@ -159,6 +162,9 @@ local function startWalletLoad(player)
                 profile.balance = readWalletBalance(saved)
                 loadStoredCosmetics(profile, saved)
                 profile.loaded = true
+                if refundRetiredCosmetics then
+                    refundRetiredCosmetics(userId, profile, saved)
+                end
                 syncWalletAttributes(userId)
                 return
             end
@@ -209,6 +215,16 @@ local function flushWalletQueue(userId, profile)
                                 end
                                 if not table.find(data.owned, payout.item) then
                                     table.insert(data.owned, payout.item)
+                                end
+                            end
+                            if payout.retire then
+                                -- A cosmetic that left the shop: drop it for good (its refund is this payout's amount).
+                                local at = type(data.owned) == "table" and table.find(data.owned, payout.retire)
+                                if at then
+                                    table.remove(data.owned, at)
+                                end
+                                if data.equipped == payout.retire then
+                                    data.equipped = ""
                                 end
                             end
                             if payout.equip ~= nil then
@@ -318,6 +334,20 @@ local function queueStoredChange(userId, profile, payout)
     end
     table.insert(profile.pendingRewards, payout)
     flushWalletQueue(userId, profile)
+end
+
+refundRetiredCosmetics = function(userId, profile, saved)
+    if type(saved) ~= "table" or type(saved.owned) ~= "table" then
+        return
+    end
+    for _, id in ipairs(saved.owned) do
+        local price = ShopCatalog.Retired[id]
+        if price then
+            -- The id makes it idempotent: a retry or a second server cannot refund it twice.
+            profile.balance += price
+            queueStoredChange(userId, profile, { id = "retire-" .. id, amount = price, retire = id })
+        end
+    end
 end
 
 local function handleShopRequest(player, action, id)
