@@ -258,16 +258,23 @@ function Harness:observeStep(match, result)
 	end
 end
 
--- What a client decodes must be exactly what the server simulated at that tick.
+-- V2 deliberately encodes body coordinates as f32 while the server simulation remains f64.
+-- Compare against the same tick/round with a tolerance below visible stadium precision.
+local WIRE_POSITION_EPSILON = 1e-4
 function Harness:compareState(world, state)
 	local truth = self.history[state.round .. ":" .. state.tick]
 	if truth then
 		world.compared = world.compared + 1
-		self:check("network: decoded state equals the server state of the same tick",
-			truth[1] == state.ball.x and truth[2] == state.ball.y and truth[3] == state.score.red
-				and truth[4] == state.score.blue,
-			string.format("%s tick %d ball (%.3f, %.3f) vs (%.3f, %.3f)", world.name, state.tick, state.ball.x,
-				state.ball.y, truth[1], truth[2]))
+		local dx = math.abs(truth[1] - state.ball.x)
+		local dy = math.abs(truth[2] - state.ball.y)
+		local scoreMatches = truth[3] == state.score.red and truth[4] == state.score.blue
+		local positionMatches = dx <= WIRE_POSITION_EPSILON and dy <= WIRE_POSITION_EPSILON
+		self:check("network: decoded state matches the server within f32 wire precision",
+			positionMatches and scoreMatches,
+			string.format(
+				"%s tick %d position delta (%.8f, %.8f), score %d:%d vs %d:%d",
+				world.name, state.tick, dx, dy, state.score.red, state.score.blue, truth[3], truth[4]
+			))
 	end
 end
 
