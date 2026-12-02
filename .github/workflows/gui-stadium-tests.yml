@@ -224,6 +224,11 @@ jobs:
           assert 'label(page, "LobbyMoney"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
           assert 'Name = "LobbyWalletBalance"' in client and "lobbyWalletLabel.Parent = lobbyGui" in client
           assert "player = player," in client
+          # The client must wait until the server's authoritative join handler is ready.
+          assert 'lab:SetAttribute("SimpleSoccerServerReady", false)' in server
+          assert 'lab:SetAttribute("SimpleSoccerServerReady", true)' in server
+          assert "serverReadyDeadline" in client
+          assert client.index('SimpleSoccerServerReady') < client.index('local MainMenu = require(lab:WaitForChild("MainMenu"))')
           # Wallet sync must use the Player instance so negative Studio UserIds also update.
           assert "local target = profile and profile.player" in server
           assert "Players:GetPlayerByUserId(userId)" not in server
