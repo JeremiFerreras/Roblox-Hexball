@@ -5,6 +5,9 @@ local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
+-- Clients must not send join requests until this server has registered the control handler
+-- and built the authoritative match state; RemoteEvents do not queue early client requests.
+lab:SetAttribute("SimpleSoccerServerReady", false)
 local remotes = lab:WaitForChild("Remotes")
 local function requireRemote(name, className)
     local remote = remotes:WaitForChild(name, 15)
@@ -1897,3 +1900,6 @@ RunService.Heartbeat:Connect(function(dt)
 		end)
 	end
 end)
+
+-- Signal readiness only after the complete server loop and join listener are registered.
+lab:SetAttribute("SimpleSoccerServerReady", true)
