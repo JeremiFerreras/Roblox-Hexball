@@ -34,6 +34,7 @@ on:
       - "src/ReplicatedStorage/HaxballLab/SettingsModel/**"
       - "src/ReplicatedStorage/HaxballLab/SettingsPanel/**"
       - "src/ServerScriptService/HaxballLab/MatchAudioEvents/**"
+      - "src/ServerScriptService/HaxballLab/MatchBotAI/**"
       - "src/ServerScriptService/HaxballLab/MatchPerformance/**"
       - "src/ServerScriptService/HaxballLab/LocalMatch2D/**"
       - "src/ServerScriptService/HaxballLab/KickoffPossessionTimer/**"
