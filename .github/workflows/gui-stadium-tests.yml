@@ -151,6 +151,10 @@ jobs:
           assert "STATE_BYTES = 72 + 8 * 41" in codec and "4v4 state required" in codec
           assert "RosterAllocator.nextSlot" in client or "RosterAllocator.nextSlot" in server
           assert "two equal teams" in allocator
+          assert 'userId ~= 0 and userId % 1 == 0' in allocator
+          assert "persistent = userId > 0" in server
+          assert "ownSlot = nonce" in client
+          assert "function MainMenu:onBusy()" in main_menu and "function MainMenu:onRejected()" in main_menu
           assert "RunService.RenderStepped:Connect" in boot
           assert "task.wait(frameDuration)" not in boot
           assert "keyframes" not in boot, "the loader must not ship a hand-keyframed match"
