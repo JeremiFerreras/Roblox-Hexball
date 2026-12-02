@@ -1068,6 +1068,26 @@ end
 local redScoreLabel = makeHudLabel("RedScore", teamName("red") .. "  0", UDim2.fromOffset(12, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(198, 205, 197) or Color3.fromRGB(213, 139, 128), 19)
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
 local blueScoreLabel = makeHudLabel("BlueScore", "0  " .. teamName("blue"), UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(245, 247, 240) or Color3.fromRGB(143, 172, 210), 19)
+-- Thin team-colour bars at both ends of the scoreboard tie it to the pitch. Their colour is painted
+-- from the scene palette (see updateTeamThemeLabels), so it always matches the discs and goals.
+local function makeTeamChip(name, x)
+    local chip = Instance.new("Frame")
+    chip.Name = name
+    chip.Position = UDim2.fromOffset(x, 11)
+    chip.Size = UDim2.fromOffset(5, 22)
+    chip.BorderSizePixel = 0
+    chip.Parent = hudPanel
+    Instance.new("UICorner", chip).CornerRadius = UDim.new(1, 0)
+    -- The light outline keeps the charcoal side visible on the dark scoreboard.
+    local outline = Instance.new("UIStroke")
+    outline.Color = Color3.fromRGB(199, 235, 187)
+    outline.Transparency = 0.5
+    outline.Thickness = 1
+    outline.Parent = chip
+    return chip
+end
+local redTeamChip = makeTeamChip("RedTeamChip", 8)
+local blueTeamChip = makeTeamChip("BlueTeamChip", 337)
 -- Match clock: a highlighted pill under the scoreboard ("2:15 / 4:30", "GOL DE ORO 0:42").
 local clockPill = Instance.new("Frame")
 clockPill.Name = "MatchClock"
@@ -1102,6 +1122,56 @@ local CLOCK_STYLE = {
 }
 local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
+-- Control reminder for keyboard players (touch devices already show their stick and kick button).
+-- It appears once, when the player first takes a slot, and fades away by itself.
+local controlHint = nil
+local controlHintShown = false
+local CONTROL_HINT_SECONDS = 8
+if not touchControls then
+    controlHint = Instance.new("CanvasGroup")
+    controlHint.Name = "ControlHint"
+    controlHint.AnchorPoint = Vector2.new(0.5, 1)
+    controlHint.Position = UDim2.new(0.5, 0, 1, -22)
+    controlHint.Size = UDim2.fromOffset(290, 34)
+    controlHint.BackgroundColor3 = Color3.fromRGB(36, 57, 43)
+    controlHint.BackgroundTransparency = 0.1
+    controlHint.GroupTransparency = 1
+    controlHint.BorderSizePixel = 0
+    controlHint.Visible = false
+    controlHint.Parent = matchHud
+    Instance.new("UICorner", controlHint).CornerRadius = UDim.new(1, 0)
+    local hintStroke = Instance.new("UIStroke")
+    hintStroke.Color = Color3.fromRGB(157, 181, 139)
+    hintStroke.Transparency = 0.58
+    hintStroke.Thickness = 1
+    hintStroke.Parent = controlHint
+    local hintText = Instance.new("TextLabel")
+    hintText.Name = "Text"
+    hintText.Size = UDim2.fromScale(1, 1)
+    hintText.BackgroundTransparency = 1
+    hintText.Font = Enum.Font.GothamMedium
+    hintText.TextSize = 14
+    hintText.TextColor3 = Color3.fromRGB(220, 226, 207)
+    hintText.Text = "WASD  mover   ·   X  patear"
+    hintText.Parent = controlHint
+end
+local function showControlHint()
+    if not controlHint or controlHintShown then
+        return
+    end
+    controlHintShown = true
+    controlHint.Visible = true
+    TweenService:Create(controlHint, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { GroupTransparency = 0 }):Play()
+    task.delay(CONTROL_HINT_SECONDS, function()
+        local leave = TweenService:Create(controlHint, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            { GroupTransparency = 1 })
+        leave.Completed:Once(function()
+            controlHint.Visible = false
+        end)
+        leave:Play()
+    end)
+end
 -- (snapshotAge, lastSent*, syntheticInputDelayMs and delayedInputQueue are declared once, above, so the
 -- diagnostics panel and the input path share them.)
 local function readAction(action, fallback)
@@ -1575,6 +1645,9 @@ updateTeamThemeLabels = function()
         redScoreLabel.TextColor3 = Color3.fromRGB(213, 139, 128)
         blueScoreLabel.TextColor3 = Color3.fromRGB(143, 172, 210)
     end
+    local redRgb, blueRgb = stadiumScene.palette.red, stadiumScene.palette.blue
+    redTeamChip.BackgroundColor3 = Color3.fromRGB(redRgb[1], redRgb[2], redRgb[3])
+    blueTeamChip.BackgroundColor3 = Color3.fromRGB(blueRgb[1], blueRgb[2], blueRgb[3])
 end
 updateTeamThemeLabels()
 local function matchStatusText(phase, team, seconds, detail)
@@ -1725,6 +1798,9 @@ RunService.RenderStepped:Connect(function(dt)
 	elseif lobbyModeVisible then
 		lobbyModeVisible = false
 	end
+	if controlHint and not controlHintShown and ownSlot and latest and latest.matchPhase ~= "finished" then
+		showControlHint()
+	end
 
 	snapshotAge = latest and math.max(0, now - lastAuthorityAt) or 0
 	if ownSlot and now >= nextPingAt then
@@ -1828,6 +1904,8 @@ RunService.RenderStepped:Connect(function(dt)
 					y = py,
 					radius = disc.radius or 15,
 					label = latest.matchPhase == "finished" and "" or string.format("%02d", slot),
+					-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
+					isYou = slot == ownSlot and latest.matchPhase ~= "finished",
 					visible = true,
 				}
 			end

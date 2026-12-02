@@ -111,6 +111,29 @@ local function near(a, b)
     return math.abs(a - b) < 1e-4
 end
 
+-- Perceived brightness (0-255) of a palette triple. Player numbers are white on dark discs, but the
+-- white side of the black-white theme needs dark numbers or they disappear into the disc.
+local LIGHT_DISC_BRIGHTNESS = 160
+local function brightness(rgb)
+    return rgb[1] * 0.299 + rgb[2] * 0.587 + rgb[3] * 0.114
+end
+
+-- Repaints one token's number for the colour of the team it currently wears.
+function Renderer:_paintNumber(token, team)
+    local light = brightness(self.scene.palette[team]) > LIGHT_DISC_BRIGHTNESS
+    if token.numberOnLight == light then
+        return
+    end
+    token.numberOnLight = light
+    if light then
+        token.label.TextColor3 = self.ui.color(35, 39, 38)
+        token.label.TextStrokeColor3 = self.ui.color(245, 247, 240)
+    else
+        token.label.TextColor3 = colorFrom(self.ui, self.scene.palette, "ball")
+        token.label.TextStrokeColor3 = self.ui.color(45, 57, 43)
+    end
+end
+
 function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
     assert(playerGui and scene and sceneApi, "PlayerGui, scene data, and scene API are required")
     ui = ui or defaultUI()
@@ -283,7 +306,8 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         table.insert(self.lineFrames, { frame = frame, source = line })
     end
 
-    self.centerCircle = makeCircle(ui, self.world, "CenterCircle", 7, nil,
+    -- Its stroke is resized with the zoom in _placeStatic so it weighs the same as the halfway line.
+    self.centerCircle, self.centerCircleStroke = makeCircle(ui, self.world, "CenterCircle", 7, nil,
         colorFrom(ui, scene.palette, "line"), 2.2)
     self.postFrames = {}
     for _, post in ipairs(scene.posts) do
@@ -438,6 +462,9 @@ function Renderer:refreshTeamTheme()
         local team = token.team or (slot <= self.scene.playersPerTeam and "red" or "blue")
         token.team = team
         token.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, team)
+        -- The disc may have gone from dark to light (or back): force the number to be repainted.
+        token.numberOnLight = nil
+        self:_paintNumber(token, team)
     end
 end
 
@@ -512,6 +539,9 @@ function Renderer:_placeStatic(layout)
         self.centerCircle.Position = self.ui.offset(circle.x * scale, -circle.y * scale)
         self.centerCircle.Size = self.ui.offset(circle.radius * 2 * scale, circle.radius * 2 * scale)
         self.centerCircle.Visible = true
+        if self.centerCircleStroke then
+            self.centerCircleStroke.Thickness = math.max(1, circle.thickness * scale)
+        end
     end
 
     for _, entry in ipairs(self.postFrames) do
@@ -582,6 +612,7 @@ function Renderer:render(frame, focus)
             if token.team ~= team then
                 token.team = team
                 token.frame.BackgroundColor3 = colorFrom(self.ui, self.scene.palette, team)
+                self:_paintNumber(token, team)
             end
             local text = actor.label or string.format("%02d", actor.id or slot)
             if token.text ~= text then

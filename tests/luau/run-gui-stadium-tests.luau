@@ -368,6 +368,8 @@ renderer:render({
 }, { x = 0, y = 0 })
 check("avatar image is cleared when a slot becomes unowned", not tokenOne.avatar.Visible and tokenOne.avatar.Image == "")
 check("center circle keeps 75-unit visual radius", near(renderer.centerCircle.Size.X, 240))
+check("center circle stroke is as thick as the pitch lines at this zoom (1.8 units x 1.6)",
+    near(renderer.centerCircleStroke.Thickness, 1.8 * 1.6))
 renderer:destroy()
 check("renderer cleanup destroys its ScreenGui", renderer.gui == nil)
 
@@ -402,8 +404,14 @@ end
 check("goal mouth lines use the matching global team colours",
     blackGoalLine ~= nil and blackGoalLine.BackgroundColor3.R == 35
     and whiteGoalLine ~= nil and whiteGoalLine.BackgroundColor3.R == 232)
+check("black-white theme keeps player numbers readable (white on charcoal, dark on white)",
+    mountedRenderer.playerTokens[1].label.TextColor3.R == 255
+    and mountedRenderer.playerTokens[5].label.TextColor3.R == 35)
 Scene.applyTeamTheme(scene, "redBlue")
 mountedRenderer:refreshTeamTheme()
+check("red-blue theme returns every number to white",
+    mountedRenderer.playerTokens[1].label.TextColor3.R == 255
+    and mountedRenderer.playerTokens[5].label.TextColor3.R == 255)
 check("mounted menu renderer uses the same stadium geometry", mountedRenderer.grass ~= nil
     and mountedRenderer.ballToken.Visible)
 mountedRenderer:destroy()
