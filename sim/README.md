@@ -52,6 +52,7 @@ tamaño) se lista en el informe sin fallar.
 |---|---|
 | `smoke` | Carga, menú, configuración, HUB, JUGAR, selección de equipo y un 1 contra 1 |
 | `hub_world` | Curvas y simetría, 28 spawns, R15 emulado y movimiento suave |
+| `public_rooms` | Límite de salas, plazas, espectadores, anfitrión, entrada tardía y cierre |
 | `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
 | `bot_balance` | 1v0, movimiento, equilibrio automático, reemplazo humano y retirada de bots |

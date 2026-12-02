@@ -89,17 +89,23 @@ function Scenario.run(sim)
 	end
 	sim:check("rooms: finished rooms disappear from the public browser", not listedFinished)
 
+	-- The history card is retained briefly, but its former live slot is immediately reusable.
+	local replacement = registry:createPublic(501, "Cancha Nueva", "Anfitrión 5")
+	sim:check("rooms: finished history does not consume a live public-room slot",
+		replacement ~= nil and #registry:listPublic() == 4)
+
 	clock += 9
 	registry:prune()
 	sim:check("rooms: finished metadata expires after retention",
-		registry:get(first.id) == nil and #registry:listPublic() == 3)
+		registry:get(first.id) == nil and #registry:listPublic() == 4)
 
 	local denied = registry:join("missing-room", 999, "player", "No existe")
 	sim:check("rooms: stale room IDs cannot be joined", denied == nil)
 	registry:destroy()
 	sim:check("rooms: shutdown closes remaining room sessions",
 		closed[second.id] == "registry-destroyed" and closed[third.id] == "registry-destroyed"
-			and closed[fourth.id] == "registry-destroyed")
+			and closed[fourth.id] == "registry-destroyed"
+			and closed[replacement.id] == "registry-destroyed")
 end
 
 return Scenario

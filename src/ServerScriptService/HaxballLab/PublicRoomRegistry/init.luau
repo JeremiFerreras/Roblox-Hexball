@@ -96,9 +96,13 @@ function Registry:_callback(callback, ...)
 end
 
 function Registry:_roomCount()
+	-- Finished records stay briefly for UI reconciliation, but they no longer reserve
+	-- one of the four live public-room slots.
 	local count = 0
-	for _ in pairs(self.rooms) do
-		count += 1
+	for _, room in pairs(self.rooms) do
+		if room.status == "waiting" or room.status == "active" then
+			count += 1
+		end
 	end
 	return count
 end
