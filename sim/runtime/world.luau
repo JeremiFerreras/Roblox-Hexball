@@ -133,7 +133,8 @@ function World.new(sim, kind, options)
 				local inst = system.create(world, className)
 				if className == "Sound" or className == "SoundGroup" or system.record(inst).def.isa.GuiBase2d
 					or system.record(inst).def.isa.UIBase or system.record(inst).def.isa.BasePart
-					or className == "Model" or className == "BindableFunction" or className == "Folder"
+					or system.record(inst).def.isa.BaseRemoteEvent or className == "Model"
+					or className == "BindableFunction" or className == "Folder"
 					or className == "Configuration" then
 					world.created = (world.created or 0) + 1
 				else
