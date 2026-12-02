@@ -826,6 +826,18 @@ function MainMenu:onFull()
 	end
 end
 
+function MainMenu:onBusy()
+	if self.pendingTeam then
+		self:_cancelJoin("El servidor está preparando tu plaza. Inténtalo de nuevo.")
+	end
+end
+
+function MainMenu:onRejected()
+	if self.pendingTeam then
+		self:_cancelJoin("No se pudo validar el equipo. Vuelve a seleccionarlo.")
+	end
+end
+
 -- Called every rendered frame while the menu is open.
 function MainMenu:update(dt)
 	if self.closed then
