@@ -41,6 +41,7 @@ on:
       - "tests/luau/run-stadium-audio-tests.luau"
       - "tests/luau/run-match-performance-tests.luau"
       - "src/ServerScriptService/HaxballLab/LabServer/**"
+      - "src/ServerScriptService/HaxballLab/AdminCommandConfig/**"
       - "src/ServerScriptService/HaxballLab/NetServer/**"
       - "src/ReplicatedStorage/HaxballLab/LobbyWorld/**"
       - "src/ReplicatedStorage/HaxballLab/LobbyView/**"
@@ -258,6 +259,7 @@ jobs:
           luau tests/luau/run-stadium-audio-tests.luau
           luau tests/luau/run-match-performance-tests.luau
           luau tests/luau/run-match-bot-tests.luau
+          luau tests/luau/run-admin-command-tests.luau
           luau tests/luau/run-lobby-tests.luau
           luau tests/luau/run-lobby-view-tests.luau
           luau tests/luau/run-shop-tests.luau

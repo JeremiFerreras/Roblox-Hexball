@@ -893,7 +893,11 @@ local function handleAdminChatCommand(player, message)
 		return
 	end
 	local parsed = AdminCommandConfig.Parse(message)
-	if not parsed or not state.coreWorld then
+	if not parsed then
+		return
+	end
+	-- Money grants use the existing wallet service and are also available while no match is active.
+	if parsed.action ~= "grantMoney" and not state.coreWorld then
 		return
 	end
 
@@ -902,6 +906,17 @@ local function handleAdminChatCommand(player, message)
 		return
 	end
 	adminCommandTicks[player.UserId] = state.tick
+
+	if parsed.action == "grantMoney" then
+		local transactionId = string.format(
+			"admin-grant:%s:%d:%s",
+			serverSessionId,
+			player.UserId,
+			HttpService:GenerateGUID(false)
+		)
+		awardWallet(player.UserId, parsed.amount, transactionId)
+		return
+	end
 
 	-- /nobot is independent of the admin's team slot.
 	if parsed.action == "removeAll" then

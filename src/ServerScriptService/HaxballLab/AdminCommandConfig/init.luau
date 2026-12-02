@@ -5,6 +5,7 @@
 --   /v1 b, /v2 b, /v3 b: add that many bots to right/blue.
 --   /v4: fill the opposing team to four; /v4 a and /v4 b target a side directly.
 --   /nobot: remove every bot and disable automatic balancing until another /v command.
+--   /mn <amount>: grant that amount of in-game money to the authorized sender.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
 local AdminCommandConfig = {}
@@ -36,6 +37,16 @@ function AdminCommandConfig.Parse(message)
 	local normalized = string.lower(string.match(message, "^%s*(.-)%s*$") or "")
 	if normalized == "/nobot" then
 		return { action = "removeAll" }
+	end
+
+	local amountText = string.match(normalized, "^/mn%s+(%d+)$")
+	if amountText then
+		local amount = tonumber(amountText)
+		-- Keep grants to exact, positive integers that Luau numbers can represent safely.
+		if amount and amount >= 1 and amount <= 9007199254740991 and amount % 1 == 0 then
+			return { action = "grantMoney", amount = amount }
+		end
+		return nil
 	end
 
 	local version, side = string.match(normalized, "^/v([1-4])%s+([ab])$")
