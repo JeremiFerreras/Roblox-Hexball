@@ -36,7 +36,16 @@ local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local matchPerformance = MatchPerformance.new(StadiumProfile2D)
-local walletStore = DataStoreService:GetDataStore("SimpleSoccerWallet_v1")
+-- GetDataStore itself throws in Studio when the place is unpublished / not opened with Edit
+-- or when API access is off. An uncaught error here killed this whole script before
+-- SimpleSoccerServerReady was set, so the client waited forever. Fall back to session-only wallets.
+local walletStoreOk, walletStore = pcall(function()
+    return DataStoreService:GetDataStore("SimpleSoccerWallet_v1")
+end)
+if not walletStoreOk then
+    warn("Simple Soccer wallet DataStore unavailable; wallets are session-only: " .. tostring(walletStore))
+    walletStore = nil
+end
 local walletProfiles = {}
 local walletWaitingForId = {}
 local paidMatchTransactions = {}
@@ -94,7 +103,7 @@ local function startWalletLoad(player)
         pendingRewards = {},
         queuedTransactions = {},
         saving = false,
-        persistent = userId > 0 and userId % 1 == 0,
+        persistent = walletStore ~= nil and userId > 0 and userId % 1 == 0,
     }
     walletProfiles[userId] = profile
     player:SetAttribute("SimpleSoccerMoney", 0)
