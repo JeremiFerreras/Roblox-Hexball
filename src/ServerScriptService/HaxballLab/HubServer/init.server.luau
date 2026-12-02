@@ -41,6 +41,66 @@ local function claimSlot(player)
 	return nil
 end
 
+local visibilityStates = {}
+
+local function saveAndHide(character, descendant, state)
+	if descendant:IsA("BasePart") then
+		if not state.parts[descendant] then
+			state.parts[descendant] = {
+				transparency = descendant.Transparency,
+				canCollide = descendant.CanCollide,
+				anchored = descendant.Anchored,
+			}
+		end
+		descendant.Transparency = 1
+		descendant.CanCollide = false
+	elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
+		if not state.decals[descendant] then
+			state.decals[descendant] = descendant.Transparency
+		end
+		descendant.Transparency = 1
+	end
+end
+
+local function applyMatchVisibility(player, character)
+	if not character then
+		return
+	end
+	local inMatch = player:GetAttribute("SimpleSoccerInMatch") == true
+	local saved = visibilityStates[character]
+	if inMatch then
+		if not saved then
+			saved = { parts = {}, decals = {} }
+			visibilityStates[character] = saved
+		end
+		for _, descendant in ipairs(character:GetDescendants()) do
+			saveAndHide(character, descendant, saved)
+		end
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.Anchored = true
+		end
+		return
+	end
+
+	if not saved then
+		return
+	end
+	for part, properties in pairs(saved.parts) do
+		if part.Parent then
+			part.Transparency = properties.transparency
+			part.CanCollide = properties.canCollide
+			part.Anchored = properties.anchored
+		end
+	end
+	for decal, transparency in pairs(saved.decals) do
+		if decal.Parent then
+			decal.Transparency = transparency
+		end
+	end
+	visibilityStates[character] = nil
+end
+
 local function placeCharacter(player, character)
 	if character:GetAttribute("SimpleSoccerHubPlaced") then
 		return
@@ -63,6 +123,12 @@ local function placeCharacter(player, character)
 	end
 	humanoid.WalkSpeed = 16
 	humanoid.AutoRotate = true
+	character.DescendantAdded:Connect(function()
+		if player:GetAttribute("SimpleSoccerInMatch") == true then
+			applyMatchVisibility(player, character)
+		end
+	end)
+	applyMatchVisibility(player, character)
 	humanoid.Died:Connect(function()
 		task.delay(RESPAWN_DELAY, function()
 			if player.Parent and not player:GetAttribute("SimpleSoccerInMatch") then
@@ -118,6 +184,12 @@ local function onPlayerAdded(player)
 	end
 	player.CharacterAdded:Connect(function(character)
 		placeCharacter(player, character)
+	end)
+	player.CharacterRemoving:Connect(function(character)
+		visibilityStates[character] = nil
+	end)
+	player:GetAttributeChangedSignal("SimpleSoccerInMatch"):Connect(function()
+		applyMatchVisibility(player, player.Character)
 	end)
 	task.spawn(function()
 		loadCharacter(player)

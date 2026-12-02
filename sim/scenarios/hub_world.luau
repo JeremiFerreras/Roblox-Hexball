@@ -68,6 +68,23 @@ function Scenario.run(sim)
 			root ~= nil and math.abs(math.sqrt(root.Position.X^2 + root.Position.Z^2) - 23.5) < 0.1)
 	end
 
+	if character then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local originalTransparency = root and root.Transparency
+		local originalAnchored = root and root.Anchored
+		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", true)
+		sim:run(0.15)
+		sim:check("hub: player avatar remains loaded during a 2D match",
+			runner.serverPlayer.Character == character and root ~= nil and root.Parent == character)
+		sim:check("hub: avatar is hidden and frozen during the match",
+			root ~= nil and root.Transparency == 1 and root.Anchored == true and root.CanCollide == false)
+		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", nil)
+		sim:run(0.15)
+		sim:check("hub: avatar is restored when returning to the Hub",
+			root ~= nil and root.Transparency == originalTransparency
+				and root.Anchored == originalAnchored)
+	end
+
 	local clientHub = runner.service("Workspace"):FindFirstChild("SimpleSoccerHub")
 	local motion = clientHub and clientHub:FindFirstChild("Motion")
 	local movingOrb = motion and motion:FindFirstChild("Orbit01")
