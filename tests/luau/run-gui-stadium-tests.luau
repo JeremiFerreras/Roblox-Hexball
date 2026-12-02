@@ -559,6 +559,10 @@ local mockDisc = {
 RosterAllocator.activate(mockDisc, 9876)
 check("allocated player disc becomes active and owner-bound",
     mockDisc.enabled and mockDisc.ownerUserId == 9876)
+local studioMockDisc = { ownerUserId = nil, enabled = false }
+local studioActivationOk = pcall(RosterAllocator.activate, studioMockDisc, -1)
+check("Roblox Studio local-server IDs can own active player discs",
+    studioActivationOk and studioMockDisc.enabled and studioMockDisc.ownerUserId == -1)
 RosterAllocator.deactivate(mockDisc, { x = -150, y = 0 })
 check("released player disc is inactive, stopped and returned to spawn",
     not mockDisc.enabled and mockDisc.ownerUserId == nil
