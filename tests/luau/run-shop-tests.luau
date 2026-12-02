@@ -1,0 +1,129 @@
+-- Headless checks for the shop catalogue and the cosmetic drawing (no Roblox Studio).
+--   luau tests/luau/run-shop-tests.luau
+local Catalog = require("../../src/ReplicatedStorage/HaxballLab/ShopCatalog")
+local Art = require("../../src/ReplicatedStorage/HaxballLab/CosmeticArt")
+
+local passed = 0
+local function check(name, condition)
+	if not condition then
+		error("FAIL " .. name, 2)
+	end
+	passed += 1
+	print("PASS " .. name)
+end
+
+-- Catalogue ------------------------------------------------------------------------------------------------------
+local items = Catalog.Cosmetics
+check("the shop has the requested cosmetics",
+	Catalog.isValid("crown") and Catalog.isValid("santa") and Catalog.isValid("wizard") and #items >= 8)
+local seen, cheapest, atMinimum = {}, math.huge, 0
+local sorted = true
+for index, item in ipairs(items) do
+	check(item.id .. " has a unique id, a name and an integer price",
+		not seen[item.id] and type(item.name) == "string" and item.price % 1 == 0)
+	seen[item.id] = true
+	cheapest = math.min(cheapest, item.price)
+	atMinimum += item.price == Catalog.MIN_PRICE and 1 or 0
+	if index > 1 and items[index - 1].price > item.price then
+		sorted = false
+	end
+	check(item.id .. " is drawable", Art.has(item.id))
+end
+check("the cheapest cosmetic costs exactly 500 and none costs less", cheapest == 500 and Catalog.MIN_PRICE == 500 and atMinimum >= 1)
+check("the list runs from cheapest to most expensive", sorted)
+check("the crown is the most expensive cosmetic", items[#items].id == "crown")
+check("every drawing has a catalogue entry", (function()
+	for id in pairs(Art.Parts) do
+		if not Catalog.isValid(id) then
+			return false
+		end
+	end
+	return true
+end)())
+
+-- Purchase rules ------------------------------------------------------------------------------------------------
+local ok, price = Catalog.canBuy("santa", 5000, {})
+check("an affordable item can be bought at its price", ok == true and price == Catalog.get("santa").price)
+check("exact balance is enough", select(1, Catalog.canBuy("headband", 500, {})) == true)
+local denied, reason = Catalog.canBuy("headband", 499, {})
+check("one coin short is refused", denied == false and reason == "funds")
+denied, reason = Catalog.canBuy("crown", 99999, { crown = true })
+check("owned items cannot be bought twice (no double charge)", denied == false and reason == "owned")
+denied, reason = Catalog.canBuy("not_real", 99999, {})
+check("unknown ids are rejected", denied == false and reason == "unknown")
+denied, reason = Catalog.canBuy({}, 99999, {})
+check("non-string ids are rejected", denied == false and reason == "unknown")
+check("a missing balance counts as zero", select(1, Catalog.canBuy("headband", nil, {})) == false)
+
+-- Owned list on the wire ------------------------------------------------------------------------------------------
+local text = Catalog.serializeOwned({ crown = true, santa = true, fake = true })
+check("owned ids serialise in catalogue order without unknown ids", text == "santa,crown")
+local parsed = Catalog.parseOwned("crown,santa,hax,,")
+check("owned ids parse back and drop unknown ones", parsed.crown and parsed.santa and not parsed.hax)
+check("garbage input parses to an empty set", next(Catalog.parseOwned(nil)) == nil and next(Catalog.parseOwned(12)) == nil)
+
+-- Money text ----------------------------------------------------------------------------------------------------
+check("money is grouped by thousands", Catalog.formatMoney(1250) == "1,250" and Catalog.formatMoney(500) == "500"
+	and Catalog.formatMoney(1234567) == "1,234,567" and Catalog.formatMoney(-5) == "0")
+
+-- Cosmetic drawing ----------------------------------------------------------------------------------------------
+check("every cosmetic part stays in a sane box", Art.validate())
+local function fakeNode(className)
+	local node = { ClassName = className, Children = {} }
+	setmetatable(node, {
+		__newindex = function(target, key, value)
+			rawset(target, key, value)
+			if key == "Parent" and type(value) == "table" and value.Children then
+				table.insert(value.Children, target)
+			end
+		end,
+	})
+	node.Destroy = function(self)
+		self.Destroyed = true
+	end
+	return node
+end
+local ui = {
+	new = fakeNode,
+	color = function(r, g, b)
+		return { R = r, G = g, B = b }
+	end,
+	scale = function(x, y)
+		return { ScaleX = x, ScaleY = y }
+	end,
+	vector = function(x, y)
+		return { X = x, Y = y }
+	end,
+	udim = function(scale, offset)
+		return { Scale = scale, Offset = offset }
+	end,
+	circleCorner = { Scale = 1, Offset = 0 },
+	strokeBorder = "Border",
+}
+local function live(holder)
+	local n = 0
+	for _, child in ipairs(holder.Children) do
+		if child.Name == "CosmeticPart" and not child.Destroyed then
+			n += 1
+		end
+	end
+	return n
+end
+local disc = fakeNode("Frame")
+local holder = Art.newHolder(ui, disc, 23)
+check("the holder covers the disc and sits above it", holder.Size.ScaleX == 1 and holder.Size.ScaleY == 1 and holder.ZIndex == 23)
+for _, item in ipairs(items) do
+	Art.apply(ui, holder, item.id, 24)
+	check(item.id .. " draws every part", live(holder) == #Art.Parts[item.id])
+end
+Art.apply(ui, holder, "crown", 24)
+local crownTop = math.huge
+for _, part in ipairs(holder.Children) do
+	crownTop = math.min(crownTop, part.Position.ScaleY)
+end
+check("a crown is drawn above the top of the disc", crownTop < 0)
+check("parts are layered in order", holder.Children[1].ZIndex < holder.Children[#holder.Children].ZIndex)
+check("applying nil removes the cosmetic", Art.apply(ui, holder, nil) == false and live(holder) == 0)
+check("applying an unknown id removes it too", Art.apply(ui, holder, "bogus") == false and live(holder) == 0)
+
+print(string.format("SHOP_TESTS_OK passed=%d", passed))

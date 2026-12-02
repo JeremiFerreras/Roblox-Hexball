@@ -993,4 +993,44 @@ for index, play in ipairs(Plays) do
     check(play.id .. ": identical after the live physics changes", after.report.goal and sameFrames(before, after))
 end
 
+
+-- Shop cosmetics and the "TÚ" marker on player tokens ------------------------------------------------------------
+local CosmeticArt = require("../../src/ReplicatedStorage/HaxballLab/CosmeticArt")
+Renderer.CosmeticArt = CosmeticArt
+local cosmeticRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene)
+local function countParts(holder)
+    local n = 0
+    for _, child in ipairs(holder.Children) do
+        if child.Name == "CosmeticPart" and not child.Destroyed then
+            n += 1
+        end
+    end
+    return n
+end
+local function cosmeticFrame(cosmetic, isYou)
+    return {
+        players = {
+            [1] = { id = 1, userId = 1, x = -100, y = 0, radius = 15, team = "red", label = "01", cosmetic = cosmetic, isYou = isYou },
+            [5] = { id = 5, x = 100, y = 0, radius = 15, team = "blue", label = "05" },
+        },
+        ball = { x = 0, y = 0, radius = 10, visible = true },
+    }
+end
+cosmeticRenderer:render(cosmeticFrame(nil, false), { x = 0, y = 0 })
+local cosmeticToken = cosmeticRenderer.playerTokens[1]
+check("every token has a cosmetic holder above its disc", cosmeticToken.cosmeticHolder ~= nil and cosmeticToken.cosmeticHolder.Parent == cosmeticToken.frame)
+check("no cosmetic means nothing is drawn", countParts(cosmeticToken.cosmeticHolder) == 0 and cosmeticToken.youTag.Visible == false)
+cosmeticRenderer:render(cosmeticFrame("crown", true), { x = 0, y = 0 })
+check("a worn crown draws all of its parts", countParts(cosmeticToken.cosmeticHolder) == #CosmeticArt.Parts.crown)
+check("only the marked disc shows the TÚ tag", cosmeticToken.youTag.Visible == true and cosmeticRenderer.playerTokens[5].youTag.Visible == false)
+check("the holder draws above the number and below the bot tag", cosmeticToken.cosmeticHolder.ZIndex > cosmeticToken.label.ZIndex and cosmeticToken.cosmeticHolder.ZIndex < cosmeticToken.botTag.ZIndex)
+cosmeticRenderer:render(cosmeticFrame("santa", true), { x = 0, y = 0 })
+check("swapping the cosmetic replaces the parts", countParts(cosmeticToken.cosmeticHolder) == #CosmeticArt.Parts.santa)
+cosmeticRenderer:render(cosmeticFrame(nil, false), { x = 0, y = 0 })
+check("taking the cosmetic off clears it", countParts(cosmeticToken.cosmeticHolder) == 0 and cosmeticToken.youTag.Visible == false)
+local partCount = countParts(cosmeticToken.cosmeticHolder)
+cosmeticRenderer:render(cosmeticFrame("nonsense", false), { x = 0, y = 0 })
+check("an unknown cosmetic id draws nothing", countParts(cosmeticToken.cosmeticHolder) == partCount)
+Renderer.CosmeticArt = nil
+
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))

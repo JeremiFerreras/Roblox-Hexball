@@ -1,0 +1,1155 @@
+-- Shop window: a cream rectangle with a SHOP header, a coloured strip and three sections
+-- (Cosméticos / Poderes / Game Pass). Only Cosméticos is built; the other two say "coming soon".
+--
+-- Cosméticos: a compact list on the left (rows grow on hover and show a green price button on their
+-- right) and a larger playback on the right that replays a team move on the sealed showcase physics
+-- with the hovered cosmetic worn by the disc marked "TÚ".
+--
+-- The panel is pure presentation. Buying and equipping are requests to the server (`remote`), which
+-- validates them; the panel only reads the replicated attributes SimpleSoccerMoney, SimpleSoccerOwned
+-- and SimpleSoccerCosmetic from the local player.
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Panel = {}
+Panel.__index = Panel
+
+local Color = {
+	cream = Color3.fromRGB(250, 243, 223),
+	creamDeep = Color3.fromRGB(240, 230, 203),
+	creamLight = Color3.fromRGB(255, 251, 238),
+	ink = Color3.fromRGB(62, 44, 28),
+	muted = Color3.fromRGB(139, 118, 90),
+	edge = Color3.fromRGB(205, 188, 152),
+	green = Color3.fromRGB(62, 163, 84),
+	greenDark = Color3.fromRGB(38, 112, 58),
+	greenLight = Color3.fromRGB(122, 201, 112),
+	gold = Color3.fromRGB(238, 190, 70),
+	blue = Color3.fromRGB(70, 118, 196),
+	redSoft = Color3.fromRGB(182, 96, 82),
+	grass = Color3.fromRGB(116, 146, 92),
+	white = Color3.fromRGB(255, 255, 255),
+}
+Panel.Colors = Color
+
+local TABS = {
+	{ id = "cosmetics", label = "COSMÉTICOS" },
+	{ id = "powers", label = "PODERES" },
+	{ id = "passes", label = "GAME PASS" },
+}
+local SOON = {
+	powers = { icon = "⚡", title = "PODERES" },
+	passes = { icon = "🎟", title = "GAME PASS Y ROBUX" },
+}
+
+local WINDOW_W, WINDOW_H = 780, 480
+local ROW_H = 30
+local LIST_W = 248
+
+local function create(className, parent, properties)
+	local object = Instance.new(className)
+	for key, value in pairs(properties or {}) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function round(object, radius)
+	return create("UICorner", object, { CornerRadius = UDim.new(0, radius) })
+end
+
+local function stroke(object, color, thickness, transparency)
+	return create("UIStroke", object, {
+		Color = color,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+local function tween(object, seconds, goal, style, direction)
+	local animation = TweenService:Create(
+		object,
+		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
+		goal
+	)
+	animation:Play()
+	return animation
+end
+
+local function label(parent, name, text, size, color, font, alignment)
+	return create("TextLabel", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Text = text,
+		TextSize = size,
+		TextColor3 = color,
+		Font = font or Enum.Font.GothamBold,
+		TextXAlignment = alignment or Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+end
+
+-- The same adapter table the renderers use, backed by real Roblox instances.
+local realUI = {
+	new = function(className)
+		return Instance.new(className)
+	end,
+	color = Color3.fromRGB,
+	offset = UDim2.fromOffset,
+	scale = UDim2.fromScale,
+	vector = Vector2.new,
+	udim = UDim.new,
+	circleCorner = UDim.new(1, 0),
+	strokeBorder = Enum.ApplyStrokeMode.Border,
+	boldFont = Enum.Font.GothamBold,
+	siblingZIndex = Enum.ZIndexBehavior.Sibling,
+}
+
+local function money(self, amount)
+	return self.catalog.formatMoney(amount)
+end
+
+-- Public: the opening button -----------------------------------------------------------------------------------------
+
+-- A normal GUI button for any ScreenGui of the player. options: Position, Size, AnchorPoint, ZIndex, Name.
+-- It also tells the panel where a button lives, which decides when the Z shortcut is allowed.
+function Panel:button(parent, options)
+	options = options or {}
+	local button = create("TextButton", parent, {
+		Name = options.Name or "ShopButton",
+		AnchorPoint = options.AnchorPoint or Vector2.new(0, 0),
+		Position = options.Position or UDim2.fromOffset(0, 0),
+		Size = options.Size or UDim2.fromOffset(150, 44),
+		BackgroundColor3 = Color.cream,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = options.ZIndex or 6,
+	})
+	round(button, 12)
+	stroke(button, Color.green, 2.2)
+	local scale = create("UIScale", button, { Scale = 1 })
+	local text = label(button, "Label", "🛒 TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+	text.Position = UDim2.new(0, 12, 0, 0)
+	text.Size = UDim2.new(1, -52, 1, 0)
+	text.ZIndex = (options.ZIndex or 6) + 1
+	if UserInputService.KeyboardEnabled then
+		local chip = create("Frame", button, {
+			Name = "KeyHint",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(26, 26),
+			BackgroundColor3 = Color.green,
+			BorderSizePixel = 0,
+			ZIndex = (options.ZIndex or 6) + 1,
+		})
+		round(chip, 7)
+		local key = label(chip, "Key", "Z", 15, Color.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+		key.Size = UDim2.fromScale(1, 1)
+		key.ZIndex = (options.ZIndex or 6) + 2
+	end
+	button.MouseEnter:Connect(function()
+		tween(scale, 0.14, { Scale = 1.06 })
+		tween(button, 0.14, { BackgroundColor3 = Color.creamLight })
+	end)
+	button.MouseLeave:Connect(function()
+		tween(scale, 0.14, { Scale = 1 })
+		tween(button, 0.14, { BackgroundColor3 = Color.cream })
+	end)
+	button.MouseButton1Down:Connect(function()
+		tween(scale, 0.08, { Scale = 0.96 })
+	end)
+	button.MouseButton1Up:Connect(function()
+		tween(scale, 0.1, { Scale = 1.06 })
+	end)
+	button.Activated:Connect(function()
+		self:toggle()
+	end)
+	table.insert(self.buttons, button)
+	return button
+end
+
+-- True while one of the registered buttons is actually on screen (menu, waiting room, intermission).
+function Panel:isAvailable()
+	for index = #self.buttons, 1, -1 do
+		local button = self.buttons[index]
+		if not button.Parent or not button:IsDescendantOf(self.options.playerGui) then
+			table.remove(self.buttons, index)
+		else
+			local shown = true
+			local node = button
+			while node and node ~= self.options.playerGui do
+				if node:IsA("GuiObject") and not node.Visible then
+					shown = false
+					break
+				elseif node:IsA("ScreenGui") and not node.Enabled then
+					shown = false
+					break
+				end
+				node = node.Parent
+			end
+			if shown then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Building ---------------------------------------------------------------------------------------------------------------
+
+function Panel:_buildHeader(window)
+	local title = label(window, "Title", "SHOP", 34, Color.ink, Enum.Font.GothamBlack)
+	title.Position = UDim2.fromOffset(26, 0)
+	title.Size = UDim2.fromOffset(280, 56)
+
+	self.moneyPill = create("Frame", window, {
+		Name = "Balance",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -66, 0, 28),
+		Size = UDim2.fromOffset(176, 34),
+		BackgroundColor3 = Color.greenDark,
+		BorderSizePixel = 0,
+	})
+	round(self.moneyPill, 17)
+	self.moneyLabel = label(self.moneyPill, "Amount", "💵 $0", 18, Color.cream, Enum.Font.GothamBlack,
+		Enum.TextXAlignment.Center)
+	self.moneyLabel.Size = UDim2.fromScale(1, 1)
+
+	local close = create("TextButton", window, {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -16, 0, 28),
+		Size = UDim2.fromOffset(36, 36),
+		BackgroundColor3 = Color.redSoft,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "X",
+		TextColor3 = Color.cream,
+		TextSize = 18,
+		Font = Enum.Font.GothamBlack,
+	})
+	round(close, 18)
+	local closeScale = create("UIScale", close, { Scale = 1 })
+	close.MouseEnter:Connect(function()
+		tween(closeScale, 0.12, { Scale = 1.12 })
+	end)
+	close.MouseLeave:Connect(function()
+		tween(closeScale, 0.12, { Scale = 1 })
+	end)
+	close.Activated:Connect(function()
+		self:close()
+	end)
+
+	-- The strip under the title.
+	local strip = create("Frame", window, {
+		Name = "Strip",
+		Position = UDim2.fromOffset(0, 56),
+		Size = UDim2.new(1, 0, 0, 9),
+		BackgroundColor3 = Color.green,
+		BorderSizePixel = 0,
+	})
+	create("UIGradient", strip, {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color.greenDark),
+			ColorSequenceKeypoint.new(0.55, Color.green),
+			ColorSequenceKeypoint.new(1, Color.greenLight),
+		}),
+	})
+	create("Frame", window, {
+		Name = "StripTrim",
+		Position = UDim2.fromOffset(0, 65),
+		Size = UDim2.new(1, 0, 0, 3),
+		BackgroundColor3 = Color.gold,
+		BorderSizePixel = 0,
+	})
+end
+
+function Panel:_buildTabs(window)
+	self.tabButtons = {}
+	local bar = create("Frame", window, {
+		Name = "Tabs",
+		Position = UDim2.fromOffset(16, 78),
+		Size = UDim2.new(1, -32, 0, 38),
+		BackgroundTransparency = 1,
+	})
+	for index, tab in ipairs(TABS) do
+		local button = create("TextButton", bar, {
+			Name = "Tab_" .. tab.id,
+			Position = UDim2.fromOffset((index - 1) * 162, 0),
+			Size = UDim2.fromOffset(154, 38),
+			BackgroundColor3 = Color.creamDeep,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = tab.label,
+			TextColor3 = Color.muted,
+			TextSize = 15,
+			Font = Enum.Font.GothamBlack,
+		})
+		round(button, 10)
+		local scale = create("UIScale", button, { Scale = 1 })
+		button.MouseEnter:Connect(function()
+			if self.tab ~= tab.id then
+				tween(scale, 0.12, { Scale = 1.05 })
+			end
+		end)
+		button.MouseLeave:Connect(function()
+			tween(scale, 0.12, { Scale = 1 })
+		end)
+		button.Activated:Connect(function()
+			self:setTab(tab.id)
+		end)
+		self.tabButtons[tab.id] = { button = button, scale = scale }
+	end
+end
+
+local function buildSoonPage(self, body, id)
+	local info = SOON[id]
+	local page = create("Frame", body, {
+		Name = "Page_" .. id,
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	round(page, 14)
+	stroke(page, Color.edge, 1.4)
+	local holder = create("Frame", page, {
+		Name = "Soon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(420, 190),
+		BackgroundTransparency = 1,
+	})
+	local pulse = create("UIScale", holder, { Scale = 1 })
+	local icon = label(holder, "Icon", info.icon, 54, Color.ink, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	icon.Position = UDim2.fromOffset(0, 0)
+	icon.Size = UDim2.new(1, 0, 0, 70)
+	local title = label(holder, "SoonTitle", "COMING SOON", 38, Color.ink, Enum.Font.GothamBlack,
+		Enum.TextXAlignment.Center)
+	title.Position = UDim2.fromOffset(0, 78)
+	title.Size = UDim2.new(1, 0, 0, 48)
+	local sub = label(holder, "SoonSection", info.title, 16, Color.muted, Enum.Font.GothamBold,
+		Enum.TextXAlignment.Center)
+	sub.Position = UDim2.fromOffset(0, 130)
+	sub.Size = UDim2.new(1, 0, 0, 24)
+	self.pages[id] = { frame = page, pulse = pulse }
+end
+
+-- Left list ----------------------------------------------------------------------------------------------------------------
+
+function Panel:_buildRow(item)
+	local slot = create("Frame", self.listScroll, {
+		Name = "Row_" .. item.id,
+		LayoutOrder = item.order,
+		Size = UDim2.new(1, 0, 0, ROW_H),
+		BackgroundTransparency = 1,
+	})
+	local hit = create("TextButton", slot, {
+		Name = "Hit",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 1,
+	})
+	local card = create("Frame", slot, {
+		Name = "Card",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.cream,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	})
+	round(card, 8)
+	local cardStroke = stroke(card, Color.edge, 1)
+	local scale = create("UIScale", card, { Scale = 1 })
+
+	-- Mini disc wearing the cosmetic: a few pixels, drawn by the same code as the match.
+	local disc = create("Frame", card, {
+		Name = "Disc",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(19, 20),
+		Size = UDim2.fromOffset(13, 13),
+		BackgroundColor3 = Color3.fromRGB(217, 99, 89),
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	round(disc, 7)
+	stroke(disc, Color3.fromRGB(45, 57, 43), 1)
+	local holder = self.art.newHolder(realUI, disc, 4)
+	self.art.apply(realUI, holder, item.id, 4)
+
+	local name = label(card, "Name", item.name, 13, Color.ink, Enum.Font.GothamBold)
+	name.Position = UDim2.fromOffset(38, 0)
+	name.Size = UDim2.new(1, -100, 1, 0)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	name.ZIndex = 3
+
+	local tag = label(card, "Tag", "", 12, Color.muted, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+	tag.AnchorPoint = Vector2.new(1, 0.5)
+	tag.Position = UDim2.new(1, -8, 0.5, 0)
+	tag.Size = UDim2.fromOffset(64, 20)
+	tag.ZIndex = 3
+
+	local action = create("TextButton", card, {
+		Name = "Action",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -4, 0.5, 0),
+		Size = UDim2.new(0, 0, 1, -6),
+		BackgroundColor3 = Color.green,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		TextColor3 = Color.white,
+		TextSize = 14,
+		Font = Enum.Font.GothamBlack,
+		TextTransparency = 1,
+		ClipsDescendants = true,
+		Visible = false,
+		ZIndex = 5,
+	})
+	round(action, 6)
+	local actionStroke = stroke(action, Color.greenDark, 1.4)
+	local actionScale = create("UIScale", action, { Scale = 1 })
+
+	local row = {
+		item = item, slot = slot, hit = hit, card = card, cardStroke = cardStroke, scale = scale, name = name,
+		tag = tag, action = action, actionStroke = actionStroke, actionScale = actionScale, expanded = false,
+	}
+	self.rows[item.id] = row
+
+	hit.MouseEnter:Connect(function()
+		self.hoveredId = item.id
+		self:_refreshFocus()
+	end)
+	hit.MouseLeave:Connect(function()
+		if self.hoveredId == item.id then
+			self.hoveredId = nil
+			self:_refreshFocus()
+		end
+	end)
+	-- Touch screens have no hover: tapping a row selects it, which shows its button.
+	hit.Activated:Connect(function()
+		self.selectedId = item.id
+		self:_refreshFocus()
+	end)
+	action.MouseEnter:Connect(function()
+		tween(actionScale, 0.1, { Scale = 1.07 })
+	end)
+	action.MouseLeave:Connect(function()
+		tween(actionScale, 0.1, { Scale = 1 })
+	end)
+	action.Activated:Connect(function()
+		self:_activate(item.id)
+	end)
+	return row
+end
+
+function Panel:_buildCosmeticsPage(body)
+	local page = create("Frame", body, {
+		Name = "Page_cosmetics",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+	})
+	self.pages.cosmetics = { frame = page }
+
+	-- Left: compact list.
+	local list = create("Frame", page, {
+		Name = "List",
+		Size = UDim2.new(0, LIST_W, 1, 0),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+	})
+	round(list, 12)
+	stroke(list, Color.edge, 1.4)
+	self.listScroll = create("ScrollingFrame", list, {
+		Name = "Scroll",
+		Position = UDim2.fromOffset(4, 6),
+		Size = UDim2.new(1, -8, 1, -12),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = Color.edge,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ClipsDescendants = true,
+	})
+	create("UIListLayout", self.listScroll, {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 5),
+	})
+	create("UIPadding", self.listScroll, {
+		PaddingLeft = UDim.new(0, 9),
+		PaddingRight = UDim.new(0, 11),
+		PaddingTop = UDim.new(0, 3),
+		PaddingBottom = UDim.new(0, 5),
+	})
+	for _, item in ipairs(self.catalog.Cosmetics) do
+		self:_buildRow(item)
+	end
+
+	-- Right: the larger playback.
+	local preview = create("Frame", page, {
+		Name = "Preview",
+		Position = UDim2.fromOffset(LIST_W + 12, 0),
+		Size = UDim2.new(1, -(LIST_W + 12), 1, 0),
+		BackgroundColor3 = Color.creamLight,
+		BorderSizePixel = 0,
+	})
+	round(preview, 12)
+	stroke(preview, Color.edge, 1.4)
+
+	self.previewName = label(preview, "ItemName", "", 20, Color.ink, Enum.Font.GothamBlack)
+	self.previewName.Position = UDim2.fromOffset(14, 8)
+	self.previewName.Size = UDim2.new(1, -150, 0, 26)
+	self.previewBlurb = label(preview, "ItemBlurb", "", 13, Color.muted, Enum.Font.GothamMedium)
+	self.previewBlurb.Position = UDim2.fromOffset(14, 32)
+	self.previewBlurb.Size = UDim2.new(1, -150, 0, 18)
+	self.previewPrice = create("Frame", preview, {
+		Name = "PriceChip",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 12),
+		Size = UDim2.fromOffset(112, 32),
+		BackgroundColor3 = Color.green,
+		BorderSizePixel = 0,
+	})
+	round(self.previewPrice, 16)
+	self.previewPriceText = label(self.previewPrice, "Price", "", 16, Color.white, Enum.Font.GothamBlack,
+		Enum.TextXAlignment.Center)
+	self.previewPriceText.Size = UDim2.fromScale(1, 1)
+
+	local stage = create("Frame", preview, {
+		Name = "Stage",
+		Position = UDim2.fromOffset(10, 58),
+		Size = UDim2.new(1, -20, 1, -102),
+		BackgroundTransparency = 1,
+	})
+	self.pitch = create("Frame", stage, {
+		Name = "PlaybackPitch",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.grass,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+	})
+	round(self.pitch, 12)
+	stroke(self.pitch, Color.edge, 1.4)
+	create("UIAspectRatioConstraint", self.pitch, {
+		AspectRatio = 840 / 400,
+		AspectType = Enum.AspectType.FitWithinMaxSize,
+		DominantAxis = Enum.DominantAxis.Width,
+	})
+	self.cover = create("Frame", self.pitch, {
+		Name = "PlayFade",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(82, 112, 79),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 50,
+	})
+	self.previewNotice = label(self.pitch, "Notice", "", 15, Color.cream, Enum.Font.GothamBold,
+		Enum.TextXAlignment.Center)
+	self.previewNotice.Size = UDim2.fromScale(1, 1)
+	self.previewNotice.ZIndex = 60
+
+	self.playTitle = label(preview, "PlayTitle", "", 13, Color.ink, Enum.Font.GothamBold)
+	self.playTitle.AnchorPoint = Vector2.new(0, 1)
+	self.playTitle.Position = UDim2.new(0, 14, 1, -10)
+	self.playTitle.Size = UDim2.new(1, -150, 0, 22)
+	self.dots = {}
+	local plays = self.options.Plays or {}
+	for index = 1, #plays do
+		local dot = create("TextButton", preview, {
+			Name = "PlayDot" .. index,
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -14 - (#plays - index) * 17, 1, -14),
+			Size = UDim2.fromOffset(11, 11),
+			BackgroundColor3 = Color.ink,
+			BackgroundTransparency = 0.75,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = "",
+		})
+		round(dot, 6)
+		dot.Activated:Connect(function()
+			if self.show then
+				self.show:select(index)
+				self.shownPlay = nil
+			end
+		end)
+		self.dots[index] = dot
+	end
+end
+
+function Panel:_build()
+	local options = self.options
+	self.gui = create("ScreenGui", options.playerGui, {
+		Name = "SimpleSoccerShop",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 41,
+		Enabled = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	})
+	self.scrim = create("TextButton", self.gui, {
+		Name = "Scrim",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(20, 16, 10),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 1,
+	})
+	self.scrim.Activated:Connect(function()
+		self:close()
+	end)
+
+	-- root only fits the window to the screen; animScale does the opening animation.
+	local root = create("Frame", self.gui, {
+		Name = "Fit",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 2,
+	})
+	self.fitScale = create("UIScale", root, { Scale = 1 })
+	self.window = create("Frame", root, {
+		Name = "Window",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(WINDOW_W, WINDOW_H),
+		BackgroundColor3 = Color.cream,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 2,
+	})
+	round(self.window, 18)
+	stroke(self.window, Color.ink, 3)
+	self.animScale = create("UIScale", self.window, { Scale = 1 })
+
+	self.pages = {}
+	self:_buildHeader(self.window)
+	self:_buildTabs(self.window)
+	self.body = create("Frame", self.window, {
+		Name = "Body",
+		Position = UDim2.fromOffset(16, 126),
+		Size = UDim2.new(1, -32, 1, -142),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+	})
+	self:_buildCosmeticsPage(self.body)
+	buildSoonPage(self, self.body, "powers")
+	buildSoonPage(self, self.body, "passes")
+
+	self.toast = create("TextLabel", self.window, {
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 40),
+		Size = UDim2.fromOffset(380, 36),
+		BackgroundColor3 = Color.ink,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		TextColor3 = Color.cream,
+		TextTransparency = 1,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 20,
+	})
+	round(self.toast, 18)
+
+	local function fit()
+		local size = self.gui.AbsoluteSize
+		if size.X > 0 and size.Y > 0 then
+			self.fitScale.Scale = math.clamp(math.min(size.X / (WINDOW_W + 60), size.Y / (WINDOW_H + 60)), 0.4, 1.25)
+		end
+	end
+	table.insert(self.connections, self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+	fit()
+end
+
+-- State -------------------------------------------------------------------------------------------------------------------
+
+function Panel:_balance()
+	local balance = self.player:GetAttribute("SimpleSoccerMoney")
+	return type(balance) == "number" and balance or 0
+end
+
+function Panel:_owned()
+	return self.catalog.parseOwned(self.player:GetAttribute("SimpleSoccerOwned"))
+end
+
+function Panel:_equipped()
+	local id = self.player:GetAttribute("SimpleSoccerCosmetic")
+	return type(id) == "string" and id ~= "" and id or nil
+end
+
+-- Rewrites every row's labels and button from the replicated state.
+function Panel:_refreshRows()
+	local balance, owned, equipped = self:_balance(), self:_owned(), self:_equipped()
+	self.moneyLabel.Text = "💵 $" .. money(self, balance)
+	for id, row in pairs(self.rows) do
+		local price = row.item.price
+		local isOwned = owned[id] == true
+		local isEquipped = equipped == id
+		if isEquipped then
+			row.tag.Text = "EN USO"
+			row.tag.TextColor3 = Color.green
+		elseif isOwned then
+			row.tag.Text = "TUYO"
+			row.tag.TextColor3 = Color.blue
+		else
+			row.tag.Text = "$" .. money(self, price)
+			row.tag.TextColor3 = balance >= price and Color.greenDark or Color.muted
+		end
+		if isEquipped then
+			row.action.Text = "QUITAR"
+			row.action.BackgroundColor3 = Color.redSoft
+			row.actionStroke.Color = Color3.fromRGB(130, 60, 50)
+			row.action.BackgroundTransparency = 0
+		elseif isOwned then
+			row.action.Text = "EQUIPAR"
+			row.action.BackgroundColor3 = Color.blue
+			row.actionStroke.Color = Color3.fromRGB(40, 70, 130)
+			row.action.BackgroundTransparency = 0
+		else
+			row.action.Text = "$" .. money(self, price)
+			row.action.BackgroundColor3 = Color.green
+			row.actionStroke.Color = Color.greenDark
+			-- Still green, just dimmed, while the player cannot afford it yet.
+			row.action.BackgroundTransparency = balance >= price and 0 or 0.45
+		end
+	end
+	self:_refreshPreviewInfo()
+end
+
+function Panel:_focusId()
+	return self.hoveredId or self.selectedId
+end
+
+function Panel:_refreshPreviewInfo()
+	local id = self:_focusId()
+	local item = id and self.catalog.get(id)
+	if not item then
+		return
+	end
+	self.previewName.Text = item.name
+	self.previewBlurb.Text = item.blurb
+	local owned, equipped = self:_owned(), self:_equipped()
+	if equipped == id then
+		self.previewPriceText.Text = "EN USO"
+		self.previewPrice.BackgroundColor3 = Color.greenDark
+	elseif owned[id] then
+		self.previewPriceText.Text = "TUYO"
+		self.previewPrice.BackgroundColor3 = Color.blue
+	else
+		self.previewPriceText.Text = "$" .. money(self, item.price)
+		self.previewPrice.BackgroundColor3 = Color.green
+	end
+end
+
+-- Only one row is expanded: the hovered one, or the selected one while nothing is hovered.
+function Panel:_refreshFocus()
+	local focus = self:_focusId()
+	for id, row in pairs(self.rows) do
+		local expand = id == focus
+		if row.expanded ~= expand then
+			row.expanded = expand
+			row.slot.ZIndex = expand and 5 or 1
+			tween(row.scale, 0.2, { Scale = expand and 1.07 or 1 }, Enum.EasingStyle.Back)
+			tween(row.card, 0.16, { BackgroundColor3 = expand and Color.creamLight or Color.cream })
+			tween(row.cardStroke, 0.16, { Color = expand and Color.green or Color.edge })
+			if expand then
+				row.action.Visible = true
+				row.action.Size = UDim2.new(0, 0, 1, -6)
+				tween(row.action, 0.22, { Size = UDim2.new(0, 78, 1, -6), TextTransparency = 0 }, Enum.EasingStyle.Quint)
+				tween(row.tag, 0.12, { TextTransparency = 1 })
+			else
+				tween(row.tag, 0.18, { TextTransparency = 0 })
+				local closing = tween(row.action, 0.16, { Size = UDim2.new(0, 0, 1, -6), TextTransparency = 1 })
+				closing.Completed:Connect(function()
+					if not row.expanded then
+						row.action.Visible = false
+					end
+				end)
+			end
+		end
+	end
+	if focus ~= self.previewId then
+		self.previewId = focus
+		self.popPending = true
+	end
+	self:_refreshPreviewInfo()
+end
+
+-- Requests -----------------------------------------------------------------------------------------------------------
+
+function Panel:_say(message, good)
+	self.toastToken += 1
+	local token = self.toastToken
+	self.toast.Text = message
+	self.toast.BackgroundColor3 = good and Color.greenDark or Color.ink
+	self.toast.Position = UDim2.new(0.5, 0, 1, 40)
+	tween(self.toast, 0.28, {
+		Position = UDim2.new(0.5, 0, 1, -16),
+		BackgroundTransparency = 0.04,
+		TextTransparency = 0,
+	}, Enum.EasingStyle.Back)
+	task.delay(2.3, function()
+		if self.toastToken == token then
+			tween(self.toast, 0.25, {
+				Position = UDim2.new(0.5, 0, 1, 40),
+				BackgroundTransparency = 1,
+				TextTransparency = 1,
+			})
+		end
+	end)
+end
+
+local function shake(object)
+	local origin = object.Position
+	task.spawn(function()
+		for _, dx in ipairs({ 5, -5, 3, -3, 0 }) do
+			local step = tween(object, 0.045, {
+				Position = UDim2.new(origin.X.Scale, origin.X.Offset + dx, origin.Y.Scale, origin.Y.Offset),
+			})
+			step.Completed:Wait()
+		end
+	end)
+end
+
+-- What the button of a row does depends on ownership: buy, equip or unequip.
+function Panel:_activate(id)
+	local item = self.catalog.get(id)
+	local row = self.rows[id]
+	if not item or not row then
+		return
+	end
+	local owned, equipped = self:_owned(), self:_equipped()
+	if not self.remote then
+		self:_say("La tienda no está disponible ahora", false)
+		return
+	end
+	if self.pending and os.clock() - self.pending < 1.5 then
+		return
+	end
+	if equipped == id then
+		self.pending = os.clock()
+		self.remote:FireServer("equip", "")
+	elseif owned[id] then
+		self.pending = os.clock()
+		self.remote:FireServer("equip", id)
+	else
+		local balance = self:_balance()
+		if balance < item.price then
+			shake(row.action)
+			self:_say("Te faltan $" .. money(self, item.price - balance), false)
+			return
+		end
+		self.pending = os.clock()
+		self.remote:FireServer("buy", id)
+	end
+end
+
+local REASONS = {
+	funds = "No tienes suficiente dinero",
+	owned = "Ya tienes este cosmético",
+	loading = "Tu perfil aún se está cargando",
+	notowned = "Primero debes comprarlo",
+	unknown = "Ese artículo no existe",
+}
+
+function Panel:_onReply(kind, id, ok, reason)
+	self.pending = nil
+	local item = type(id) == "string" and self.catalog.get(id) or nil
+	if not ok then
+		self:_say(REASONS[reason] or "No se pudo completar", false)
+		return
+	end
+	if kind == "buy" and item then
+		self:_say("¡Comprado! " .. item.name .. " equipado", true)
+		local row = self.rows[id]
+		if row then
+			tween(row.scale, 0.12, { Scale = 1.14 })
+			task.delay(0.12, function()
+				tween(row.scale, 0.3, { Scale = row.expanded and 1.07 or 1 }, Enum.EasingStyle.Back)
+			end)
+		end
+		self.popPending = true
+	elseif kind == "equip" then
+		self:_say(item and ("Equipado: " .. item.name) or "Cosmético quitado", true)
+	end
+end
+
+-- Playback -----------------------------------------------------------------------------------------------------------
+
+function Panel:_ensurePreview()
+	if self.show or self.previewFailed then
+		return
+	end
+	local options = self.options
+	local built, failure = pcall(function()
+		local sealed = options.physics
+		self.show = options.Preview.newShow(sealed.Core, sealed.Profile, sealed.Reference, options.Plays,
+			options.ballSoundGate)
+		local drawn, sealedScene = pcall(options.sceneApi.build, sealed.Profile, sealed.Reference)
+		self.renderer = options.Renderer.new(options.playerGui, drawn and sealedScene or options.scene, nil,
+			options.sceneApi, self.pitch)
+		self.renderer.fitWholePitch = true
+	end)
+	if not built then
+		self.show = nil
+		self.previewFailed = true
+		self.previewNotice.Text = "Vista previa no disponible"
+		warn("Simple Soccer shop preview failed: " .. tostring(failure))
+	end
+end
+
+function Panel:_stepPreview(dt)
+	if not self.show or not self.renderer then
+		return
+	end
+	local pose, info = self.show:advance(dt)
+	-- You are the first disc of the attacking side, so the cosmetic is on the player who runs the move.
+	local you = info.team == "blue" and 5 or 1
+	local cosmetic = self.previewId
+	for slot, actor in pairs(pose.players) do
+		local mine = slot == you
+		actor.isYou = mine
+		actor.cosmetic = mine and cosmetic or nil
+	end
+	self.renderer:render(pose, { x = 0, y = 0 })
+	self.cover.BackgroundTransparency = 1 - info.cover
+	if self.popPending then
+		self.popPending = false
+		self.renderer:popCosmetic(you)
+	end
+	if self.shownPlay ~= info.index then
+		self.shownPlay = info.index
+		self.playTitle.Text = "JUGADA " .. info.index .. "/" .. info.count .. " · " .. info.title
+		for index, dot in ipairs(self.dots) do
+			dot.BackgroundTransparency = index == info.index and 0.05 or 0.75
+		end
+	end
+	if info.changed then
+		task.defer(function()
+			pcall(function()
+				self.show:prepareNext()
+			end)
+		end)
+	end
+end
+
+function Panel:_startLoop()
+	if self.loop then
+		return
+	end
+	self.loop = RunService.RenderStepped:Connect(function(dt)
+		if self.running and self.tab == "cosmetics" then
+			local ok, failure = pcall(self._stepPreview, self, dt)
+			if not ok then
+				self.previewFailed = true
+				self.previewNotice.Text = "Vista previa no disponible"
+				warn("Simple Soccer shop preview failed: " .. tostring(failure))
+				self:_stopLoop()
+			end
+		end
+	end)
+end
+
+function Panel:_stopLoop()
+	if self.loop then
+		self.loop:Disconnect()
+		self.loop = nil
+	end
+end
+
+-- Tabs and window ------------------------------------------------------------------------------------------------
+
+function Panel:setTab(id, instant)
+	if self.tab == id and not instant then
+		return
+	end
+	local previousIndex, nextIndex
+	for index, tab in ipairs(TABS) do
+		if tab.id == self.tab then
+			previousIndex = index
+		end
+		if tab.id == id then
+			nextIndex = index
+		end
+	end
+	self.tab = id
+	for tabId, entry in pairs(self.tabButtons) do
+		local selected = tabId == id
+		tween(entry.button, 0.2, {
+			BackgroundColor3 = selected and Color.green or Color.creamDeep,
+			TextColor3 = selected and Color.cream or Color.muted,
+		})
+		tween(entry.scale, 0.2, { Scale = 1 })
+	end
+	local direction = (nextIndex or 1) >= (previousIndex or 1) and 1 or -1
+	for pageId, entry in pairs(self.pages) do
+		if pageId == id then
+			entry.frame.Visible = true
+			if not instant then
+				entry.frame.Position = UDim2.fromOffset(46 * direction, 0)
+				tween(entry.frame, 0.34, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+			end
+			if entry.pulse then
+				entry.pulseTween = TweenService:Create(entry.pulse,
+					TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.05 })
+				entry.pulseTween:Play()
+			end
+		else
+			entry.frame.Visible = false
+			if entry.pulseTween then
+				entry.pulseTween:Cancel()
+				entry.pulseTween = nil
+				entry.pulse.Scale = 1
+			end
+		end
+	end
+end
+
+-- The server creates the Shop RemoteEvent while it boots, so the client may attach it a little later.
+function Panel:setRemote(remote)
+	if self.remote == remote then
+		return
+	end
+	self.remote = remote
+	table.insert(self.connections, remote.OnClientEvent:Connect(function(kind, id, ok, reason)
+		self:_onReply(kind, id, ok, reason)
+	end))
+end
+
+function Panel:onToggle(listener)
+	table.insert(self.listeners, listener)
+end
+
+function Panel:isOpen()
+	return self.opened == true
+end
+
+function Panel:open()
+	if self.opened then
+		return
+	end
+	self.opened = true
+	self.running = true
+	self.gui.Enabled = true
+	if not self.selectedId then
+		self.selectedId = self:_equipped() or self.catalog.Cosmetics[1].id
+	end
+	self:_refreshRows()
+	self:_refreshFocus()
+	self:setTab(self.tab or "cosmetics", true)
+	self:_ensurePreview()
+	self:_startLoop()
+	self.scrim.BackgroundTransparency = 1
+	self.animScale.Scale = 0.84
+	self.window.Position = UDim2.new(0.5, 0, 0.5, 26)
+	tween(self.scrim, 0.28, { BackgroundTransparency = 0.45 })
+	tween(self.animScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+	tween(self.window, 0.4, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
+	for _, listener in ipairs(self.listeners) do
+		task.spawn(listener, true)
+	end
+end
+
+function Panel:close()
+	if not self.opened then
+		return
+	end
+	self.opened = false
+	self.hoveredId = nil
+	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
+	tween(self.animScale, 0.2, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(self.window, 0.2, { Position = UDim2.new(0.5, 0, 0.5, 18) }, Enum.EasingStyle.Quad,
+		Enum.EasingDirection.In)
+	task.delay(0.22, function()
+		if not self.opened then
+			self.running = false
+			self.gui.Enabled = false
+			self:_stopLoop()
+		end
+	end)
+	for _, listener in ipairs(self.listeners) do
+		task.spawn(listener, false)
+	end
+end
+
+function Panel:toggle()
+	if self.opened then
+		self:close()
+	else
+		self:open()
+	end
+end
+
+function Panel:destroy()
+	self:_stopLoop()
+	for _, connection in ipairs(self.connections) do
+		connection:Disconnect()
+	end
+	table.clear(self.connections)
+	if self.renderer then
+		self.renderer:destroy()
+		self.renderer = nil
+	end
+	self.gui:Destroy()
+end
+
+-- options: player, playerGui, remote (RemoteEvent "Shop"), Catalog, Art, and for the playback:
+-- Preview, Plays, physics, Renderer, sceneApi, scene, ballSoundGate.
+function Panel.new(options)
+	local self = setmetatable({
+		options = options,
+		player = options.player,
+		catalog = options.Catalog,
+		art = options.Art,
+		remote = options.remote,
+		buttons = {},
+		listeners = {},
+		connections = {},
+		rows = {},
+		tab = "cosmetics",
+		opened = false,
+		running = false,
+		toastToken = 0,
+	}, Panel)
+	self:_build()
+	self:setTab("cosmetics", true)
+
+	local player = self.player
+	for _, attribute in ipairs({ "SimpleSoccerMoney", "SimpleSoccerOwned", "SimpleSoccerCosmetic" }) do
+		table.insert(self.connections, player:GetAttributeChangedSignal(attribute):Connect(function()
+			self:_refreshRows()
+		end))
+	end
+	if options.remote then
+		self:setRemote(options.remote)
+	end
+	-- Z toggles the shop on keyboards, only where a shop button is on screen (never mid-match).
+	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
+		if processed or input.KeyCode ~= Enum.KeyCode.Z or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if self.opened or self:isAvailable() then
+			self:toggle()
+		end
+	end))
+	self:_refreshRows()
+	return self
+end
+
+return Panel

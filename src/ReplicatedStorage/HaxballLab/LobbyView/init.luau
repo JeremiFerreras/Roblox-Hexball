@@ -1,6 +1,7 @@
 -- Draws the shared waiting room with plain GUI frames (no Parts, no TweenService).
--- Everything lives in one 840:400 container and is placed with scale coordinates, so it adapts to any
--- host size without per-frame layout work. `ui` is injectable so the whole view runs headless in tests.
+-- Everything lives in one 840:400 room and is placed with scale coordinates, so it adapts to any
+-- host size without per-frame layout work. The room is drawn larger than the viewport (View.ZOOM) and the
+-- camera follows the local player, so the view moves instead of showing the whole room at once. `ui` is injectable so the whole view runs headless in tests.
 --
 -- Plain waiting room: wooden floor, a slate header band, and a small green court with the match's
 -- proportions and look. Discs and ball are drawn like the match renderer draws them.
@@ -28,6 +29,9 @@ local PITCH = {
 	ink = { 45, 57, 43 },
 }
 local DISC_FILL = { 200, 205, 196 } -- nobody is on a team yet
+-- How many times larger than the viewport the room is drawn (1 = whole room always visible).
+View.ZOOM = 1.75
+local CAMERA_EASE = 7 -- higher follows the player more tightly
 local GOAL_FLASH_SECONDS = 1.2
 
 local function defaultUI()
@@ -272,7 +276,7 @@ end
 -- Moving parts ---------------------------------------------------------------------------------------------
 
 -- Same construction as GuiStadiumRenderer's player token: team fill, dark rim, avatar and slot number.
-local function buildPlayers(ui, room)
+local function buildPlayers(ui, room, Art)
 	local tokens = {}
 	for slot = 1, LobbyWorld.PlayerCount do
 		local shadow = create(ui, "Frame", room, {
@@ -316,6 +320,7 @@ local function buildPlayers(ui, room)
 			ZIndex = 25,
 		})
 		create(ui, "UICorner", avatar, { CornerRadius = ui.circleCorner })
+		local cosmetic = Art and Art.newHolder(ui, body, 27) or nil
 		create(ui, "TextLabel", body, {
 			Name = "Number",
 			AnchorPoint = ui.vector(0.5, 0.5),
@@ -354,7 +359,7 @@ local function buildPlayers(ui, room)
 			Font = ui.boldFont,
 			ZIndex = 31,
 		})
-		tokens[slot] = { shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil }
+		tokens[slot] = { shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil, cosmetic = cosmetic }
 	end
 	return tokens
 end
@@ -389,6 +394,14 @@ function View.new(host, options)
 	options = options or {}
 	configure(options.LobbyWorld or require(script.Parent:WaitForChild("LobbyWorld")))
 	local ui = options.ui or defaultUI()
+	-- Cosmetics are optional: headless tests inject CosmeticArt, the game finds the sibling module.
+	local Art = options.CosmeticArt
+	if Art == nil and options.ui == nil then
+		local found, module = pcall(function()
+			return require(script.Parent:WaitForChild("CosmeticArt", 10))
+		end)
+		Art = found and module or nil
+	end
 	local self = setmetatable({
 		ui = ui,
 		nameOf = options.nameOf or function(userId)
@@ -397,6 +410,14 @@ function View.new(host, options)
 		avatarOf = options.avatarOf or function(userId)
 			return "rbxthumb://type=AvatarHeadShot&id=" .. tostring(math.floor(userId)) .. "&w=48&h=48"
 		end,
+		Art = Art,
+		cosmeticOf = options.cosmeticOf or function()
+			return nil
+		end,
+		zoom = math.max(1, options.zoom or View.ZOOM),
+		camX = 0.5,
+		camY = 0.5,
+		cameraReady = false,
 		playerRadius = options.playerRadius or 15,
 		ballRadius = options.ballRadius or 10,
 		localSlot = nil,
@@ -418,12 +439,23 @@ function View.new(host, options)
 	-- Keep the room at 840:400 whatever the host shape is: circles stay circular.
 	create(ui, "UIAspectRatioConstraint", self.container, { AspectRatio = WIDTH / HEIGHT })
 
-	buildFloor(ui, self.container)
-	buildHeader(ui, self.container)
-	self.nets = buildCourt(ui, self.container)
-	self.plates = buildPlates(ui, self.container)
-	self.players = buildPlayers(ui, self.container)
-	self.ball = buildBall(ui, self.container)
+	-- The room is a child larger than the viewport; moving it is the camera.
+	self.room = create(ui, "Frame", self.container, {
+		Name = "LobbyRoom",
+		AnchorPoint = ui.vector(0, 0),
+		Position = ui.scale(0, 0),
+		Size = ui.scale(self.zoom, self.zoom),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+	})
+
+	buildFloor(ui, self.room)
+	buildHeader(ui, self.room)
+	self.nets = buildCourt(ui, self.room)
+	self.plates = buildPlates(ui, self.room)
+	self.players = buildPlayers(ui, self.room, Art)
+	self.ball = buildBall(ui, self.room)
 	return self
 end
 
@@ -487,8 +519,16 @@ function View:render(frame, now)
 			token.tag.BackgroundTransparency = isLocal and 0.15 or 0.4
 			token.body.Visible, token.shadow.Visible, token.tag.Visible = true, true, true
 			token.kickRing.Visible = data.kickHeld == true
+			if token.cosmetic then
+				local wearing = self.cosmeticOf(owner)
+				if token.cosmeticId ~= wearing then
+					token.cosmeticId = wearing
+					self.Art.apply(ui, token.cosmetic, wearing, 27)
+				end
+			end
 		end
 	end
+	self:_moveCamera(frame, dt)
 
 	-- A plate lights up while someone stands on it.
 	for team, plate in pairs(self.plates) do
@@ -532,6 +572,35 @@ function View:render(frame, now)
 		local base = team == "red" and PITCH.red or PITCH.blue
 		net.BackgroundTransparency = (flashing and team == self.goalTeam) and 0.2 or 0.72
 		net.BackgroundColor3 = rgb(ui, base)
+	end
+end
+
+-- Keeps the local player centred, clamped so the room's edges never leave empty space in view.
+function View:_moveCamera(frame, dt)
+	local zoom = self.zoom
+	local ui = self.ui
+	local data = self.localSlot and frame.players and frame.players[self.localSlot]
+	local targetX, targetY = 0.5, 0.5
+	if data and data.ownerUserId then
+		targetX, targetY = fx(data.x), fy(data.y)
+	end
+	-- Camera centre (fraction of the room), limited so the visible window stays inside the room.
+	local halfView = 0.5 / zoom
+	targetX = math.clamp(targetX, halfView, 1 - halfView)
+	targetY = math.clamp(targetY, halfView, 1 - halfView)
+	if not self.cameraReady then
+		self.cameraReady = true
+		self.camX, self.camY = targetX, targetY
+	else
+		local alpha = 1 - math.exp(-CAMERA_EASE * dt)
+		self.camX += (targetX - self.camX) * alpha
+		self.camY += (targetY - self.camY) * alpha
+	end
+	local px = 0.5 - self.camX * zoom
+	local py = 0.5 - self.camY * zoom
+	if self.lastPx ~= px or self.lastPy ~= py then
+		self.lastPx, self.lastPy = px, py
+		self.room.Position = ui.scale(px, py)
 	end
 end
 

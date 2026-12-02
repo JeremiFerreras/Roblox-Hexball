@@ -141,10 +141,16 @@
     "ReplicatedStorage/HaxballLab/MatchTiming",
     "ReplicatedStorage/HaxballLab/LobbyWorld",
     "ReplicatedStorage/HaxballLab/LobbyView",
-    "ReplicatedStorage/HaxballLab/LobbyClient"
+    "ReplicatedStorage/HaxballLab/LobbyClient",
+    "ReplicatedStorage/HaxballLab/ShopCatalog",
+    "ReplicatedStorage/HaxballLab/CosmeticArt",
+    "ReplicatedStorage/HaxballLab/ShopPanel"
   ],
   "layout": [
     false,
+    true,
+    true,
+    true,
     true,
     true,
     true,

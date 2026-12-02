@@ -209,9 +209,19 @@ function MainMenu:_buildHome()
 		self:showLobby()
 	end)
 
-	-- Settings remains the quietest option and sits below the lobby entry.
+	-- Shop sits between the lobby entry and the settings button (Z opens it too).
+	if self.options.shop then
+		self.options.shop:button(panel, {
+			Name = "ShopButton",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.775),
+			Size = UDim2.fromScale(0.74, 0.072),
+			ZIndex = 4,
+		})
+	end
+	-- Settings remains the quietest option and sits below the shop entry.
 	if self.options.settings then
-		self.options.settings:menuButton(panel, 0.5, 0.83, 0.74, 0.068)
+		self.options.settings:menuButton(panel, 0.5, 0.865, 0.74, 0.062)
 	end
 	label(panel, "Footer", "SIMPLE SOCCER GAME  ·  4V4", 0.5, 0.94, 0.82, 0.03, Palette.muted, 11,
 		Enum.Font.GothamMedium)
@@ -285,6 +295,14 @@ function MainMenu:_buildLobby()
 		Palette.text, 20, Enum.Font.GothamBlack)
 	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
 	local inset = game:GetService("GuiService"):GetGuiInset()
+	if self.options.shop then
+		self.options.shop:button(page, {
+			Name = "ShopButton",
+			Position = UDim2.new(1, -334, 0, inset.Y + 8),
+			Size = UDim2.fromOffset(150, 44),
+			ZIndex = 5,
+		})
+	end
 	local back = create("TextButton", page, {
 		Name = "LobbyBackButton",
 		Position = UDim2.new(1, -176, 0, inset.Y + 8),
@@ -376,6 +394,7 @@ function MainMenu:_mountLobby()
 	local ok, failure = pcall(function()
 		local view = self.options.LobbyView.new(self.lobbyHost, {
 			nameOf = self.options.nameOf,
+			cosmeticOf = self.options.cosmeticOf,
 			playerRadius = lobby and lobby.playerRadius,
 			ballRadius = lobby and lobby.ballRadius,
 		})

@@ -166,7 +166,7 @@ jobs:
           assert 'controlRemote:FireServer("join", team, preference)' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
-          assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.83' in main_menu
+          assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.865' in main_menu and 'options.shop:button(panel' in main_menu
           assert 'self:showLobby()' in main_menu and '"LobbyPage"' in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
@@ -260,5 +260,6 @@ jobs:
           luau tests/luau/run-match-bot-tests.luau
           luau tests/luau/run-lobby-tests.luau
           luau tests/luau/run-lobby-view-tests.luau
+          luau tests/luau/run-shop-tests.luau
           luau tests/luau/run-lobby-client-tests.luau
           luau tests/luau/run-net-v2-tests.luau

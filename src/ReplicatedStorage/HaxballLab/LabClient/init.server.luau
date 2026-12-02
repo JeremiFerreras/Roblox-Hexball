@@ -189,6 +189,43 @@ settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)
 local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("PlayerGui"), model = settingsModel })
+-- Shop: cosmetics bought with money. Every client reads each player's equipped cosmetic from a
+-- replicated Player attribute, so the server and all other players see it on the disc.
+local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
+local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
+local function cosmeticOfUser(userId)
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other.UserId == userId then
+            local id = other:GetAttribute("SimpleSoccerCosmetic")
+            return type(id) == "string" and id ~= "" and id or nil
+        end
+    end
+    return nil
+end
+-- The playback deps that only exist later (renderer, scene) are filled in where the menu is built.
+local shopOptions = {
+    player = player,
+    playerGui = player:WaitForChild("PlayerGui"),
+    Catalog = ShopCatalog,
+    Art = CosmeticArt,
+    Preview = require(lab:WaitForChild("MenuPreview")),
+    Plays = require(lab:WaitForChild("ShowcasePlays")),
+    physics = require(lab:WaitForChild("ShowcasePhysics")),
+    ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
+}
+local shopBuilt, shopPanel = pcall(function()
+    return require(lab:WaitForChild("ShopPanel")).new(shopOptions)
+end)
+if not shopBuilt then
+    warn("Simple Soccer shop unavailable: " .. tostring(shopPanel))
+    shopPanel = nil
+end
+task.spawn(function()
+    local shopRemote = remotes:WaitForChild("Shop", 60)
+    if shopPanel and shopRemote then
+        shopPanel:setRemote(shopRemote)
+    end
+end)
 -- Touch controls must not steer the player while a finger is working the settings window.
 settingsPanel:onToggle(function(isOpen)
     if touchControls then
@@ -979,6 +1016,16 @@ do
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, guiInset.Y + top))
 end
+-- Shop button of the intermission waiting room, above the cash label (Z also opens it on keyboards).
+if shopPanel then
+    shopPanel:button(lobbyGui, {
+        Name = "ShopButton",
+        AnchorPoint = Vector2.new(0, 1),
+        Position = UDim2.new(0, 18, 1, -68),
+        Size = UDim2.fromOffset(204, 42),
+        ZIndex = 80,
+    })
+end
 local lobbyModeVisible = false
 local intermissionLobbyView = nil
 local function updateLobbyScale()
@@ -1215,6 +1262,9 @@ setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
+shopOptions.Renderer = GuiStadiumRenderer
+shopOptions.sceneApi = GuiStadiumScene
+shopOptions.scene = stadiumScene
 local function applyTeamTheme()
     currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
     GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
@@ -1314,6 +1364,8 @@ else
         lobby = lobbyClient,
         LobbyView = LobbyViewModule,
         nameOf = nameOfPlayer,
+        cosmeticOf = cosmeticOfUser,
+        shop = shopPanel,
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
@@ -1355,6 +1407,7 @@ local function showIntermissionRoom()
     if not intermissionLobbyView then
         intermissionLobbyView = LobbyViewModule.new(lobbyRoomHost, {
             nameOf = nameOfPlayer,
+            cosmeticOf = cosmeticOfUser,
             playerRadius = lobbyClient.playerRadius,
             ballRadius = lobbyClient.ballRadius,
         })
@@ -1731,6 +1784,7 @@ RunService.RenderStepped:Connect(function(dt)
 					id = slot,
 					team = disc.team,
 					userId = disc.ownerUserId,
+					cosmetic = disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil,
 					isBot = disc.isBot == true,
 					x = px,
 					y = py,

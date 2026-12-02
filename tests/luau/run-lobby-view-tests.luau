@@ -104,7 +104,7 @@ check("the practice court is green", court.G > court.R + 20 and court.G > court.
 -- Share of the room's area painted green, counting only the top-most layer of scenery (boards are
 -- drawn over the floor, so stripes/lines are measured as what they are: part of the court).
 local greenArea = 0
-for _, node in ipairs(root.Children) do
+for _, node in ipairs(view.room.Children) do
 	local c, size = node.BackgroundColor3, node.Size
 	if c and size and size.ScaleX and (node.BackgroundTransparency or 0) < 0.5 and node.Name ~= "PracticeCourt"
 		and string.find(node.Name, "Stripe", 1, true) == nil and node.Visible ~= false
@@ -200,6 +200,50 @@ local nodes = count(root, function() return true end)
 check("scene instance count stays modest (" .. nodes .. ")", nodes < 300)
 view:destroy()
 check("destroy removes the container", view.container == nil and root.Destroyed == true)
+
+
+-- Shop cosmetics and the following camera -------------------------------------------------------------------------
+local Art = require("../../src/ReplicatedStorage/HaxballLab/CosmeticArt")
+local worn = { [1002] = "crown" }
+local cosmeticView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, CosmeticArt = Art,
+	cosmeticOf = function(id) return worn[id] end })
+cosmeticView:setLocalSlot(1)
+cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0)
+local function partsOn(token)
+	return count(token.cosmetic, function(n) return n.Name == "CosmeticPart" and not n.Destroyed end)
+end
+check("a player wearing a cosmetic is drawn with it", partsOn(cosmeticView.players[2]) == #Art.Parts.crown)
+check("players without one stay plain", partsOn(cosmeticView.players[1]) == 0)
+worn[1002] = nil
+cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0.016)
+check("a removed cosmetic disappears", partsOn(cosmeticView.players[2]) == 0)
+
+check("the room is drawn larger than the viewport so the view can move", cosmeticView.room.Size.ScaleX == LobbyView.ZOOM and LobbyView.ZOOM > 1)
+local function edgeFrame(x, y)
+	return { players = { [1] = { x = x, y = y, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
+end
+local cam = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld })
+cam:setLocalSlot(1)
+cam:render(edgeFrame(0, 0), 0)
+local centred = { x = cam.room.Position.ScaleX, y = cam.room.Position.ScaleY }
+for step = 1, 120 do
+	cam:render(edgeFrame(-400, 180), step / 30)
+end
+check("the camera follows the player towards a corner", cam.room.Position.ScaleX > centred.x and cam.room.Position.ScaleY > centred.y)
+local zoom = LobbyView.ZOOM
+check("the camera never shows past the room edge",
+	cam.room.Position.ScaleX <= 1e-9 and cam.room.Position.ScaleX >= 1 - zoom - 1e-9
+		and cam.room.Position.ScaleY <= 1e-9 and cam.room.Position.ScaleY >= 1 - zoom - 1e-9)
+for step = 1, 120 do
+	cam:render(edgeFrame(400, -180), 5 + step / 30)
+end
+check("the camera moves again when the player crosses the room",
+	cam.room.Position.ScaleX < centred.x and cam.room.Position.ScaleY < centred.y)
+local plainView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, zoom = 1 })
+plainView:setLocalSlot(1)
+plainView:render(edgeFrame(-300, 100), 0)
+plainView:render(edgeFrame(-300, 100), 1)
+check("zoom 1 keeps the old fixed view", plainView.room.Position.ScaleX == 0 and plainView.room.Position.ScaleY == 0)
 
 print(string.format("LOBBY_VIEW_TESTS_OK passed=%d", passed))
 

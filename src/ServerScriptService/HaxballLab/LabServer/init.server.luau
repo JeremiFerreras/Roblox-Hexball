@@ -22,6 +22,14 @@ local stateStream = requireRemote("StateStream", "UnreliableRemoteEvent")
 local controlRemote = requireRemote("Control", "RemoteEvent")
 local stadiumEventRemote = requireRemote("StadiumEvent", "RemoteEvent")
 local stadiumCueRemote = requireRemote("StadiumCue", "UnreliableRemoteEvent")
+local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
+-- Shop traffic (buy / equip requests) has its own RemoteEvent, created here so the server is the owner.
+local shopRemote = remotes:FindFirstChild("Shop")
+if not shopRemote then
+    shopRemote = Instance.new("RemoteEvent")
+    shopRemote.Name = "Shop"
+    shopRemote.Parent = remotes
+end
 local BallSoundGate = require(lab:WaitForChild("BallSoundGate"))
 local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetServer = require(script.Parent:WaitForChild("NetServer"))
@@ -68,6 +76,26 @@ local function syncWalletAttributes(userId)
     if profile and target and target.Parent == Players and target.UserId == userId then
         target:SetAttribute("SimpleSoccerMoney", profile.balance)
         target:SetAttribute("SimpleSoccerMoneyReady", profile.loaded == true)
+        -- Equipped cosmetic id ("" = none) replicates to every client, so everybody sees it on the disc.
+        target:SetAttribute("SimpleSoccerCosmetic", profile.equipped or "")
+        target:SetAttribute("SimpleSoccerOwned", ShopCatalog.serializeOwned(profile.owned))
+    end
+end
+
+-- Cosmetics are stored as { owned = { "crown", ... }, equipped = "crown" | "" } beside the balance.
+local function loadStoredCosmetics(profile, saved)
+    if type(saved) ~= "table" then
+        return
+    end
+    if type(saved.owned) == "table" then
+        for _, id in ipairs(saved.owned) do
+            if ShopCatalog.isValid(id) then
+                profile.owned[id] = true
+            end
+        end
+    end
+    if type(saved.equipped) == "string" and profile.owned[saved.equipped] then
+        profile.equipped = saved.equipped
     end
 end
 
@@ -102,12 +130,16 @@ local function startWalletLoad(player)
         loaded = false,
         pendingRewards = {},
         queuedTransactions = {},
+        owned = {},
+        equipped = nil,
         saving = false,
         persistent = userId > 0 and userId % 1 == 0 and walletStore ~= nil,
     }
     walletProfiles[userId] = profile
     player:SetAttribute("SimpleSoccerMoney", 0)
     player:SetAttribute("SimpleSoccerMoneyReady", false)
+    player:SetAttribute("SimpleSoccerCosmetic", "")
+    player:SetAttribute("SimpleSoccerOwned", "")
 
     -- Studio multi-client players use negative IDs. Keep their wallets session-only;
     -- those synthetic accounts must never create persistent DataStore records.
@@ -125,6 +157,7 @@ local function startWalletLoad(player)
             end)
             if ok then
                 profile.balance = readWalletBalance(saved)
+                loadStoredCosmetics(profile, saved)
                 profile.loaded = true
                 syncWalletAttributes(userId)
                 return
@@ -168,7 +201,20 @@ local function flushWalletQueue(userId, profile)
                             end
                         end
                         if not alreadyApplied then
-                            data.balance = readWalletBalance(data.balance) + payout.amount
+                            -- Purchases are negative amounts; the stored balance never drops below zero.
+                            data.balance = math.max(0, readWalletBalance(data.balance) + payout.amount)
+                            if payout.item and ShopCatalog.isValid(payout.item) then
+                                if type(data.owned) ~= "table" then
+                                    data.owned = {}
+                                end
+                                if not table.find(data.owned, payout.item) then
+                                    table.insert(data.owned, payout.item)
+                                end
+                            end
+                            if payout.equip ~= nil then
+                                local owns = type(data.owned) == "table" and table.find(data.owned, payout.equip)
+                                data.equipped = (payout.equip == "" or owns) and payout.equip or data.equipped
+                            end
                             table.insert(recent, payout.id)
                         end
                     end
@@ -194,6 +240,13 @@ local function flushWalletQueue(userId, profile)
                     end
                 end
                 profile.pendingRewards = remaining
+                -- The stored balance already includes every flushed entry (rewards and purchases);
+                -- anything still queued has been applied to this session but not stored yet.
+                local queuedTotal = 0
+                for _, payout in ipairs(remaining) do
+                    queuedTotal += payout.amount
+                end
+                profile.balance = math.max(0, readWalletBalance(saved) + queuedTotal)
                 attempts = 0
                 syncWalletAttributes(userId)
             else
@@ -254,10 +307,103 @@ local function awardWallet(userId, amount, transactionId)
     end)
 end
 
+-- Shop: the server alone decides whether a purchase happens. The balance is spent in the session
+-- immediately and the debit is queued like a reward, so it persists through the same UpdateAsync path.
+local SHOP_COOLDOWN = 0.25
+local shopCooldowns = {}
+
+local function queueStoredChange(userId, profile, payout)
+    if not profile.persistent then
+        return
+    end
+    table.insert(profile.pendingRewards, payout)
+    flushWalletQueue(userId, profile)
+end
+
+local function handleShopRequest(player, action, id)
+    if type(action) ~= "string" or (id ~= nil and type(id) ~= "string") then
+        return
+    end
+    local now = os.clock()
+    if shopCooldowns[player] and now - shopCooldowns[player] < SHOP_COOLDOWN then
+        return
+    end
+    shopCooldowns[player] = now
+
+    local userId = player.UserId
+    local profile = walletProfiles[userId]
+    if not profile or profile.player ~= player or not profile.loaded then
+        shopRemote:FireClient(player, action, id, false, "loading")
+        return
+    end
+
+    if action == "buy" then
+        local canBuy, priceOrReason = ShopCatalog.canBuy(id, profile.balance, profile.owned)
+        if not canBuy then
+            shopRemote:FireClient(player, "buy", id, false, priceOrReason)
+            return
+        end
+        profile.balance -= priceOrReason
+        profile.owned[id] = true
+        profile.equipped = id -- a new cosmetic is worn right away
+        queueStoredChange(userId, profile, {
+            id = "buy:" .. id .. ":" .. HttpService:GenerateGUID(false),
+            amount = -priceOrReason,
+            item = id,
+            equip = id,
+        })
+        syncWalletAttributes(userId)
+        shopRemote:FireClient(player, "buy", id, true, "ok")
+    elseif action == "equip" then
+        local target = id
+        if target == nil or target == "" then
+            target = ""
+        elseif not profile.owned[target] then
+            shopRemote:FireClient(player, "equip", id, false, "notowned")
+            return
+        end
+        profile.equipped = target ~= "" and target or nil
+        queueStoredChange(userId, profile, {
+            id = "equip:" .. HttpService:GenerateGUID(false),
+            amount = 0,
+            equip = target,
+        })
+        syncWalletAttributes(userId)
+        shopRemote:FireClient(player, "equip", target, true, "ok")
+    end
+end
+shopRemote.OnServerEvent:Connect(handleShopRequest)
+
 Players.PlayerAdded:Connect(startWalletLoad)
 for _, existingPlayer in ipairs(Players:GetPlayers()) do
     startWalletLoad(existingPlayer)
 end
+
+-- Give queued purchases and rewards a chance to reach the DataStore before the server closes.
+game:BindToClose(function()
+    if RunService:IsStudio() then
+        return
+    end
+    local deadline = os.clock() + 20
+    for userId, profile in pairs(walletProfiles) do
+        if profile.persistent and #profile.pendingRewards > 0 then
+            flushWalletQueue(userId, profile)
+        end
+    end
+    while os.clock() < deadline do
+        local waiting = false
+        for _, profile in pairs(walletProfiles) do
+            if profile.persistent and (profile.saving or #profile.pendingRewards > 0) then
+                waiting = true
+                break
+            end
+        end
+        if not waiting then
+            break
+        end
+        task.wait(0.2)
+    end
+end)
 local MatchBotAI = require(script.Parent:WaitForChild("MatchBotAI"))
 local botController = MatchBotAI.new(StadiumProfile2D)
 local AdminCommandConfig = require(script.Parent:WaitForChild("AdminCommandConfig"))
@@ -833,6 +979,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
     walletWaitingForId[player] = nil
+    shopCooldowns[player] = nil
     local walletProfile = walletProfiles[player.UserId]
     if walletProfile and walletProfile.player == player then
         walletProfile.player = nil

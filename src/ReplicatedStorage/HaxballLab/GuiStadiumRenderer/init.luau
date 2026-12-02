@@ -2,6 +2,15 @@
 local Renderer = {}
 Renderer.__index = Renderer
 
+-- Shop cosmetics are drawn by a sibling module. Headless tests have no `script`, so they inject it
+-- through `Renderer.CosmeticArt`; a missing module only means players are drawn without cosmetics.
+do
+    local found, module = pcall(function()
+        return require(script.Parent:WaitForChild("CosmeticArt", 10))
+    end)
+    Renderer.CosmeticArt = found and module or nil
+end
+
 local function defaultUI()
     return {
         new = function(className)
@@ -18,6 +27,9 @@ local function defaultUI()
         end,
         vector = function(x, y)
             return Vector2.new(x, y)
+        end,
+        udim = function(scale, offset)
+            return UDim.new(scale, offset)
         end,
         circleCorner = UDim.new(1, 0),
         strokeBorder = Enum.ApplyStrokeMode.Border,
@@ -332,7 +344,51 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
             Font = ui.boldFont,
             ZIndex = 22,
         })
-        self.playerTokens[slot] = { frame = frame, border = border, avatar = avatar, label = label, botTag = botTag }
+        -- Shop cosmetic on top of the disc, plus the "TÚ" marker shown in shop previews.
+        local Art = Renderer.CosmeticArt
+        local cosmeticHolder, cosmeticScale
+        if Art then
+            cosmeticHolder = Art.newHolder(ui, frame, 23)
+            cosmeticScale = create(ui, "UIScale", cosmeticHolder, { Scale = 1 })
+        end
+        local youTag = create(ui, "Frame", frame, {
+            Name = "YouTag",
+            AnchorPoint = ui.vector(0.5, 0.5),
+            Position = ui.scale(0.5, 1.62),
+            Size = ui.offset(30, 16),
+            BackgroundColor3 = ui.color(255, 214, 77),
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 26,
+        })
+        create(ui, "UICorner", youTag, { CornerRadius = ui.circleCorner })
+        makeStroke(ui, youTag, ui.color(45, 30, 8), 1.6)
+        create(ui, "Frame", youTag, {
+            Name = "Pointer",
+            AnchorPoint = ui.vector(0.5, 0.5),
+            Position = ui.scale(0.5, 0),
+            Size = ui.offset(8, 8),
+            Rotation = 45,
+            BackgroundColor3 = ui.color(255, 214, 77),
+            BorderSizePixel = 0,
+            ZIndex = 25,
+        })
+        create(ui, "TextLabel", youTag, {
+            Name = "YouText",
+            AnchorPoint = ui.vector(0.5, 0.5),
+            Position = ui.scale(0.5, 0.5),
+            Size = ui.scale(1, 1),
+            BackgroundTransparency = 1,
+            Text = "TÚ",
+            TextColor3 = ui.color(45, 30, 8),
+            TextSize = 11,
+            Font = ui.boldFont,
+            ZIndex = 27,
+        })
+        self.playerTokens[slot] = {
+            frame = frame, border = border, avatar = avatar, label = label, botTag = botTag,
+            cosmeticHolder = cosmeticHolder, cosmeticScale = cosmeticScale, youTag = youTag,
+        }
     end
 
     self.ballToken = makeCircle(ui, self.root, "Ball", 22,
@@ -346,6 +402,20 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
 
     self.grassRect = grass
     return self
+end
+
+-- Small springy pop when a cosmetic is swapped (used by the shop preview). Real UI only.
+function Renderer:popCosmetic(slot)
+    local token = self.playerTokens[slot]
+    if not (token and token.cosmeticScale and typeof(token.cosmeticScale) == "Instance") then
+        return
+    end
+    token.cosmeticScale.Scale = 0.35
+    game:GetService("TweenService"):Create(
+        token.cosmeticScale,
+        TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        { Scale = 1 }
+    ):Play()
 end
 
 -- Reapply every team-tinted UI element after the server changes the global team theme.
@@ -528,6 +598,16 @@ function Renderer:render(frame, focus)
             local avatarVisible = avatarUri ~= ""
             if token.avatar.Visible ~= avatarVisible then
                 token.avatar.Visible = avatarVisible
+            end
+            local cosmetic = actor.cosmetic
+            if token.cosmeticId ~= cosmetic and token.cosmeticHolder then
+                token.cosmeticId = cosmetic
+                Renderer.CosmeticArt.apply(self.ui, token.cosmeticHolder, cosmetic, 23)
+            end
+            local isYou = actor.isYou == true
+            if token.isYou ~= isYou then
+                token.isYou = isYou
+                token.youTag.Visible = isYou
             end
             local botVisible = actor.isBot == true
             if token.botTag.Visible ~= botVisible then
