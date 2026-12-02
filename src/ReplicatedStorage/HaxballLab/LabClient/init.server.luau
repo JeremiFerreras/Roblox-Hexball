@@ -265,6 +265,7 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
+local hubPresentation = nil
 local mainMenu = nil
 local createMainMenu = nil
 local returnToLobby = nil
@@ -1217,6 +1218,9 @@ processControlEvent = function(kind, nonce)
         if type(nonce) == "number" then
             ownSlot = nonce
         end
+        if hubPresentation then
+            hubPresentation:setActive(false)
+        end
         if mainMenu then
             mainMenu:onJoined()
         end
@@ -1343,6 +1347,31 @@ else
         warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
     end
 
+    local hubCharacterDeadline = os.clock() + 35
+    while player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true
+        and os.clock() < hubCharacterDeadline do
+        task.wait(0.05)
+    end
+    if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
+        setBootStage("ERROR", "No se pudo cargar el avatar R15",
+            "El servidor no terminó de preparar tu personaje")
+        warn("Simple Soccer: R15 HUB character did not become ready within 35 seconds")
+        return
+    end
+
+    pcall(function()
+        RunService:Set3dRenderingEnabled(true)
+    end)
+    local HubPresentation = require(lab:WaitForChild("HubPresentation"))
+    local motionOk, motion = pcall(function()
+        return HubPresentation.new(RunService, workspace)
+    end)
+    if motionOk then
+        hubPresentation = motion
+    else
+        warn("Simple Soccer HUB motion could not start: " .. tostring(motion))
+    end
+
     -- Do not expose team buttons while the server is still loading modules or before
     -- Control.OnServerEvent is connected. Early RemoteEvent requests are not queued.
     setBootStage("WAITING_FOR_SERVER", "Esperando a que el servidor prepare los equipos 4v4")
@@ -1391,9 +1420,9 @@ else
     firstRenderReady = true
     setBootStage("READY", "Menú principal listo · simulación local preparada")
     lab:SetAttribute("ClientBootReady", true)
-    -- The full-screen pitch is GUI-rendered, so no physical world is needed behind it.
+    -- The transparent Hub HUD leaves the server-built 3D world visible.
     pcall(function()
-        RunService:Set3dRenderingEnabled(false)
+        RunService:Set3dRenderingEnabled(true)
     end)
 end
 
@@ -1626,6 +1655,8 @@ returnToLobby = function(result)
 	if not createMainMenu then
 		return
 	end
+	pcall(function() RunService:Set3dRenderingEnabled(true) end)
+	if hubPresentation then hubPresentation:setActive(true) end
 	createMainMenu()
 	local notice = "Pisa una placa de equipo para jugar otra vez"
 	if result.draw then
@@ -1653,8 +1684,10 @@ RunService.RenderStepped:Connect(function(dt)
 		local closingMenu = mainMenu
 		mainMenu = nil
 		closingMenu:close(function()
-			-- The match may have ended during the menu fade; do not re-enable the pitch HUD over the room.
+			-- Switch to the 2D pitch only after the transition curtain covers the screen.
 			local intermissionNow = latest ~= nil and latest.matchPhase == "finished"
+			if hubPresentation then hubPresentation:setActive(false) end
+			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
 				if stadiumRenderer and stadiumRenderer.gui then
 					stadiumRenderer.gui.Enabled = true
@@ -1678,14 +1711,15 @@ RunService.RenderStepped:Connect(function(dt)
 		if not lobbyModeVisible then
 			lobbyModeVisible = true
 			table.clear(delayedInputQueue)
-			showIntermissionRoom()
-		end
-		if lobbyClient then
-			lobbyClient:update(dt, move, kick)
+			-- Keep the final 2D stadium frame; never mount the retired waiting room.
+			lobbyGui.Enabled = false
+			matchHud.Enabled = true
+			if stadiumRenderer and stadiumRenderer.gui then
+				stadiumRenderer.gui.Enabled = true
+			end
 		end
 	elseif lobbyModeVisible then
 		lobbyModeVisible = false
-		hideIntermissionRoom()
 	end
 
 	snapshotAge = latest and math.max(0, now - lastAuthorityAt) or 0

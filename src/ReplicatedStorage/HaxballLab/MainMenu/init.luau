@@ -167,6 +167,63 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	return item, colors
 end
 
+-- Kept dormant while the new room browser is being implemented; it documents the retired flow.
+function MainMenu:_legacyLobbyEntry()
+	if self:_mountLobby() and self.options.lobby then
+		self.options.lobby:enter()
+	end
+end
+
+function MainMenu:_buildHubHome()
+	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
+	self.home = home
+	self.homeScale = create("UIScale", home, { Scale = 1 })
+	self.hubStatus = label(home, "HubStatus", "HUB 3D  ·  AVATARES R15", 0.5, 0.965,
+		0.42, 0.035, Palette.text, 13, Enum.Font.GothamMedium)
+
+	local panel = frame(home, "HubBrandPanel", 0.19, 0.34, 0.36, 0.4, Palette.panel, 0.2)
+	round(panel, 20)
+	outline(panel, Palette.line, 0.68, 1.2)
+	self.panel = panel
+	label(panel, "Eyebrow", "FÚTBOL 2D  ·  PARTIDAS 4V4", 0.5, 0.18, 0.88, 0.06,
+		Palette.muted, 14, Enum.Font.GothamMedium)
+	label(panel, "GameTitle", "SIMPLE\nSOCCER GAME", 0.5, 0.42, 0.9, 0.31,
+		Palette.text, 48, Enum.Font.GothamBlack)
+	local divider = frame(panel, "Divider", 0.5, 0.68, 0.22, 0, Palette.line, 0.2)
+	divider.Size = UDim2.new(0.22, 0, 0, 3)
+	label(panel, "HubSubtitle", "Explora el HUB y encuentra tu siguiente partido", 0.5, 0.83,
+		0.88, 0.1, Palette.muted, 13, Enum.Font.GothamMedium)
+
+	self.playButton = button(home, "PlayButton", "JUGAR", 0.19, 0.86, 0.27, 0.09, {
+		idle = Palette.button,
+		hover = Palette.buttonHover,
+		pressed = Palette.buttonPressed,
+	}, Palette.buttonText, 28)
+	outline(self.playButton, Palette.line, 0.45, 1.2)
+	self.playButton.Activated:Connect(function()
+		self:showTeams()
+	end)
+
+	self.lobbyMoney = label(home, "HubWallet", "💵 $0", 0.65, 0.08, 0.12, 0.05,
+		Palette.text, 18, Enum.Font.GothamBlack)
+	if self.options.shop then
+		self.options.shop:button(home, {
+			Name = "ShopButton",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -174, 0, 22),
+			Size = UDim2.fromOffset(126, 42),
+			ZIndex = 6,
+		})
+	end
+	if self.options.settings then
+		self.options.settings:menuButton(home, 0.94, 0.08, 0.06, 0.07)
+	end
+
+	panel.Position = UDim2.fromScale(0.17, 0.34)
+	tween(panel, 0.42, { Position = UDim2.fromScale(0.19, 0.34) },
+		Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+end
+
 function MainMenu:_buildHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
@@ -465,7 +522,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 end
 
 function MainMenu:_buildTeams()
-	local page = frame(self.backdrop, "TeamPage", 1.5, 0.5, 1, 1, Palette.panel, 1)
+	local page = frame(self.backdrop, "TeamPage", 1.5, 0.5, 1, 1, Palette.panel, 0.34)
 	page.Visible = false
 	self.teams = page
 
@@ -491,20 +548,20 @@ end
 function MainMenu:_applyOrientation()
 	local size = self.gui.AbsoluteSize
 	local portrait = size ~= nil and size.Y > size.X
-	if portrait == self.portrait then
-		return
-	end
+	if portrait == self.portrait then return end
 	self.portrait = portrait
 	if portrait then
-		self.stage.Position = UDim2.fromScale(0.5, 0.27)
-		self.stage.Size = UDim2.fromScale(0.94, 0.46)
-		self.panel.Position = UDim2.fromScale(0.5, 0.73)
-		self.panel.Size = UDim2.fromScale(0.86, 0.46)
+		self.panel.Position = UDim2.fromScale(0.5, 0.18)
+		self.panel.Size = UDim2.fromScale(0.9, 0.3)
+		self.playButton.Position = UDim2.fromScale(0.5, 0.85)
+		self.playButton.Size = UDim2.fromScale(0.68, 0.1)
+		self.hubStatus.Position = UDim2.fromScale(0.5, 0.95)
 	else
-		self.stage.Position = UDim2.fromScale(0.66, 0.5)
-		self.stage.Size = UDim2.fromScale(0.63, 0.9)
-		self.panel.Position = UDim2.fromScale(0.17, 0.5)
-		self.panel.Size = UDim2.fromScale(0.3, 0.88)
+		self.panel.Position = UDim2.fromScale(0.19, 0.34)
+		self.panel.Size = UDim2.fromScale(0.36, 0.4)
+		self.playButton.Position = UDim2.fromScale(0.19, 0.86)
+		self.playButton.Size = UDim2.fromScale(0.27, 0.09)
+		self.hubStatus.Position = UDim2.fromScale(0.5, 0.965)
 	end
 end
 
@@ -538,6 +595,7 @@ function MainMenu.new(options)
 		Name = "Backdrop",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = rgb(255, 255, 255),
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	})
@@ -546,12 +604,9 @@ function MainMenu.new(options)
 		Rotation = 90,
 	})
 
-	self:_buildHome()
+	self:_buildHubHome()
 	self:_buildTeams()
-	self:_buildLobby()
 	self:_applyOrientation()
-
-	self:_startShowcase()
 
 	local function refreshRoster()
 		self:setRoster(
@@ -719,21 +774,14 @@ function MainMenu:setRoster(red, blue, redBots, blueBots)
 end
 
 -- `notice` is shown over the room until something replaces it (e.g. the result of the match just played).
+-- Post-match return goes to the 3D Hub, not the retired 2D waiting room.
 function MainMenu:showLobby(notice)
-	if self.closed or self.page == "lobby" or self.pendingTeam then return end
-	self.page = "lobby"
-	self.pageChangedAt = os.clock()
-	if self.renderer then self.renderer:destroy(); self.renderer = nil end
-	self.show = nil
-	self.lobbyStatus.Text = type(notice) == "string" and notice or ""
-	self.lobbyPage.Visible = true
-	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
-	if self:_mountLobby() and self.options.lobby then
-		self.options.lobby:enter()
+	if self.closed or self.pendingTeam then return end
+	if self.hubStatus then
+		self.hubStatus.Text = type(notice) == "string" and notice ~= ""
+			and notice or "HUB 3D  ·  AVATARES R15"
 	end
-	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	self:_refreshCards()
+	self:showHome()
 end
 
 -- VOLVER: leave the waiting room and bring the home page (and its demo) back.
@@ -772,7 +820,9 @@ function MainMenu:showTeams()
 	self.show = nil
 	self.status.Text = ""
 	self.teams.Visible = true
-	self.lobbyPage.Visible = false
+	if self.lobbyPage then
+		self.lobbyPage.Visible = false
+	end
 	self.teams.Position = UDim2.fromScale(1.5, 0.5)
 	tween(self.home, 0.5, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	tween(self.teams, 0.5, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)

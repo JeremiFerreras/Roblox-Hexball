@@ -1,0 +1,58 @@
+-- Loading, Hub HUD, settings, team selection and a short 1v1.
+local Scenario = { title = "HUB, menú y un 1 contra 1" }
+
+local function gearHasSize(gear)
+	return gear ~= nil and gear.Size.X.Scale > 0 and gear.Size.Y.Scale > 0
+end
+
+function Scenario.run(sim)
+	local a = sim:addPlayer("Ana")
+	sim:run(0.2)
+	sim:screenshot(a, "01-carga")
+	local ready = sim:waitUntil(20, function()
+		return a.menu ~= nil and sim:findGui(a, "SimpleSoccerBoot") == nil
+	end)
+	sim:check("flow: the 3D Hub menu appears", ready)
+	sim:run(1)
+	sim:screenshot(a, "02-hub-menu")
+
+	local mainGui = sim:findGui(a, "SimpleSoccerMainMenu")
+	sim:check("visual: Hub HUD has a visible JUGAR action",
+		mainGui and mainGui:FindFirstChild("PlayButton", true) ~= nil)
+	sim:check("visual: Hub backdrop is transparent",
+		mainGui and mainGui:FindFirstChild("Backdrop", true).BackgroundTransparency == 1)
+	local gear = mainGui and mainGui:FindFirstChild("SettingsButton", true)
+	sim:check("visual: settings gear has nonzero size",
+		gearHasSize(gear and gear:FindFirstChild("Gear")))
+
+	sim:tap(a, "SettingsButton")
+	sim:run(1)
+	local settings = sim:findGui(a, "SimpleSoccerSettings")
+	local settingsGear = settings and settings:FindFirstChild("Header", true)
+	sim:check("visual: settings dialog gear has nonzero size",
+		gearHasSize(settingsGear and settingsGear:FindFirstChild("Gear")))
+	sim:tap(a, "CloseButton")
+	sim:run(0.8)
+
+	sim:tap(a, "PlayButton")
+	sim:run(0.9)
+	sim:screenshot(a, "03-team-chooser")
+	sim:check("flow: JUGAR opens the 4v4 team chooser", a.menu.page == "teams")
+	sim:tap(a, "BackButton")
+	sim:run(1)
+	sim:check("flow: VOLVER restores the Hub HUD",
+		a.menu.page == "home" and a.menu.hubStatus ~= nil)
+
+	sim:join(a, "red", "play")
+	local b = sim:addPlayer("Beto")
+	sim:join(b, "blue", "play")
+	local before = sim.stats.kicks
+	a.bot, b.bot = true, true
+	sim:run(25)
+	sim:screenshot(a, "04-partido-rojo")
+	sim:screenshot(b, "05-partido-azul")
+	sim:check("physics: players can kick the ball", sim.stats.kicks > before,
+		tostring(sim.stats.kicks - before))
+end
+
+return Scenario

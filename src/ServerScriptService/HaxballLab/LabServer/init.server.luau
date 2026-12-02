@@ -619,9 +619,8 @@ local function setController(player)
 	if controlledPlayer == nil then
 		controlledPlayer = player
 	end
-	if player.Character then
-		player.Character:Destroy()
-	end
+	-- The 2D match is rendered in GUI; keep the player's R15 avatar alive in the Hub.
+	-- HubServer hides and freezes it while this player is in a match.
 end
 
 -- Menu clients read the team sizes from replicated attributes; they own no slot yet.
