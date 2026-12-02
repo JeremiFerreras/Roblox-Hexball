@@ -358,6 +358,10 @@ do
 		and decoded.players[2].ack == 20 and decoded.players[1].inputMask == Codec.mask(1, 0, false))
 	check("decoded goal marker carries the side as a team", decoded ~= nil and decoded.lastGoal ~= nil
 		and decoded.lastGoal.team == "blue" and decoded.lastGoal.tick == 4)
+	-- NetServer:publish streams the compact v2 packet; the lobby client must decode it with the same bootstrap.
+	local v2 = Codec.decodeState(Codec.encodeStateV2(snapshot), snapshot)
+	check("the v2 stream packet decodes the lobby state", v2 ~= nil and v2.tick == snapshot.tick
+		and math.abs(v2.ball.x - snapshot.ball.x) < 0.01 and v2.players[1].ownerUserId == 11 and v2.players[2].ack == 20)
 end
 
 -- Server and client simulate the same room ------------------------------------------------------------------------
