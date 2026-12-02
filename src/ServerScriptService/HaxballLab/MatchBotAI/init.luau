@@ -1,13 +1,9 @@
 -- Coordinated, server-authoritative 4v4 bot AI.
 -- One team plan is derived from each delayed observation so bots share a press,
--- defensive marks, support lanes and a dedicated last defender instead of
+-- defensive marks, support lanes and a dedicated goalkeeper instead of
 -- independently chasing the same ball position.
 local BotAI = {}
 BotAI.__index = BotAI
-
-local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
-local PhysicsCore2D = Physics2D.MatchCore
-local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 
 local OBSERVATION_DELAY = 5 -- about 83 ms
 local COMMAND_DELAY = 2     -- about 33 ms
@@ -26,6 +22,10 @@ local POSSESSION_MEMORY_TICKS = 8
 local POSSESSION_MEMORY_RADIUS = 42
 local INTERCEPT_HORIZON = 48
 local INTERCEPT_SAMPLE_STEP = 1
+local KEEPER_BOX_DEPTH = 130
+-- Waiting spots (progress along the attack axis, y) outside the 75-unit kickoff
+-- circle for the side that does not take the kickoff.
+local KICKOFF_SPOTS = { { -110, -72 }, { -110, 72 }, { -190, 0 }, { -245, 0 } }
 
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
@@ -45,6 +45,19 @@ local function unit(x, y)
 		return 0, 0
 	end
 	return x / d, y / d
+end
+
+-- Dependencies are resolved only when a controller is built, so the module also
+-- loads in a plain Luau process (unit tests) where neither `script` nor `game` exist.
+local function loadSibling(name)
+	local container = script ~= nil and script.Parent or nil
+	if container == nil then
+		return nil
+	end
+	local ok, module = pcall(function()
+		return require(container:WaitForChild(name))
+	end)
+	return ok and module or nil
 end
 
 local function capture(state, tick, match)
@@ -105,8 +118,12 @@ local function teamSlotIndex(slot)
 	return ((slot - 1) % 4) + 1
 end
 
-function BotAI.new(profile)
+-- deps (optional): { PhysicsCore2D = ..., ClassicStadium2D = ..., analyticTrajectory = true }.
+-- Without them the sibling modules are loaded; if that is impossible (or analyticTrajectory is
+-- set) free-ball forecasts use a light analytic model with the same walls and goal mouth.
+function BotAI.new(profile, deps)
 	assert(type(profile) == "table" and type(profile.Goals) == "table", "stadium profile required")
+	deps = deps or {}
 	local baseline = profile.PhysicsBaseline and profile.PhysicsBaseline.active or {}
 	local playerPhysics = baseline.player or {}
 	local ballPhysics = baseline.ball or {}
@@ -115,27 +132,35 @@ function BotAI.new(profile)
 	local terminalSpeed = acceleration * damping / math.max(1e-4, 1 - damping)
 	local bounds = profile.Bounds or {}
 
-	-- Build the same classic stadium around a ball-only world. Free-ball forecasts
-	-- now use the live solver, posts and static segments rather than guessed walls.
-	local trajectoryWorld = PhysicsCore2D.newWorld({
-		tickRate = profile.Simulation and profile.Simulation.tickRate and profile.Simulation.tickRate.value or 60,
-		fieldHalfWidth = bounds.halfWidth or 420,
-		fieldHalfHeight = bounds.halfHeight or 200,
-		useBounds = false,
-		solverMode = "classicDiscrete",
-	})
-	local trajectoryBall = PhysicsCore2D.addDisc(trajectoryWorld, {
-		id = "ball",
-		kind = "ball",
-		radius = ballPhysics.radius or 10,
-		invMass = ballPhysics.invMass == nil and 1 or ballPhysics.invMass,
-		damping = ballPhysics.damping or 0.99,
-		bCoef = ballPhysics.bounce or 0.5,
-		kickable = true,
-		traceMotion = true,
-		collisionGroup = profile.CollisionGroups and profile.CollisionGroups.ball or 1,
-	})
-	ClassicStadium2D.install(PhysicsCore2D, trajectoryWorld)
+	local trajectoryWorld, trajectoryBall
+	local PhysicsCore2D, ClassicStadium2D
+	if not deps.analyticTrajectory then
+		PhysicsCore2D = deps.PhysicsCore2D or loadSibling("PhysicsCore2D")
+		ClassicStadium2D = deps.ClassicStadium2D or loadSibling("ClassicStadium2D")
+	end
+	if PhysicsCore2D and ClassicStadium2D then
+		-- Build the same classic stadium around a ball-only world. Free-ball forecasts
+		-- use the live solver, posts and static segments rather than guessed walls.
+		trajectoryWorld = PhysicsCore2D.newWorld({
+			tickRate = profile.Simulation and profile.Simulation.tickRate and profile.Simulation.tickRate.value or 60,
+			fieldHalfWidth = bounds.halfWidth or 420,
+			fieldHalfHeight = bounds.halfHeight or 200,
+			useBounds = false,
+			solverMode = "classicDiscrete",
+		})
+		trajectoryBall = PhysicsCore2D.addDisc(trajectoryWorld, {
+			id = "ball",
+			kind = "ball",
+			radius = ballPhysics.radius or 10,
+			invMass = ballPhysics.invMass == nil and 1 or ballPhysics.invMass,
+			damping = ballPhysics.damping or 0.99,
+			bCoef = ballPhysics.bounce or 0.5,
+			kickable = true,
+			traceMotion = true,
+			collisionGroup = profile.CollisionGroups and profile.CollisionGroups.ball or 1,
+		})
+		ClassicStadium2D.install(PhysicsCore2D, trajectoryWorld)
+	end
 
 	return setmetatable({
 		profile = profile,
@@ -151,8 +176,10 @@ function BotAI.new(profile)
 		playerMaxSpeed = playerPhysics.maxSpeed or terminalSpeed,
 		playerBoundX = (bounds.halfWidth or 420) - (playerPhysics.radius or 15),
 		playerBoundY = (bounds.halfHeight or 200) - (playerPhysics.radius or 15),
+		physicsCore = PhysicsCore2D,
 		trajectoryWorld = trajectoryWorld,
 		trajectoryBall = trajectoryBall,
+		trajectoryMode = trajectoryWorld and "engine" or "analytic",
 	}, BotAI)
 end
 
@@ -217,6 +244,13 @@ function BotAI:random(bot)
 	return bot.seed / 2147483647
 end
 
+-- Small, bounded aiming error. Weaker moods (the bot is ahead or relaxed) miss by a
+-- little more, but never enough to turn a shot at goal into a clear miss.
+function BotAI:aimError(bot, scale)
+	local amplitude = (3 + (0.58 - bot.skill) * 60) * (scale or 1)
+	return (self:random(bot) - 0.5) * 2 * amplitude
+end
+
 -- Estimate player arrival using the same acceleration/damping model as the
 -- match physics. The scalar projection includes momentum toward or away from
 -- the target, so a nearby bot moving the wrong way is not treated as first.
@@ -264,11 +298,75 @@ function BotAI:estimateArrivalTicks(player, target)
 	return INTERCEPT_HORIZON + remaining / math.max(0.1, self.playerMaxSpeed)
 end
 
+-- Light forecast used when the physics core is unavailable (unit tests). Straight
+-- flight with damping, the ball-area walls and the goal mouth; no posts.
+function BotAI:analyticTrajectory(frame)
+	local goals = self.profile.Goals
+	local goalHalf = goals.halfHeight or 64
+	local area = self.profile.PlayArea or { minX = -370, maxX = 370, minY = -170, maxY = 170 }
+	local radius = frame.ball.radius or 10
+	local x, y = frame.ball.x, frame.ball.y
+	local vx, vy = frame.ball.vx or 0, frame.ball.vy or 0
+	local path = { [0] = { x = x, y = y, radius = radius } }
+
+	for tick = 1, INTERCEPT_HORIZON do
+		local nx, ny = x + vx, y + vy
+		local scored = false
+		for _, lineX in ipairs({ goals.leftX, goals.rightX }) do
+			local crossed = (x < lineX and nx >= lineX) or (x > lineX and nx <= lineX)
+			if crossed and math.abs(nx - x) > 1e-9 then
+				local alpha = (lineX - x) / (nx - x)
+				if math.abs(y + (ny - y) * alpha) <= goalHalf then
+					scored = true
+				end
+			end
+		end
+
+		if not scored then
+			local minY, maxY = area.minY + radius, area.maxY - radius
+			if ny < minY then
+				ny = 2 * minY - ny
+				vy = -vy * 0.8
+			elseif ny > maxY then
+				ny = 2 * maxY - ny
+				vy = -vy * 0.8
+			end
+			local minX, maxX = area.minX + radius, area.maxX - radius
+			if math.abs(ny) > goalHalf then
+				if nx < minX then
+					nx = 2 * minX - nx
+					vx = -vx * 0.8
+				elseif nx > maxX then
+					nx = 2 * maxX - nx
+					vx = -vx * 0.8
+				end
+			end
+		end
+
+		x, y = nx, ny
+		vx, vy = vx * 0.99, vy * 0.99
+		path[tick] = { x = x, y = y, radius = radius, scored = scored }
+		if scored then
+			break
+		end
+	end
+	return path
+end
+
 -- Simulate a ball-only copy of the live classic world. This includes the real
 -- stadium planes, posts, goal geometry and the same scoring-line coordinates.
 -- Future player-vs-ball impacts remain unknowable without their future inputs.
+-- Outside live play (kickoff, goal pause, intermission) nothing needs forecasting.
 function BotAI:buildBallTrajectory(frame)
+	if frame.phase ~= "playing" or frame.ball.enabled == false then
+		return { [0] = { x = frame.ball.x, y = frame.ball.y, radius = frame.ball.radius } }
+	end
 	local world = self.trajectoryWorld
+	if not world then
+		return self:analyticTrajectory(frame)
+	end
+
+	local PhysicsCore2D = self.physicsCore
 	local ball = self.trajectoryBall
 	local goals = self.profile.Goals
 	local goalHalf = goals.halfHeight or 64
@@ -424,8 +522,9 @@ function BotAI:prepareFrame(frame)
 end
 
 -- Return one shared tactical plan for every bot on a team.
--- The last bot slot is the goalkeeper/anchor when at least two bots are
--- available. A single remaining bot is still allowed to press.
+-- The last bot slot is the goalkeeper when at least two bots are available.
+-- A single remaining bot is still allowed to press. The plan is the "radio":
+-- who presses, who keeps goal, who marks whom and who is about to receive a pass.
 function BotAI:teamPlan(frame, team, attack)
 	local members, bots, humans, opponents = {}, {}, {}, {}
 	for _, player in pairs(frame.players) do
@@ -453,6 +552,9 @@ function BotAI:teamPlan(frame, team, attack)
 
 	local keeperSlot = #bots >= 2 and bots[#bots].slot or nil
 	local passReceiverSlot = nil
+	local goals = self.profile.Goals
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local rivalHasBall = frame.possessionTeam ~= nil and frame.possessionTeam ~= team
 
 	-- Keep the intended receiver active while a bot-to-bot pass is in flight.
 	if frame.possessionTeam == nil or frame.possessionTeam == team then
@@ -500,12 +602,28 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
+	-- The keeper owns any loose or own ball inside the box when it can win the
+	-- race; nobody else is sent into the same crowded corner.
+	local keeperEngaged = false
+	if keeperSlot and not rivalHasBall then
+		local keeper = frame.players[keeperSlot]
+		local ballDepth = (frame.ball.x - ownGoalX) * attack
+		if keeper and ballDepth < KEEPER_BOX_DEPTH and math.abs(frame.ball.y) < 115 then
+			local keeperGap = dist(keeper.x - frame.ball.x, keeper.y - frame.ball.y)
+			local rivalGap = math.huge
+			for _, opponent in ipairs(opponents) do
+				rivalGap = math.min(rivalGap, dist(opponent.x - frame.ball.x, opponent.y - frame.ball.y))
+			end
+			keeperEngaged = keeperGap <= rivalGap + 10
+		end
+	end
+
 	local pressCandidate, pressTarget, pressTick, pressEta
 	local bestPressScore = math.huge
 
 	-- Compare actual estimated arrival times at future ball positions rather
 	-- than raw distance. Only one bot can own the press role.
-	if frame.possessionTeam ~= team and not passReceiverSlot then
+	if frame.possessionTeam ~= team and not passReceiverSlot and not keeperEngaged then
 		for _, player in ipairs(bots) do
 			if player.slot ~= keeperSlot then
 				local target, sampleTick, eta = self:findInterception(frame, player)
@@ -551,8 +669,14 @@ function BotAI:teamPlan(frame, team, attack)
 		pressSlot = pressCandidate.slot
 	end
 
-	-- Mark the most goal-side opponents first. The assigned marks are stable
-	-- by slot and do not depend on the order returned by pairs().
+	-- Mark the most goal-side opponents first. The rival carrier is never a mark:
+	-- the presser already owns that duel, and two bots on one man leave another free.
+	local markable = {}
+	for _, opponent in ipairs(opponents) do
+		if not (rivalHasBall and frame.carrier and opponent.slot == frame.carrier.slot) then
+			table.insert(markable, opponent)
+		end
+	end
 	local marks = {}
 	local coverBots = {}
 	for _, player in ipairs(bots) do
@@ -562,7 +686,7 @@ function BotAI:teamPlan(frame, team, attack)
 	end
 
 	for index, player in ipairs(coverBots) do
-		local opponent = opponents[index]
+		local opponent = markable[index]
 		if opponent then
 			marks[player.slot] = opponent
 		end
@@ -576,6 +700,7 @@ function BotAI:teamPlan(frame, team, attack)
 		carrierDistance = frame.carrierDistance,
 		possessionTeam = frame.possessionTeam,
 		keeperSlot = keeperSlot,
+		keeperEngaged = keeperEngaged,
 		pressSlot = pressSlot,
 		pressTarget = pressTarget,
 		pressTick = pressTick,
@@ -646,9 +771,11 @@ function BotAI:moveTo(frame, me, bot, target, spacingStrength)
 	return { x = x, y = y, kick = false }
 end
 
--- Move to the back of the ball, then only kick when the player-to-ball vector
--- is actually aligned with the intended pass/shot. PhysicsCore kicks along
--- that vector, not along an abstract desired aim direction.
+-- Get behind the ball (on the far side from the target), then only kick when the
+-- player-to-ball vector is aligned with the intended pass/shot. PhysicsCore kicks
+-- along that vector, not along an abstract aim direction. A bot that is level with
+-- or past the ball swings around it first, so it never shoves the ball the wrong
+-- way (or into its own goal) on the way to the kicking spot.
 function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	local ball = frame.ball
 	local ux, uy = unit(targetX - ball.x, targetY - ball.y)
@@ -656,21 +783,33 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 		ux = me.team == "red" and 1 or -1
 	end
 
-	-- Do not apply teammate repulsion to this precision point. Moving it sideways
-	-- can put the bot outside the kick cone and start a repeated orbit around the ball.
 	local back = me.radius + ball.radius + 2
-	local target = {
-		x = ball.x - ux * back,
-		y = ball.y - uy * back,
-	}
-
 	local dx, dy = ball.x - me.x, ball.y - me.y
 	local gap = dist(dx, dy)
 	local forward = dx * ux + dy * uy
 	local lateral = math.abs(dx * uy - dy * ux)
+
+	local target
+	if forward < 8 then
+		local cross = dx * uy - dy * ux
+		local side = cross > 0.5 and 1 or cross < -0.5 and -1 or (me.slot % 2 == 0 and 1 or -1)
+		local swing = me.radius + ball.radius + 14
+		target = {
+			x = clamp(ball.x - uy * side * swing - ux * (back - 11), -self.playerBoundX, self.playerBoundX),
+			y = clamp(ball.y + ux * side * swing - uy * (back - 11), -self.playerBoundY, self.playerBoundY),
+		}
+	else
+		-- Do not apply teammate repulsion to this precision point. Moving it sideways
+		-- can put the bot outside the kick cone and start a repeated orbit around the ball.
+		target = {
+			x = ball.x - ux * back,
+			y = ball.y - uy * back,
+		}
+	end
+
 	local ballSpeed = dist(ball.vx or 0, ball.vy or 0)
 	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
-		and (ball.vx * ux + ball.vy * uy) > 2.8
+		and ((ball.vx or 0) * ux + (ball.vy or 0) * uy) > 2.8
 
 	local aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
 	local kick = gap <= me.radius + ball.radius + 4
@@ -686,27 +825,71 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY)
 	return { x = x, y = y, kick = kick }
 end
 
-function BotAI:keeperTarget(frame, me, bot, attack)
-	local goals = self.profile.Goals
-	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
-	local targetX = ownGoalX + attack * 46
-	local maxY = (goals.halfHeight or 64) - (me.radius or 15) - 3
-	local targetY = clamp(frame.ball.y * 0.42, -maxY, maxY)
-
-	-- Step a little off the line only when play reaches the defensive third.
-	-- The keeper still protects the mouth instead of joining the midfield press.
-	if frame.ball.x * attack < ownGoalX * attack + 145 then
-		targetX = ownGoalX + attack * 72
+-- Safe clearance: forward and out to the wing, never across the goal mouth.
+function BotAI:clearanceTarget(frame, attack, opponents)
+	local ball = frame.ball
+	local side = ball.y >= 0 and 1 or -1
+	if math.abs(ball.y) < 14 then
+		local upper, lower = 0, 0
+		for _, opponent in ipairs(opponents) do
+			if opponent.y >= ball.y then
+				upper += 1
+			else
+				lower += 1
+			end
+		end
+		side = upper <= lower and 1 or -1
 	end
+	return clamp(ball.x + attack * 170, -FIELD_X, FIELD_X), side * 118
+end
 
-	if frame.ball.vx * attack < -0.5 then
-		local t = (targetX - frame.ball.x) / frame.ball.vx
-		if t > 0 and t < 48 then
-			targetY = clamp(frame.ball.y + frame.ball.vy * t, -maxY, maxY)
+-- Where the keeper stands: on the line from the goal centre to the ball, a little
+-- off the goal line, and on the predicted crossing point when a shot is coming.
+function BotAI:keeperSpot(frame, me, attack)
+	local goals = self.profile.Goals
+	local ball = frame.ball
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local maxY = (goals.halfHeight or 64) - (me.radius or 15) - 3
+	local ballDepth = (ball.x - ownGoalX) * attack
+	local depth = clamp(34 + ballDepth * 0.06, 34, 58)
+	local sideways = ball.y * depth / math.max(depth, ballDepth)
+	local targetX = ownGoalX + attack * depth
+	local targetY = clamp(sideways * 1.15, -maxY, maxY)
+
+	local path = frame.ballTrajectory
+	if path and (ball.vx or 0) * attack < -0.5 then
+		for tick = 1, INTERCEPT_HORIZON do
+			local point = path[tick]
+			if not point then
+				break
+			end
+			if (point.x - targetX) * attack <= 0 then
+				targetY = clamp(point.y, -maxY, maxY)
+				break
+			end
 		end
 	end
+	return targetX, targetY
+end
 
-	return self:moveTo(frame, me, bot, { x = targetX, y = targetY }, 0.25)
+function BotAI:keeperClear(frame, me, bot, attack, plan)
+	local targetX, targetY = self:clearanceTarget(frame, attack, plan.opponents)
+	return self:approachBall(frame, me, bot, targetX, targetY)
+end
+
+function BotAI:keeperPlay(frame, me, bot, attack, plan)
+	local rivalHasBall = plan.possessionTeam ~= nil and plan.possessionTeam ~= me.team
+	if plan.keeperEngaged and not rivalHasBall then
+		return self:keeperClear(frame, me, bot, attack, plan)
+	end
+	local x, y = self:keeperSpot(frame, me, attack)
+	return self:moveTo(frame, me, bot, { x = x, y = y }, 0.2)
+end
+
+-- Formation spot while the other side takes the kickoff (outside the centre circle).
+function BotAI:kickoffSpot(me, attack)
+	local spot = KICKOFF_SPOTS[teamSlotIndex(me.slot)]
+	return { x = attack * spot[1], y = spot[2] }
 end
 
 function BotAI:supportTarget(frame, me, bot, attack, carrier)
@@ -917,6 +1100,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local goalDistance = math.abs(goalX - ball.x)
 	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents)
 	local pass, passScore = self:findPass(frame, me, mates, attack)
+	local shotLimit = (self.profile.Goals.halfHeight or 64) - (self.profile.Goals.postRadius or 8) - ball.radius - 3
 
 	-- Detect a carrier that keeps circling a nearly stationary ball without
 	-- making progress. The recovery either finds a pass or changes the dribble lane.
@@ -960,11 +1144,13 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 				receiverSlot = pass.receiverSlot,
 				sourceX = ball.x,
 				sourceY = ball.y,
+				noiseX = self:aimError(bot, 0.6),
+				noiseY = self:aimError(bot, 0.6),
 			}
 		elseif goalDistance <= 225 and shotClearance > 12 then
-			bot.attackIntent = { kind = "shot", y = shotY }
+			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
 		elseif goalDistance <= 155 and shotClearance > -12 then
-			bot.attackIntent = { kind = "shot", y = shotY }
+			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
 		else
 			local preferredSide = stuck and intent and intent.kind == "dribble"
 				and -(intent.side or 1) or nil
@@ -989,7 +1175,8 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 				receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
 				-self.playerBoundY, self.playerBoundY
 			)
-			return self:approachBall(frame, me, bot, targetX, targetY)
+			return self:approachBall(frame, me, bot,
+				targetX + (intent.noiseX or 0), targetY + (intent.noiseY or 0))
 		end
 	end
 
@@ -1038,6 +1225,14 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	local target = self:pressTarget(frame, me, bot, attack, carrier)
 	local gap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
 	if gap <= me.radius + frame.ball.radius + 18 then
+		local goals = self.profile.Goals
+		local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+		local ownDepth = (frame.ball.x - ownGoalX) * attack
+		if ownDepth < 150 then
+			-- Winning the ball in front of our own goal: clear it wide, do not gamble.
+			local clearX, clearY = self:clearanceTarget(frame, attack, plan.opponents)
+			return self:approachBall(frame, me, bot, clearX, clearY)
+		end
 		local shotY, _, _, goalX = self:selectShot(frame, me, attack, plan.opponents)
 		return self:approachBall(frame, me, bot, goalX, shotY)
 	end
@@ -1126,10 +1321,10 @@ function BotAI:decide(frame, bot)
 	if frame.kickoffTeam and frame.kickoffTeam ~= team then
 		if isKeeper then
 			bot.role = "keeper"
-			return self:keeperTarget(frame, me, bot, attack)
+			return self:keeperPlay(frame, me, bot, attack, plan)
 		end
 		bot.role = "shape"
-		return self:moveTo(frame, me, bot, self:supportTarget(frame, me, bot, attack, nil), 0.5)
+		return self:moveTo(frame, me, bot, self:kickoffSpot(me, attack), 0.4)
 	end
 
 	if plan.passReceiverSlot == bot.slot and not isKeeper and not rivalPossession then
@@ -1140,12 +1335,16 @@ function BotAI:decide(frame, bot)
 
 	if ourPossession then
 		if carrier and carrier.slot == bot.slot then
+			if isKeeper and plan.keeperEngaged then
+				bot.role = "keeper"
+				return self:keeperPlay(frame, me, bot, attack, plan)
+			end
 			bot.role = "carrier"
 			return self:attack(frame, me, bot, attack, mates, plan.opponents)
 		end
 		if isKeeper then
 			bot.role = "keeper"
-			return self:keeperTarget(frame, me, bot, attack)
+			return self:keeperPlay(frame, me, bot, attack, plan)
 		end
 		bot.role = "support"
 		return self:moveTo(frame, me, bot,
@@ -1155,7 +1354,7 @@ function BotAI:decide(frame, bot)
 	if rivalPossession then
 		if isKeeper then
 			bot.role = "keeper"
-			return self:keeperTarget(frame, me, bot, attack)
+			return self:keeperPlay(frame, me, bot, attack, plan)
 		end
 		if isPresser then
 			bot.role = "press"
@@ -1170,7 +1369,7 @@ function BotAI:decide(frame, bot)
 	-- teammate can take that responsibility; bots then fan out behind/support.
 	if isKeeper then
 		bot.role = "keeper"
-		return self:keeperTarget(frame, me, bot, attack)
+		return self:keeperPlay(frame, me, bot, attack, plan)
 	end
 	if isPresser then
 		bot.role = "press"

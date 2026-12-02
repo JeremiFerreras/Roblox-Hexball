@@ -1,4 +1,5 @@
 -- Direct regression tests for the production match-bot decision module.
+-- The module is built with the analytic ball forecast so it loads in a plain Luau process.
 local BotAI = require("../../src/ServerScriptService/HaxballLab/MatchBotAI")
 local Performance = require("../../src/ServerScriptService/HaxballLab/MatchPerformance")
 local Profile = require("../../src/ReplicatedStorage/HaxballLab/StadiumReference2D")
@@ -8,6 +9,10 @@ local function check(name, condition, detail)
 	assert(condition, "FAIL " .. name .. (detail and (": " .. detail) or ""))
 	passed += 1
 	print("PASS " .. name .. (detail and (" — " .. detail) or ""))
+end
+
+local function newAI()
+	return BotAI.new(Profile, { analyticTrajectory = true })
 end
 
 local function frame(players, ball, tick)
@@ -32,124 +37,178 @@ local function disc(slot, team, x, y, isBot)
 	}
 end
 
--- A blue defender must move left from its own half toward the carrier, mirroring red.
+local function roles(ai, f, slots)
+	ai:prepareFrame(f)
+	local result = {}
+	for _, slot in ipairs(slots) do
+		ai:decide(f, ai.bots[slot])
+		result[slot] = ai.bots[slot].role
+	end
+	return result
+end
+
+-- The module must work without the physics core (analytic forecast) and say so.
 do
-	local ai = BotAI.new(Profile)
+	local ai = newAI()
+	check("setup: analytic forecast is used when the core is unavailable",
+		ai.trajectoryMode == "analytic" and ai.trajectoryWorld == nil)
+end
+
+-- Blue: one presser, one cover, one keeper. Red mirror must assign the same roles.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	ai:AddBot(6, "blue", -6)
+	ai:AddBot(7, "blue", -7)
+	local f = frame({
+		[1] = disc(1, "red", 0, 0, false),
+		[5] = disc(5, "blue", 150, 0, true),
+		[6] = disc(6, "blue", 100, 60, true),
+		[7] = disc(7, "blue", 300, 0, true),
+	}, { x = 4, y = 0 })
+	local r = roles(ai, f, { 5, 6, 7 })
+	check("roles: blue has one presser, one cover and a keeper",
+		r[6] == "press" and r[5] == "cover" and r[7] == "keeper",
+		string.format("5=%s 6=%s 7=%s", tostring(r[5]), tostring(r[6]), tostring(r[7])))
+
+	local mirror = newAI()
+	mirror:AddBot(1, "red", -1)
+	mirror:AddBot(2, "red", -2)
+	mirror:AddBot(3, "red", -3)
+	local g = frame({
+		[5] = disc(5, "blue", 0, 0, false),
+		[1] = disc(1, "red", -150, 0, true),
+		[2] = disc(2, "red", -100, 60, true),
+		[3] = disc(3, "red", -300, 0, true),
+	}, { x = -4, y = 0 })
+	local m = roles(mirror, g, { 1, 2, 3 })
+	check("roles: red mirrors blue",
+		m[2] == "press" and m[1] == "cover" and m[3] == "keeper",
+		string.format("1=%s 2=%s 3=%s", tostring(m[1]), tostring(m[2]), tostring(m[3])))
+end
+
+-- A cover bot never marks the rival carrier the presser is already challenging.
+do
+	local ai = newAI()
 	ai:AddBot(1, "red", -1)
-	ai:AddBot(5, "blue", -2)
-	local ball = { x = 0, y = 0 }
-	local redFrame = frame({
+	ai:AddBot(2, "red", -2)
+	ai:AddBot(3, "red", -3)
+	local f = frame({
+		[5] = disc(5, "blue", -100, 0, false),
+		[6] = disc(6, "blue", 60, 50, false),
+		[7] = disc(7, "blue", 60, -50, false),
 		[1] = disc(1, "red", -250, 0, true),
-		[5] = disc(5, "blue", 0, 0, false),
-	}, ball)
-	local blueFrame = frame({
-		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", 250, 0, true),
-	}, ball)
-	local redX = ai:defend(redFrame, redFrame.players[1], ai.bots[1], 1, redFrame.players[5], math.huge)
-	local blueX = ai:defend(blueFrame, blueFrame.players[5], ai.bots[5], -1, blueFrame.players[1], math.huge)
-	check("defense: red and blue move toward the ball-side lane", redX == 1 and blueX == -1,
-		string.format("red x=%s, blue x=%s", tostring(redX), tostring(blueX)))
+		[2] = disc(2, "red", -180, 20, true),
+		[3] = disc(3, "red", -330, 0, true),
+	}, { x = -96, y = 0 })
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local marksCarrier = false
+	local markCount = 0
+	for _, opponent in pairs(plan.marks) do
+		markCount += 1
+		if opponent.slot == 5 then
+			marksCarrier = true
+		end
+	end
+	check("marking: nobody marks the carrier already under pressure",
+		not marksCarrier and markCount >= 1,
+		string.format("marks=%d", markCount))
 end
 
--- The second defender covers a lane instead of joining the closest defender's press.
+-- Keeper stands in the goal mouth on the ball-side line, mirrored for both teams.
 do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(5, "blue", -5)
-	ai:AddBot(6, "blue", -6)
-	local f = frame({
-		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", 40, 0, true),
-		[6] = disc(6, "blue", 120, 80, true),
-	}, { x = 0, y = 0 })
-	local input = ai:decide(f, ai.bots[6])
-	local x, y = input.x, input.y
-	check("defense: second bot covers instead of swarming", x == -1 and y == 0,
-		string.format("x=%s y=%s", tostring(x), tostring(y)))
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local me = disc(2, "red", -330, 0, true)
+	local f = frame({ [2] = me, [1] = disc(1, "red", -100, 0, true) }, { x = 0, y = 100 })
+	ai:prepareFrame(f)
+	local x, y = ai:keeperSpot(f, me, 1)
+	check("keeper: red keeper holds the goal mouth towards the ball side",
+		x >= -340 and x <= -300 and y > 0 and y <= 46,
+		string.format("x=%.1f y=%.1f", x, y))
+
+	local blueAI = newAI()
+	blueAI:AddBot(5, "blue", -5)
+	blueAI:AddBot(6, "blue", -6)
+	local blueMe = disc(6, "blue", 330, 0, true)
+	local g = frame({ [6] = blueMe, [5] = disc(5, "blue", 100, 0, true) }, { x = 0, y = -100 })
+	blueAI:prepareFrame(g)
+	local bx, by = blueAI:keeperSpot(g, blueMe, -1)
+	check("keeper: blue keeper mirrors red",
+		bx >= 300 and bx <= 340 and by < 0 and by >= -46,
+		string.format("x=%.1f y=%.1f", bx, by))
 end
 
--- Two bots arriving within a few units of one another must not both press the same carrier.
+-- A shot towards the goal sends the keeper to the predicted crossing point.
 do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(5, "blue", -5)
-	ai:AddBot(6, "blue", -6)
-	local f = frame({
-		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", -60, 0, true),
-		[6] = disc(6, "blue", 0, 63, true),
-	}, { x = 0, y = 0 })
-	local first = ai:decide(f, ai.bots[5])
-	local second = ai:decide(f, ai.bots[6])
-	check("defense: near-equal bots pick one presser", first.y == 0 and second.y == 0,
-		string.format("slot 5 y=%s, slot 6 y=%s", tostring(first.y), tostring(second.y)))
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local me = disc(2, "red", -330, 0, true)
+	local f = frame({ [2] = me, [1] = disc(1, "red", -100, 0, true) }, { x = -100, y = 40, vx = -8, vy = 0 })
+	ai:prepareFrame(f)
+	local _, y = ai:keeperSpot(f, me, 1)
+	check("keeper: moves to the predicted shot line", math.abs(y - 40) < 2, string.format("y=%.1f", y))
 end
 
--- A human teammate wins a near-equal race to a rival carrier; the bot covers behind.
+-- A loose ball in the box is cleared wide by the keeper; nobody else is sent in as well.
 do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(6, "blue", -6)
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
 	local f = frame({
-		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", -20, 0, false),
-		[6] = disc(6, "blue", 30, 30, true),
-	}, { x = 0, y = 0 })
-	local input = ai:decide(f, ai.bots[6])
-	check("defense: human gets priority over a nearly tied bot", input.x == 1 and input.y == 1,
-		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
+		[5] = disc(5, "blue", 200, 0, false),
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = disc(2, "red", -343.4, 6.5, true),
+	}, { x = -320, y = 20 })
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local input = ai:decide(f, ai.bots[2])
+	check("keeper: clears a ball inside the box", plan.keeperEngaged and input.kick == true)
+	check("keeper: no second bot presses while the keeper owns the ball", plan.pressSlot == nil)
+
+	local tx, ty = ai:clearanceTarget(f, 1, plan.opponents)
+	check("keeper: clearance goes forward and to the ball's wing, not across goal",
+		tx > f.ball.x and ty > 0, string.format("target %.0f,%.0f", tx, ty))
 end
 
--- Human priority also applies when another bot is a few units closer to the carrier.
+-- The side that does not kick off waits outside the centre circle in its own half.
 do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(5, "blue", -5)
-	ai:AddBot(6, "blue", -6)
-	local f = frame({
-		[1] = disc(1, "red", 0, 0, false),
-		[5] = disc(5, "blue", 30, 30, true),
-		[6] = disc(6, "blue", -40, 0, true),
-		[7] = disc(7, "blue", 0, 48, false),
-	}, { x = 0, y = 0 })
-	local input = ai:decide(f, ai.bots[5])
-	check("defense: human priority beats a slightly closer bot", input.x == 1 and input.y == -1,
-		string.format("x=%s y=%s", tostring(input.x), tostring(input.y)))
+	local ai = newAI()
+	local allOutside = true
+	for slot = 1, 8 do
+		local attack = slot <= 4 and 1 or -1
+		local spot = ai:kickoffSpot({ slot = slot }, attack)
+		if math.sqrt(spot.x * spot.x + spot.y * spot.y) < 95 or spot.x * attack >= 0 then
+			allOutside = false
+		end
+	end
+	check("kickoff: waiting spots are outside the circle and in the own half", allOutside)
 end
 
--- A nearby human teammate gets an outlet lane while the bots avoid racing into their feet.
+-- A bot on the wrong side of the ball swings around it instead of pushing it backwards.
 do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(6, "blue", -6)
-	ai:AddBot(7, "blue", -7)
-	local f = frame({
-		[1] = disc(1, "red", 330, 100, false),
-		[5] = disc(5, "blue", 0, 60, false),
-		[6] = disc(6, "blue", 0, 30, true),
-		[7] = disc(7, "blue", 0, 95, true),
-	}, { x = 0, y = 0 })
-	local x, y = ai:decide(f, ai.bots[7]).x, ai:decide(f, ai.bots[7]).y
-	check("teamplay: bot opens a lane for a human teammate", x == -1 and y == -1,
-		string.format("x=%s y=%s", tostring(x), tostring(y)))
-end
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local ahead = disc(1, "red", 60, 0, true)
+	local swing = ai:approachBall(frame({ [1] = ahead }, { x = 0, y = 0 }), ahead, bot, 370, 0)
+	check("approach: bot ahead of the ball swings around it",
+		math.abs(swing.y) > 0.2 and swing.kick == false,
+		string.format("x=%.2f y=%.2f", swing.x, swing.y))
 
--- The two closest bot slots should receive visibly different support lanes around a human carrier.
-do
-	local ai = BotAI.new(Profile)
-	ai:AddBot(6, "blue", -6)
-	ai:AddBot(7, "blue", -7)
-	local f = frame({
-		[5] = disc(5, "blue", 0, 0, false),
-		[6] = disc(6, "blue", -80, 0, true),
-		[7] = disc(7, "blue", -80, 10, true),
-	}, { x = 0, y = 0 })
-	local supportA = ai:support(f, f.players[6], ai.bots[6], -1, f.players[5])
-	local supportB = ai:support(f, f.players[7], ai.bots[7], -1, f.players[5])
-	check("teamplay: adjacent bots keep separate support lanes",
-		math.abs(supportA.y - supportB.y) >= 100,
-		string.format("support lane gap %.1f units", math.abs(supportA.y - supportB.y)))
+	local behind = disc(1, "red", -60, 0, true)
+	local direct = ai:approachBall(frame({ [1] = behind }, { x = 0, y = 0 }), behind, bot, 370, 0)
+	check("approach: bot behind the ball goes straight to its kicking spot",
+		direct.x > 0.5 and math.abs(direct.y) < 1e-6 and direct.kick == false,
+		string.format("x=%.2f y=%.2f", direct.x, direct.y))
 end
 
 -- The bot should not kick a ball that is already moving quickly toward its chosen target.
 do
-	local ai = BotAI.new(Profile)
+	local ai = newAI()
 	ai:AddBot(5, "blue", -5)
 	local bot = ai.bots[5]
 	local me = disc(5, "blue", -20, 0, true)
@@ -161,9 +220,34 @@ do
 	check("kick: stationary ball remains playable", slowInput.kick == true)
 end
 
+-- Team radio: while a bot-to-bot pass is in flight, the receiver runs onto it and the rest hold shape.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	ai:AddBot(3, "red", -3)
+	ai.bots[1].attackIntent = { kind = "pass", receiverSlot = 2, sourceX = -100, sourceY = 0 }
+	ai.bots[1].attackIntentUntil = 100
+	local f = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = disc(2, "red", 40, 10, true),
+		[3] = disc(3, "red", -330, 0, true),
+		[5] = disc(5, "blue", 250, 0, false),
+	}, { x = -60, y = 0, vx = 4, vy = 0 })
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	ai:decide(f, ai.bots[2])
+	ai:decide(f, ai.bots[1])
+	check("teamplay: pass receiver is announced to the whole team",
+		plan.passReceiverSlot == 2 and plan.pressSlot == nil)
+	check("teamplay: receiver runs onto the pass, passer holds shape",
+		ai.bots[2].role == "receive" and ai.bots[1].role == "shape",
+		string.format("receiver=%s passer=%s", tostring(ai.bots[2].role), tostring(ai.bots[1].role)))
+end
+
 -- Decision + command delays must prevent an instant zero-ping reaction.
 do
-	local ai = BotAI.new(Profile)
+	local ai = newAI()
 	ai:AddBot(5, "blue", -5)
 	local state = {
 		tick = 0,
@@ -193,7 +277,7 @@ end
 
 -- A new bot must not consume delayed observations from the previous owner of its slot.
 do
-	local ai = BotAI.new(Profile)
+	local ai = newAI()
 	ai.history[100] = {
 		tick = 100,
 		players = { [5] = disc(5, "blue", -120, 40, false) },
