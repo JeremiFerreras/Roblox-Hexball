@@ -325,11 +325,13 @@ function MainMenu:_refreshMoney()
 		return
 	end
 	local player = self.options.player
-	if player:GetAttribute("SimpleSoccerMoneyReady") ~= true then
-		self.lobbyMoney.Text = "💵 CARGANDO..."
-	else
-		self.lobbyMoney.Text = "💵 $" .. formatMoney(player:GetAttribute("SimpleSoccerMoney"))
+	-- Display the known starting balance immediately; the saved balance replaces
+	-- it when the server finishes loading the profile.
+	local balance = player:GetAttribute("SimpleSoccerMoney")
+	if type(balance) ~= "number" then
+		balance = 0
 	end
+	self.lobbyMoney.Text = "💵 $" .. formatMoney(balance)
 end
 
 function MainMenu:_lobbyNotice(message)
