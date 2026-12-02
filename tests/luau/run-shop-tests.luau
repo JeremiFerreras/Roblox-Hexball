@@ -13,6 +13,7 @@ local function check(name, condition)
 end
 
 -- Catalogue ------------------------------------------------------------------------------------------------------
+local strokes = 0
 local items = Catalog.Cosmetics
 check("the shop has the requested cosmetics",
 	Catalog.isValid("crown") and Catalog.isValid("santa") and Catalog.isValid("wizard") and #items >= 8)
@@ -114,7 +115,7 @@ local holder = Art.newHolder(ui, disc, 23)
 check("the holder covers the disc and sits above it", holder.Size.ScaleX == 1 and holder.Size.ScaleY == 1 and holder.ZIndex == 23)
 for _, item in ipairs(items) do
 	Art.apply(ui, holder, item.id, 24)
-	check(item.id .. " draws every part", live(holder) == #Art.Parts[item.id])
+	check(item.id .. " draws every part", live(holder) == Art.frameCount(item.id))
 end
 Art.apply(ui, holder, "crown", 24)
 local crownTop = math.huge
@@ -123,6 +124,27 @@ for _, part in ipairs(holder.Children) do
 end
 check("a crown is drawn above the top of the disc", crownTop < 0)
 check("parts are layered in order", holder.Children[1].ZIndex < holder.Children[#holder.Children].ZIndex)
+-- One shape, not a pile of pieces: contour first, then fills, then details; no per-part strokes.
+for _, item in ipairs(items) do
+	local layers = Art.layers(item.id)
+	local order, last = { outline = 1, fill = 2, detail = 3 }, 0
+	local ordered, solids, outlines, strokes = true, 0, 0, 0
+	for _, entry in ipairs(layers) do
+		ordered = ordered and order[entry.layer] >= last
+		last = order[entry.layer]
+		if entry.layer == "fill" then solids += 1 end
+		if entry.layer == "outline" then outlines += 1 end
+	end
+	check(item.id .. " has one contour layer per solid part, drawn under every fill", ordered and solids == outlines and solids > 0)
+end
+Art.apply(ui, holder, "crown", 24)
+for _, child in ipairs(holder.Children) do
+	for _, inner in ipairs(child.Children or {}) do
+		if inner.ClassName == "UIStroke" then strokes += 1 end
+	end
+end
+check("no cosmetic part draws its own stroke (no seams between pieces)", strokes == 0)
+check("every cosmetic validates", Art.validate() == true)
 check("applying nil removes the cosmetic", Art.apply(ui, holder, nil) == false and live(holder) == 0)
 check("applying an unknown id removes it too", Art.apply(ui, holder, "bogus") == false and live(holder) == 0)
 

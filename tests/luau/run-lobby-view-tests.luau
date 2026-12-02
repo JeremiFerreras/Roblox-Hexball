@@ -212,7 +212,7 @@ cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0)
 local function partsOn(token)
 	return count(token.cosmetic, function(n) return n.Name == "CosmeticPart" and not n.Destroyed end)
 end
-check("a player wearing a cosmetic is drawn with it", partsOn(cosmeticView.players[2]) == #Art.Parts.crown)
+check("a player wearing a cosmetic is drawn with it", partsOn(cosmeticView.players[2]) == Art.frameCount("crown"))
 check("players without one stay plain", partsOn(cosmeticView.players[1]) == 0)
 worn[1002] = nil
 cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0.016)
