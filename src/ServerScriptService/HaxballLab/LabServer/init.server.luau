@@ -103,7 +103,7 @@ local function startWalletLoad(player)
         pendingRewards = {},
         queuedTransactions = {},
         saving = false,
-        persistent = walletStore ~= nil and userId > 0 and userId % 1 == 0,
+        persistent = userId > 0 and userId % 1 == 0 and walletStore ~= nil,
     }
     walletProfiles[userId] = profile
     player:SetAttribute("SimpleSoccerMoney", 0)
