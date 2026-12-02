@@ -281,7 +281,7 @@ function MainMenu:_buildLobby()
 	self.lobbyCards = {}
 	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
 	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
-	self.lobbyMoney = label(page, "LobbyMoney", "💵 CARGANDO...", 0.15, 0.07, 0.26, 0.055,
+	self.lobbyMoney = label(page, "LobbyMoney", "💵 $0", 0.15, 0.07, 0.26, 0.055,
 		Palette.text, 20, Enum.Font.GothamBlack)
 	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
 	local inset = game:GetService("GuiService"):GetGuiInset()
