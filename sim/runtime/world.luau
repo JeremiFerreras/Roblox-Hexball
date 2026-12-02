@@ -41,6 +41,7 @@ function World.new(sim, kind, options)
 			local owner = record(self).world
 			return owner.service(name)
 		end,
+		BindToClose = function() end,
 	}
 
 	local function buildNode(entry, parent)

@@ -19,7 +19,7 @@ function Classes.build(types, enum)
 		{ "ChildAdded", "ChildRemoved", "Destroying", "AncestryChanged", "AttributeChanged", "Changed" })
 	class("Folder", "Instance")
 	class("Configuration", "Instance")
-	class("DataModel", "Instance")
+	class("DataModel", "Instance", { JobId = "simulation-server" })
 	class("Workspace", "Instance")
 	class("ReplicatedStorage", "Instance")
 	class("ReplicatedFirst", "Instance")
@@ -42,6 +42,8 @@ function Classes.build(types, enum)
 
 	-- Services ------------------------------------------------------------------
 	class("Players", "Instance", { LocalPlayer = NONE, CharacterAutoLoads = true }, { "PlayerAdded", "PlayerRemoving" })
+	class("DataStoreService", "Instance")
+	class("HttpService", "Instance")
 	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE },
 		{ "Chatted", "CharacterAdded", "CharacterRemoving" })
 	class("PlayerGui", "Instance", { ScreenOrientation = NONE, CurrentScreenOrientation = NONE })

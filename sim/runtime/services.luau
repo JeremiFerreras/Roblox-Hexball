@@ -385,6 +385,39 @@ function Services.install(system, types, enum, scheduler, layout)
 			return character
 		end,
 	}
+	local guidSequence = 0
+	methods.HttpService = {
+		GenerateGUID = function(_, wrapInBraces)
+			guidSequence += 1
+			local value = string.format("a11ce000-0000-4000-8000-%012d", guidSequence)
+			return wrapInBraces == false and value or ("{" .. value .. "}")
+		end,
+	}
+	methods.DataStoreService = {
+		GetDataStore = function(self, name)
+			assert(type(name) == "string" and name ~= "", "DataStore name must be a non-empty string")
+			local world = record(self).world
+			world.dataStores = world.dataStores or {}
+			local store = world.dataStores[name]
+			if store then return store end
+			store = { _name = name, _values = {} }
+			function store:GetAsync(key)
+				assert(type(key) == "string", "DataStore key must be a string")
+				return self._values[key]
+			end
+			function store:UpdateAsync(key, transform)
+				assert(type(key) == "string", "DataStore key must be a string")
+				assert(type(transform) == "function", "UpdateAsync needs a transform callback")
+				local nextValue = transform(self._values[key])
+				if nextValue ~= nil then
+					self._values[key] = nextValue
+				end
+				return nextValue
+			end
+			world.dataStores[name] = store
+			return store
+		end,
+	}
 	methods.Players = {
 		GetPlayers = function(self)
 			local out = {}
