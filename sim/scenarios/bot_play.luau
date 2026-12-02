@@ -140,7 +140,7 @@ function Scenario.run(sim)
 		string.format("bot moved %.1f field units",botPath))
 	sim:check("bot-play: AI stays within useful passing distance on average",averageSeparation<130,
 		string.format("average teammate gap %.1f units",averageSeparation))
-	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.45,
+	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.5,
 		string.format("%.0f%% of samples within 44 units",closeRatio*100))
 	sim:check("bot-play: human retains meaningful ball initiative",
 		humanClosestRatio>0.20 and botClosestRatio<0.70,

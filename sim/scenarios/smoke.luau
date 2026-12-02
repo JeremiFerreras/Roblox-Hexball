@@ -2,7 +2,8 @@
 local Scenario = { title = "HUB, menú y un 1 contra 1" }
 
 local function gearHasSize(gear)
-	return gear ~= nil and gear.Size.X.Scale > 0 and gear.Size.Y.Scale > 0
+	-- Width comes from the UIAspectRatioConstraint, so only the height scale must be set.
+	return gear ~= nil and gear.AbsoluteSize.X > 0 and gear.AbsoluteSize.Y > 0
 end
 
 function Scenario.run(sim)

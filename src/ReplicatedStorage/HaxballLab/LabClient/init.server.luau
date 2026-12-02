@@ -501,6 +501,10 @@ local function updateAwardFeedScale()
     local scale = width > 0 and math.clamp(width / 420, 0.75, 1) or 1
     -- AnchorPoint.Y = 0 keeps the top edge at the safe-area offset while scaling.
     awardFeedScale.Scale = scale
+    -- On narrow screens the feed would sit under the centred match clock: start below it.
+    local top = awardGuiInset.Y + 8
+    if width > 0 and width < 600 then top = math.max(top, 112) end
+    awardToastContainer.Position = UDim2.new(1, -10, 0, top)
 end
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
 updateAwardFeedScale()
@@ -584,9 +588,9 @@ local function createAwardToast(award)
         eventName,
         eventFontSize,
         Enum.Font.GothamBold,
-        Vector2.new(170, 22)
+        Vector2.new(220, 22)
     )
-    local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 152)
+    local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 200)
     local pointsWidth = 48
     local totalWidth = leftWidth + pointsWidth
     local positiveAward = (award.points or 0) > 0

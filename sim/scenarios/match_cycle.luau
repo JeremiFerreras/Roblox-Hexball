@@ -61,13 +61,8 @@ function Scenario.run(sim)
 		sim:run(3)
 		sim:screenshot(watcher, "01-intermedio")
 		sim:record("intermedio", watcher, 3, 15)
-		local lobby = sim:findGui(watcher, "SimpleSoccerLobby")
-		local hud = sim:findGui(watcher, "SimpleSoccerHUD")
-		sim:check("visual: the intermission shows the lobby and hides the scoreboard",
-			lobby ~= nil and lobby.Enabled and hud ~= nil and not hud.Enabled)
 		local mvp = sim:findGui(watcher, "MatchMVPBoard")
-		sim:check("visual: MVP board is mounted inside the intermission lobby",
-			mvp ~= nil and lobby ~= nil and mvp.Parent == lobby and mvp.Visible)
+		sim:check("visual: MVP board is visible in the result screen", mvp ~= nil and mvp.Visible)
 		local visibleRanks = 0
 		if mvp then
 			for index = 1, 8 do
@@ -82,49 +77,32 @@ function Scenario.run(sim)
 			sim:check("visual: MVP board fits inside the desktop screen",
 				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
 				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
-			local plaques = {}
-			for _, name in ipairs({ "RedLobbyPlaque", "BlueLobbyPlaque" }) do
-				local plaque = sim:findGui(watcher, name)
-				if plaque then table.insert(plaques, plaque) end
-			end
-			local clearOfPlaques = true
-			for _, plaque in ipairs(plaques) do
-				local px, py, pw, ph = sim.layout.rect(plaque)
-				if not (x + width <= px or px + pw <= x or y + height <= py or py + ph <= y) then
-					clearOfPlaques = false
-				end
-			end
-			sim:check("visual: MVP board does not cover the team plaques", clearOfPlaques)
-			sim:check("visual: four-player MVP board stays compact", height <= 200,
-				string.format("height %.1f", height))
-			sim:check("visual: MVP board stays on the side opposite the practice court",
-				x + width < watcher.viewport.X * 0.45)
 		end
 		local ball = sim:findGui(watcher, "Ball")
 		if ball then
 			sim:check("visual: no ball during the intermission", ball.Visible == false)
 		end
-		local again = sim:waitUntil(20, function()
-			return restartedAt ~= nil
+
+		-- The Hub replaces the old 2D lobby: humans are sent back to the Hub menu after the result.
+		local backInHub = sim:waitUntil(20, function()
+			return watcher.menu ~= nil and sim.system.record(watcher.menu.gui).destroyed ~= true
 		end)
-		sim:check("rules: a new match starts after the intermission", again)
-		if again then
-			local length = restartedAt - finishedAt
-			sim:metric("rules", "intermission length", length, "s")
-			sim:check("rules: the intermission lasts what the profile says",
-				math.abs(length - RULES.restartSeconds) < 0.1, string.format("%.2f s", length))
-			sim:metric("rules", "largest movement during the intermission", moved, "units")
-			sim:check("physics: players can move during the intermission", moved > 20, string.format("%.1f", moved))
-			sim:check("rules: the new match starts 0-0",
-				sim.match.state.score.red == 0 and sim.match.state.score.blue == 0)
-			sim:run(1.5)
-			sim:screenshot(watcher, "02-nuevo-partido")
-			sim:check("visual: the scoreboard returns after the intermission", hud.Enabled and not lobby.Enabled)
-		end
-		-- A second match, to catch state left over from the first.
+		sim:check("flow: humans return to the Hub menu after the result", backInHub)
+		sim:screenshot(watcher, "02-regreso-al-hub")
+		sim:check("physics: players can move during the result screen", moved > 20, string.format("%.1f", moved))
+
+		-- A second match, to catch state left over from the first: everybody queues again.
 		finishedAt, restartedAt = nil, nil
+		local finishedBefore = sim.stats.finished
+		for index, client in ipairs(players) do
+			client.joined = false
+			sim:join(client, index % 2 == 1 and "red" or "blue", "play")
+			client.bot = true
+		end
+		sim:check("rules: the new match starts 0-0",
+			sim.match.state.score.red == 0 and sim.match.state.score.blue == 0)
 		local second = sim:waitUntil(150, function()
-			return sim.stats.finished >= 2
+			return sim.stats.finished > finishedBefore
 		end)
 		sim:check("rules: a second match also finishes", second)
 		sim:run(2)

@@ -572,17 +572,11 @@ function Harness:join(client, team, entry)
 		return false
 	end
 	self:run(0.3)
-	if entry == "lobby" then
-		self:tap(client, "LobbyButton")
-		self:run(0.9)
-		self:check("flow: LOBBY opens the lobby", client.menu.page == "lobby", client.name)
-		self:tap(client, team == "red" and "RedLobbyPlate" or "BlueLobbyPlate")
-	else
-		self:tap(client, "PlayButton")
-		self:run(0.9)
-		self:check("flow: JUGAR opens the team page", client.menu.page == "teams", client.name)
-		self:tap(client, team == "red" and "RedTeam" or "BlueTeam")
-	end
+	-- The 2D lobby was retired by the 3D Hub: every entry goes through JUGAR -> team chooser.
+	self:tap(client, "PlayButton")
+	self:run(0.9)
+	self:check("flow: JUGAR opens the team page", client.menu.page == "teams", client.name)
+	self:tap(client, team == "red" and "RedTeam" or "BlueTeam")
 	local inside = self:waitUntil(8, function()
 		return Bots.ownSlot(client) ~= nil and self:findGui(client, "SimpleSoccerMainMenu") == nil
 	end)
