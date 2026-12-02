@@ -931,7 +931,7 @@ function Panel:_stepPreview(dt)
 	self.cover.BackgroundTransparency = 1 - info.cover
 	if self.popPending then
 		self.popPending = false
-		self.renderer:popCosmetic(you)
+		pcall(self.renderer.popCosmetic, self.renderer, you)
 	end
 	if self.shownPlay ~= info.index then
 		self.shownPlay = info.index
