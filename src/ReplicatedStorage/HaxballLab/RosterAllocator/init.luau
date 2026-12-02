@@ -46,7 +46,7 @@ end
 
 function Allocator.activate(disc, userId: number)
     assert(type(disc) == "table", "player disc is required")
-    assert(type(userId) == "number" and userId > 0 and userId % 1 == 0, "user id must be a positive integer")
+    assert(type(userId) == "number" and userId ~= 0 and userId % 1 == 0, "user id must be a non-zero integer")
     disc.ownerUserId = userId
     disc.enabled = true
 end
