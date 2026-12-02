@@ -50,8 +50,10 @@ end
 
 local function syncWalletAttributes(userId)
     local profile = walletProfiles[userId]
-    local target = Players:GetPlayerByUserId(userId)
-    if profile and target then
+    -- Keep the actual Player reference: Studio's synthetic negative UserIds are
+    -- not guaranteed to round-trip through GetPlayerByUserId.
+    local target = profile and profile.player
+    if profile and target and target.Parent == Players and target.UserId == userId then
         target:SetAttribute("SimpleSoccerMoney", profile.balance)
         target:SetAttribute("SimpleSoccerMoneyReady", profile.loaded == true)
     end
@@ -75,6 +77,7 @@ local function startWalletLoad(player)
     end
     local existing = walletProfiles[userId]
     if existing then
+        existing.player = player
         if existing.loaded then
             syncWalletAttributes(userId)
         end
@@ -82,6 +85,7 @@ local function startWalletLoad(player)
     end
 
     local profile = {
+        player = player,
         balance = 0,
         loaded = false,
         pendingRewards = {},
@@ -200,7 +204,13 @@ local function awardWallet(userId, amount, transactionId)
     end
     local profile = walletProfiles[userId]
     if not profile then
-        local onlinePlayer = Players:GetPlayerByUserId(userId)
+        local onlinePlayer
+        for _, candidate in Players:GetPlayers() do
+            if candidate.UserId == userId then
+                onlinePlayer = candidate
+                break
+            end
+        end
         if not onlinePlayer then
             warn("Simple Soccer could not load wallet for offline player " .. tostring(userId))
             return
@@ -756,7 +766,7 @@ local function handleAdminChatCommand(player, message)
 end
 
 local function onPlayerAdded(player)
-	startWalletLoad(player)
+	-- Wallet loading is already connected once near the top of this script.
 	setController(player)
 	player.Chatted:Connect(function(message)
 		handleAdminChatCommand(player, message)
@@ -769,6 +779,10 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
     walletWaitingForId[player] = nil
+    local walletProfile = walletProfiles[player.UserId]
+    if walletProfile and walletProfile.player == player then
+        walletProfile.player = nil
+    end
 	controlRequests[player.UserId] = nil
 	adminCommandTicks[player.UserId] = nil
 	teamPreferences[player.UserId] = nil
@@ -1238,21 +1252,52 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference)
 			return
 		end
 		teamPreferences[player.UserId] = preference
-		local slot = assignMatchSlot(player, nonce)
+		-- Protect the network callback from an allocator/runtime exception. If the
+		-- slot was reserved before the exception, recover that authoritative slot.
+		local allocationOk, slot = pcall(assignMatchSlot, player, nonce)
+		if not allocationOk then
+			warn("Simple Soccer join allocation failed for " .. tostring(player.UserId) .. ": " .. tostring(slot))
+			slot = playerUserSlots[player.UserId]
+			if not slot then
+				teamPreferences[player.UserId] = nil
+				controlRemote:FireClient(player, "busy")
+				return
+			end
+		end
 		if not slot then
 			teamPreferences[player.UserId] = nil
 			controlRemote:FireClient(player, "full")
 			return
 		end
 		controlRequests[player.UserId] = state.tick
-		reconcileBots()
-		publishTeamTheme()
-		publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
-		local s = snapshot()
-		s.resync = true
-		snapshotRemote:FireClient(player, s)
+
+		-- Acknowledge immediately after the roster slot is authoritative. Do not let
+		-- optional roster/theme/performance broadcasts turn a successful join into a
+		-- client-side timeout.
 		controlRemote:FireClient(player, "joined", slot)
-		sendStadiumSync(player)
+
+		local snapshotOk, s = pcall(snapshot)
+		if snapshotOk then
+			s.resync = true
+			local sent, sendFailure = pcall(function()
+				snapshotRemote:FireClient(player, s)
+			end)
+			if not sent then
+				warn("Simple Soccer join snapshot failed for " .. tostring(player.UserId) .. ": " .. tostring(sendFailure))
+			end
+		else
+			warn("Simple Soccer join snapshot build failed for " .. tostring(player.UserId) .. ": " .. tostring(s))
+		end
+
+		local syncOk, syncFailure = pcall(function()
+			reconcileBots()
+			publishTeamTheme()
+			publishStadiumEvent("performanceSync", matchPerformance:Snapshot(), state.tick)
+			sendStadiumSync(player)
+		end)
+		if not syncOk then
+			warn("Simple Soccer post-join sync failed for " .. tostring(player.UserId) .. ": " .. tostring(syncFailure))
+		end
 	elseif kind == "ready" then
 		local slot = playerUserSlots[player.UserId]
 		if not slot then
