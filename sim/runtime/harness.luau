@@ -126,8 +126,17 @@ function Harness:hook(world, name, module)
 		local attach = module.attach
 		module.attach = function(...)
 			local match = attach(...)
-			self.match = match
-			self.history = {}
+			-- The default session's match is "the match" the scenarios inspect; matches of other
+			-- sessions are observed too, but must not replace it or wipe its history.
+			local attachOptions = select(2, ...)
+			local sessionId = type(attachOptions) == "table" and attachOptions.sessionId or nil
+			if sessionId ~= nil and sessionId ~= "main" then
+				self.sessionMatches = self.sessionMatches or {}
+				self.sessionMatches[sessionId] = match
+			else
+				self.match = match
+				self.history = {}
+			end
 			local step = match.step
 			match.step = function(instance, ...)
 				local result = step(instance, ...)
@@ -240,19 +249,25 @@ function Harness:observeStep(match, result)
 		end
 	end
 	local total = state.score.red + state.score.blue
-	local previous = self.scoreTotal
-	if previous and match == self.scoreMatch then
+	local previous = match.simScoreTotal
+	if previous then
 		self:check("rules: the score only changes by a goal or a new match",
 			total == previous + scored or (total == 0 and scored == 0),
 			string.format("score went from %d to %d with %d goals", previous, total, scored))
 	end
-	self.scoreTotal, self.scoreMatch = total, match
+	match.simScoreTotal = total
 	stats.phases[rules.phase] = (stats.phases[rules.phase] or 0) + 1
 	local frozen = rules.phase ~= "playing" and result.locked
 	if frozen then
 		self:check("rules: the ball is frozen during pauses", ball.vx == 0 and ball.vy == 0)
 	end
-	self.history[match.round .. ":" .. state.tick] = { ball.x, ball.y, state.score.red, state.score.blue }
+	local historyKey = match.round .. ":" .. state.tick
+	local entries = self.history[historyKey]
+	if not entries then
+		entries = {}
+		self.history[historyKey] = entries
+	end
+	entries[#entries + 1] = { ball.x, ball.y, state.score.red, state.score.blue }
 	if self.onTick then
 		self.onTick(match, result)
 	end
@@ -262,19 +277,26 @@ end
 -- Compare against the same tick/round with a tolerance below visible stadium precision.
 local WIRE_POSITION_EPSILON = 1e-4
 function Harness:compareState(world, state)
-	local truth = self.history[state.round .. ":" .. state.tick]
-	if truth then
+	-- Several sessions can reach the same round/tick: the decoded state must equal one of them.
+	local entries = self.history[state.round .. ":" .. state.tick]
+	if entries then
 		world.compared = world.compared + 1
-		local dx = math.abs(truth[1] - state.ball.x)
-		local dy = math.abs(truth[2] - state.ball.y)
-		local scoreMatches = truth[3] == state.score.red and truth[4] == state.score.blue
-		local positionMatches = dx <= WIRE_POSITION_EPSILON and dy <= WIRE_POSITION_EPSILON
-		self:check("network: decoded state matches the server within f32 wire precision",
-			positionMatches and scoreMatches,
-			string.format(
+		local matched, detail = false, ""
+		for _, truth in ipairs(entries) do
+			local dx = math.abs(truth[1] - state.ball.x)
+			local dy = math.abs(truth[2] - state.ball.y)
+			local scoreMatches = truth[3] == state.score.red and truth[4] == state.score.blue
+			local positionMatches = dx <= WIRE_POSITION_EPSILON and dy <= WIRE_POSITION_EPSILON
+			if positionMatches and scoreMatches then
+				matched = true
+				break
+			end
+			detail = string.format(
 				"%s tick %d position delta (%.8f, %.8f), score %d:%d vs %d:%d",
 				world.name, state.tick, dx, dy, state.score.red, state.score.blue, truth[3], truth[4]
-			))
+			)
+		end
+		self:check("network: decoded state matches the server within f32 wire precision", matched, detail)
 	end
 end
 
