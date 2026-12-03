@@ -138,6 +138,8 @@ jobs:
           import json
           client = Path("src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau").read_text()
           server = Path("src/ServerScriptService/HaxballLab/LabServer/init.server.luau").read_text()
+          session = Path("src/ServerScriptService/HaxballLab/MatchSession/init.luau").read_text()
+          server += "\n" + session  # Phase 2 moves per-match logic into MatchSession
           codec = Path("src/ReplicatedStorage/HaxballLab/NetCodec/init.luau").read_text()
           allocator = Path("src/ReplicatedStorage/HaxballLab/RosterAllocator/init.luau").read_text()
           profile = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
@@ -254,7 +256,7 @@ jobs:
           assert "local target = profile and profile.player" in server
           assert "Players:GetPlayerByUserId(userId)" not in server
           # A successful slot allocation is acknowledged before optional sync work can fail.
-          join_handler = server[server.index("controlRemote.OnServerEvent:Connect"):]
+          join_handler = session[session.index("function session:HandleControl"):]
           assert "pcall(assignMatchSlot, player, nonce)" in join_handler
           assert join_handler.index('controlRemote:FireClient(player, "joined", slot)') < join_handler.index("reconcileBots()")
           # The starting wallet value is displayed as $0 rather than a loading placeholder.
