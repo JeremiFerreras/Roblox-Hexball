@@ -8,7 +8,6 @@ on:
       - "tools/place.py"
       - "tests/luau/**"
       - ".github/workflows/simulate.yml"
-      - ".phase2/**"
   workflow_dispatch:
     inputs:
       scenarios:
@@ -17,7 +16,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   simulate:
@@ -26,51 +25,6 @@ jobs:
     steps:
       - name: Check out project
         uses: actions/checkout@v4
-
-      - name: Apply Phase 2 ZIP overlay
-        id: phase2
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -f .phase2/fase2.zip ]; then
-            echo "applied=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          python3 - <<'PY'
-          from pathlib import Path, PurePosixPath
-          from zipfile import ZipFile
-          archive = Path(".phase2/fase2.zip")
-          with ZipFile(archive) as z:
-              bad = z.testzip()
-              if bad:
-                  raise SystemExit(f"Corrupt ZIP member: {bad}")
-              names = z.namelist()
-              for name in names:
-                  path = PurePosixPath(name)
-                  if path.is_absolute() or ".." in path.parts or "\\" in name:
-                      raise SystemExit(f"Unsafe ZIP path: {name}")
-              required = {
-                  "src/ServerScriptService/HaxballLab/LabServer/init.server.luau",
-                  "src/ServerScriptService/HaxballLab/instance.json",
-                  "src/ServerScriptService/HaxballLab/MatchSession/init.luau",
-                  "src/ServerScriptService/HaxballLab/MatchSession/instance.json",
-                  "src/ServerScriptService/HaxballLab/MatchSessionManager/init.luau",
-                  "src/ServerScriptService/HaxballLab/MatchSessionManager/instance.json",
-                  "sim/scenarios/two_sessions.luau",
-                  "tools/patch_sim_harness.py",
-                  "FASE_2.md",
-              }
-              missing = required.difference(names)
-              if missing:
-                  raise SystemExit("ZIP missing required members: " + ", ".join(sorted(missing)))
-              z.extractall(".")
-          Path("docs").mkdir(exist_ok=True)
-          Path("FASE_2.md").replace("docs/FASE_2.md")
-          archive.unlink()
-          Path(".phase2").rmdir()
-          PY
-          python3 tools/patch_sim_harness.py
-          echo "applied=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -125,21 +79,6 @@ jobs:
       - name: Validate the emulation against the Roblox API
         if: ${{ success() }}
         run: python sim/validate_api.py
-
-      - name: Commit the tested Phase 2 overlay
-        if: ${{ success() && steps.phase2.outputs.applied == 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "No extracted changes to commit"
-            exit 0
-          fi
-          git commit -m "feat: add isolated multi-session matches (Phase 2)"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Publish the summary
         if: ${{ !cancelled() }}
