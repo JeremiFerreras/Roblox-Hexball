@@ -759,6 +759,7 @@ function BotAI:teamPlan(frame, team, attack)
 		passReceiverSlot = passReceiverSlot,
 		humanHasPriority = humanHasPriority,
 		humanPressSlot = humanPressSlot,
+		humanPressSlot = humanPressSlot,
 		marks = marks,
 	}
 end
@@ -1066,6 +1067,30 @@ function BotAI:supportTarget(frame, me, bot, attack, carrier)
 		x = clamp(targetX, -FIELD_X + 48, FIELD_X - 48),
 		y = clamp(targetY, -FIELD_Y + 32, FIELD_Y - 32),
 	}
+end
+
+-- Outlet for a bot whose human teammate is taking a loose ball: ahead of the ball and well
+-- to one side, so the bot neither stands in the human's dribbling line nor follows them
+-- around. The side is kept between thinks and only turns when the touchline leaves no room.
+function BotAI:humanOutletTarget(frame, me, bot, attack, human)
+	local ball = frame.ball
+	local side = bot.outletSide or (me.y >= human.y and 1 or -1)
+	if ball.y * side > FIELD_Y - 100 then
+		side = -side
+	end
+	bot.outletSide = side
+
+	local x = clamp(ball.x + attack * 70, -FIELD_X + 48, FIELD_X - 48)
+	local y = clamp(ball.y + side * 115, -FIELD_Y + 32, FIELD_Y - 32)
+	if dist(me.x - human.x, me.y - human.y) < TEAMMATE_AVOID_RADIUS then
+		-- Already on top of the human: clear them first, then take up the outlet.
+		y = clamp(human.y + side * 115, -FIELD_Y + 32, FIELD_Y - 32)
+	end
+	if dist(x - human.x, y - human.y) < TEAMMATE_AVOID_RADIUS then
+		-- A corner squeezes the outlet onto the human: drop behind the play instead.
+		x = clamp(human.x - attack * 120, -FIELD_X + 48, FIELD_X - 48)
+	end
+	return { x = x, y = y }
 end
 
 function BotAI:coverTarget(frame, me, bot, attack, plan)
@@ -1499,8 +1524,15 @@ function BotAI:decide(frame, bot)
 
 	if plan.humanHasPriority then
 		bot.role = "human-support"
+		local target
+		for _, mate in pairs(frame.players) do
+			if mate.slot == plan.humanPressSlot then
+				target = self:humanOutletTarget(frame, me, bot, attack, mate)
+				break
+			end
+		end
 		return self:moveTo(frame, me, bot,
-			self:supportTarget(frame, me, bot, attack, nil), 0.9)
+			target or self:supportTarget(frame, me, bot, attack, nil), 0.9)
 	end
 
 	bot.role = "shape"
