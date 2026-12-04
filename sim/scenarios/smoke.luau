@@ -37,9 +37,9 @@ function Scenario.run(sim)
 
 	sim:tap(a, "PlayButton")
 	sim:run(0.9)
-	sim:screenshot(a, "03-team-chooser")
-	sim:check("flow: JUGAR opens the 4v4 team chooser", a.menu.page == "teams")
-	sim:tap(a, "BackButton")
+	sim:screenshot(a, "03-room-browser")
+	sim:check("flow: JUGAR opens the room browser", a.menu.page == "browser")
+	sim:tap(a, "BrowserBack")
 	sim:run(1)
 	sim:check("flow: VOLVER restores the Hub HUD",
 		a.menu.page == "home" and a.menu.hubStatus ~= nil)

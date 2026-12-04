@@ -16,7 +16,7 @@ function Scenario.run(sim)
 		return late.menu ~= nil and sim:findGui(late, "SimpleSoccerBoot") == nil
 	end)
 	sim:run(0.4)
-	sim:tap(late, "PlayButton")
+	late.menu:showTeams()
 	sim:run(1.2)
 	sim:screenshot(late, "01-equipos-llenos")
 	local red = late.menu.cards.red

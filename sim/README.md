@@ -55,6 +55,7 @@ tamaño) se lista en el informe sin fallar.
 | `public_rooms` | Límite de salas, plazas, espectadores, anfitrión, entrada tardía y cierre |
 | `two_sessions` | Fase 2: dos partidas a la vez sin compartir estado, roster, reloj, balón ni tráfico |
 | `room_lifecycle` | Fase 3: `RoomManager` sobre sesiones reales (crear, unirse, espectar, iniciar, sentarse, salir, límite de 4 salas, limpieza, fin de partida) |
+| `room_browser` | Fase 4: navegador, crear, sala de espera, cambiar de equipo, empezar, entrada tardía y móvil, solo con botones |
 | `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
 | `bot_balance` | 1v0, movimiento, equilibrio automático, reemplazo humano y retirada de bots |

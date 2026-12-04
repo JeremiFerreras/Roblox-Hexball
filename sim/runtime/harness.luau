@@ -584,8 +584,8 @@ function Harness:tap(client, name)
 	return true
 end
 
--- Walks the menu like a person: wait for it, press JUGAR, pick a side.
--- `entry` is "play" (JUGAR, then a team card) or "lobby" (LOBBY, then a team plate).
+-- Puts a client on the default match: wait for the menu, open its team page, pick a side.
+-- `entry` is accepted for older scenarios; every entry uses the team cards.
 function Harness:join(client, team, entry)
 	local ready = self:waitUntil(15, function()
 		return client.menu ~= nil and self:findGui(client, "SimpleSoccerBoot") == nil
@@ -594,10 +594,11 @@ function Harness:join(client, team, entry)
 		return false
 	end
 	self:run(0.3)
-	-- The 2D lobby was retired by the 3D Hub: every entry goes through JUGAR -> team chooser.
-	self:tap(client, "PlayButton")
+	-- JUGAR opens the room browser (see the room_browser scenario). The engine scenarios play the server's
+	-- default match, which has no button any more, so its team page is opened directly.
+	client.menu:showTeams()
 	self:run(0.9)
-	self:check("flow: JUGAR opens the team page", client.menu.page == "teams", client.name)
+	self:check("flow: the default match team page opens", client.menu.page == "teams", client.name)
 	self:tap(client, team == "red" and "RedTeam" or "BlueTeam")
 	local inside = self:waitUntil(8, function()
 		return Bots.ownSlot(client) ~= nil and self:findGui(client, "SimpleSoccerMainMenu") == nil
