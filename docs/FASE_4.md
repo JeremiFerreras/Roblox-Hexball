@@ -44,8 +44,11 @@ Simulación: 16 de 16 escenarios en verde. Build y pruebas GUI en verde en el ú
 `room_browser` pasa 49/49; una corrida anterior contó 50. El total varía porque algunas comprobaciones de
 invariantes solo se registran si ocurre el evento (por ejemplo, un gol).
 
+## Revisión de capturas del 4-dic (commit 34)
+Revisadas las capturas posteriores a los commits 25-31. Dos retoques: la sala de espera explica que los colores se
+votan al jugar y los botones `UNIRME` tienen margen en móvil vertical.
+
 ## Pendiente
 - Prueba real en Roblox Studio con varios clientes: el simulador no la sustituye.
-- Revisar capturas nuevas (`simulation-report`) de los cambios 25-31.
-- Modo espectador a pantalla completa y reconexión: Fase 5.
 - Navegación con mando: sin revisar (Fase 8).
+- Visto y fuera de esta fase: en móvil vertical el engranaje del partido pisa el reloj.
