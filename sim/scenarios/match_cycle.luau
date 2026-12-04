@@ -94,13 +94,21 @@ function Scenario.run(sim)
 		-- A second match, to catch state left over from the first: everybody queues again.
 		finishedAt, restartedAt = nil, nil
 		local finishedBefore = sim.stats.finished
+		-- Nobody plays until the whole side is back in: a goal scored while the rest are still joining
+		-- would look like a score left over from the first match.
+		for _, client in ipairs(players) do
+			client.bot = false
+		end
 		for index, client in ipairs(players) do
 			client.joined = false
 			sim:join(client, index % 2 == 1 and "red" or "blue", "play")
-			client.bot = true
 		end
 		sim:check("rules: the new match starts 0-0",
-			sim.match.state.score.red == 0 and sim.match.state.score.blue == 0)
+			sim.match.state.score.red == 0 and sim.match.state.score.blue == 0,
+			string.format("%d-%d", sim.match.state.score.red, sim.match.state.score.blue))
+		for _, client in ipairs(players) do
+			client.bot = true
+		end
 		local second = sim:waitUntil(150, function()
 			return sim.stats.finished > finishedBefore
 		end)
