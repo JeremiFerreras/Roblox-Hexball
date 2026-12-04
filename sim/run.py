@@ -86,6 +86,10 @@ def main():
             flush=True)
         for check in failed:
             print("   x %s: %s" % (check["name"], check["detail"][:400]))
+        # Name every passed check too: the log is then enough to see which one a run did not reach.
+        for check in result["checks"]:
+            if not check["failed"]:
+                print("   + %s (%d)" % (check["name"], check["passed"]))
         if result.get("crash"):
             print(result["crash"])
 
