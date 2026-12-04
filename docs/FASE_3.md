@@ -1,6 +1,8 @@
 # Fase 3 — Registro y flujo completo de salas públicas
 
-Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Todos los commits `phase3 N/N` son el mismo grupo de trabajo.
+Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`.
+**Estado: terminada en servidor y simulador (CI verde en `96645d0`: build, tests GUI y todos los escenarios, incluido `room_lifecycle`).** Pendiente solo lo que depende de Studio y de las fases 4–5.
+ Todos los commits `phase3 N/N` son el mismo grupo de trabajo.
 
 ## Qué hay (servidor)
 | Pieza | Qué hace |
