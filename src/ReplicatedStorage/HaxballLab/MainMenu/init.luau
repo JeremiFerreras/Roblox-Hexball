@@ -213,7 +213,7 @@ function MainMenu:_buildHubHome()
 	self.lobbyMoney = label(home, "HubWallet", "💵 $0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	if self.options.shop then
-		self.options.shop:button(home, {
+		self.shopButton = self.options.shop:button(home, {
 			Name = "ShopButton",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -174, 0, 22),
@@ -222,12 +222,29 @@ function MainMenu:_buildHubHome()
 		})
 	end
 	if self.options.settings then
-		self.options.settings:menuButton(home, 0.94, 0.08, 0.06, 0.07)
+		self.settingsButton = self.options.settings:menuButton(home, 0.94, 0.08, 0.06, 0.07)
 	end
+	self:_layoutHubHeader(false)
+end
 
-	panel.Position = UDim2.fromScale(0.17, 0.34)
-	tween(panel, 0.42, { Position = UDim2.fromScale(0.19, 0.34) },
-		Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+-- Wallet, shop and settings sit together at the top right with fixed sizes, so their words fit and never
+-- spill over each other. An upright phone moves them below Roblox's top bar, the wallet on its own line.
+function MainMenu:_layoutHubHeader(portrait)
+	local function pin(item, right, top, width, height)
+		if item then
+			item.AnchorPoint = Vector2.new(1, 0)
+			item.Position = UDim2.new(1, -right, 0, top)
+			item.Size = UDim2.fromOffset(width, height)
+		end
+	end
+	local top = portrait and 66 or 22
+	pin(self.settingsButton, 12, top, 170, 42)
+	pin(self.shopButton, 194, top, 126, 42)
+	if portrait then
+		pin(self.lobbyMoney, 12, top + 48, 110, 28)
+	else
+		pin(self.lobbyMoney, 332, top + 6, 100, 30)
+	end
 end
 
 function MainMenu:_buildHome()
@@ -745,8 +762,8 @@ function MainMenu:_applyOrientation()
 	if portrait == self.portrait then return end
 	self.portrait = portrait
 	if portrait then
-		self.panel.Position = UDim2.fromScale(0.5, 0.18)
-		self.panel.Size = UDim2.fromScale(0.9, 0.3)
+		self.panel.Position = UDim2.fromScale(0.5, 0.36)
+		self.panel.Size = UDim2.fromScale(0.9, 0.28)
 		self.playButton.Position = UDim2.fromScale(0.5, 0.85)
 		self.playButton.Size = UDim2.fromScale(0.68, 0.1)
 		self.hubStatus.Position = UDim2.fromScale(0.5, 0.95)
@@ -757,6 +774,16 @@ function MainMenu:_applyOrientation()
 		self.playButton.Size = UDim2.fromScale(0.27, 0.09)
 		self.hubStatus.Position = UDim2.fromScale(0.5, 0.965)
 	end
+	if self.shopButton or self.settingsButton then
+		self:_layoutHubHeader(portrait)
+	end
+end
+
+-- The brand panel slides in toward wherever the current orientation put it.
+function MainMenu:_enterHubPanel()
+	local goal = self.panel.Position
+	self.panel.Position = goal - UDim2.fromScale(0.02, 0)
+	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end
 
 --[[
@@ -806,6 +833,7 @@ function MainMenu.new(options)
 		self:_buildRooms()
 	end
 	self:_applyOrientation()
+	self:_enterHubPanel()
 
 	local function refreshRoster()
 		if self.roomTarget then

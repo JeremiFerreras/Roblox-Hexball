@@ -8,6 +8,21 @@ function Scenario.run(sim)
 	end)
 	sim:run(2)
 	sim:screenshot(portrait, "01-menu-vertical")
+	local function box(name)
+		local item = sim:findGui(portrait, name)
+		return item.AbsolutePosition, item.AbsoluteSize
+	end
+	local function apart(a, b)
+		local ap, as = box(a)
+		local bp, bs = box(b)
+		return ap.X + as.X <= bp.X or bp.X + bs.X <= ap.X or ap.Y + as.Y <= bp.Y or bp.Y + bs.Y <= ap.Y
+	end
+	local panelAt, panelSize = box("HubBrandPanel")
+	sim:check("portrait: the title panel is fully on screen", panelAt.X >= 0 and panelAt.X + panelSize.X <= 390,
+		string.format("x %.0f width %.0f", panelAt.X, panelSize.X))
+	sim:check("portrait: shop, settings, wallet and title do not overlap", apart("ShopButton", "SettingsButton")
+		and apart("HubWallet", "ShopButton") and apart("HubWallet", "SettingsButton")
+		and apart("HubBrandPanel", "HubWallet"))
 	sim:tap(portrait, "PlayButton")
 	sim:run(1)
 	sim:screenshot(portrait, "02-salas-vertical")
