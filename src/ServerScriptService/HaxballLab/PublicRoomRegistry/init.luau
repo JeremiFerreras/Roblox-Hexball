@@ -160,7 +160,10 @@ function Registry:_remove(room, reason)
 		self:_callback(self.closeSession, room.id, reason or "removed", self:_view(room))
 	end
 	for _, member in ipairs(room.members) do
-		self.playerRooms[member.userId] = nil
+		-- A finished record may expire after its players have moved on to another room.
+		if self.playerRooms[member.userId] == room.id then
+			self.playerRooms[member.userId] = nil
+		end
 	end
 	self.rooms[room.id] = nil
 	self:_changed("removed", room)
@@ -398,6 +401,12 @@ function Registry:finish(roomId, result)
 		return false, "room-not-active"
 	end
 	room.status = "finished"
+	-- The record stays for a while so clients can process the result, but its players are free at once.
+	for _, member in ipairs(room.members) do
+		if self.playerRooms[member.userId] == room.id then
+			self.playerRooms[member.userId] = nil
+		end
+	end
 	room.closedAt = self.now()
 	room.result = type(result) == "table" and result or nil
 	if not room.sessionClosed then

@@ -89,6 +89,9 @@ function Scenario.run(sim)
 	end
 	sim:check("rooms: finished rooms disappear from the public browser", not listedFinished)
 
+	sim:check("rooms: the players of a finished match are free at once",
+		registry:getRoomIdForPlayer(first.ownerUserId) == nil)
+
 	-- The history card is retained briefly, but its former live slot is immediately reusable.
 	local replacement = registry:createPublic(501, "Cancha Nueva", "Anfitrión 5")
 	sim:check("rooms: finished history does not consume a live public-room slot",
