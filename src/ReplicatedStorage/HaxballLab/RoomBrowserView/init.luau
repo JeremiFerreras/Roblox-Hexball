@@ -203,11 +203,43 @@ local function clearRows(self)
 	table.clear(self.rowObjects)
 end
 
-local function buildRow(self, row, order)
+-- An eye drawn with two round frames (no image asset, no emoji font needed).
+local function drawEye(parent, color)
+	local lid = create("Frame", parent, {
+		Name = "Eye",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(28, 17),
+		BackgroundTransparency = 1,
+		ZIndex = 5,
+	})
+	round(lid, 100)
+	local rim = outline(lid, color, 0, 2)
+	local pupil = create("Frame", lid, {
+		Name = "Pupil",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		ZIndex = 6,
+	})
+	round(pupil, 100)
+	return function(enabled)
+		rim.Transparency = enabled and 0 or 0.65
+		pupil.BackgroundTransparency = enabled and 0 or 0.65
+	end
+end
+
+local function buildRow(self, row, order, narrow)
 	local palette = self.palette
+	-- A narrow list (phone held upright) stacks the actions under the room's name.
+	local function pick(wide, tall)
+		return narrow and tall or wide
+	end
 	local item = create("Frame", self.list, {
 		Name = "Room_" .. row.id,
-		Size = UDim2.new(1, 0, 0, 56),
+		Size = UDim2.new(1, 0, 0, narrow and 108 or 60),
 		BackgroundColor3 = row.isMine and palette.lobby or palette.panel,
 		BorderSizePixel = 0,
 		LayoutOrder = order,
@@ -215,31 +247,40 @@ local function buildRow(self, row, order)
 	})
 	round(item, 10)
 	outline(item, palette.line, row.isMine and 0.2 or 0.7, 1)
-	text(item, "Name", row.name, 0.27, 0.36, 0.42, 0.42, palette.text, 20, Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+	local nameWidth = pick(0.42, 0.92)
+	local nameX = 0.03 + nameWidth / 2
+	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
+		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
 	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or " "
 	if row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
-	text(item, "Detail", detail, 0.27, 0.76, 0.42, 0.28, palette.muted, 13, Enum.Font.GothamMedium, Enum.TextXAlignment.Left)
+	text(item, "Detail", detail, nameX, pick(0.74, 0.4), nameWidth, pick(0.28, 0.17), palette.muted, 12,
+		Enum.Font.GothamMedium, Enum.TextXAlignment.Left)
 
 	local active = row.statusKey == "active"
 	local pill = create("Frame", item, {
 		Name = "Status",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.56, 0.5),
-		Size = UDim2.fromScale(0.13, 0.42),
+		Position = UDim2.fromScale(pick(0.545, 0.17), pick(0.5, 0.75)),
+		Size = UDim2.fromScale(pick(0.14, 0.28), pick(0.42, 0.24)),
 		BackgroundColor3 = active and palette.red or palette.lobby,
 		BorderSizePixel = 0,
 		ZIndex = 5,
 	})
 	round(pill, 12)
 	text(pill, "Text", row.statusText, 0.5, 0.5, 0.9, 0.7, active and palette.text or palette.buttonText, 12)
-	text(item, "Occupancy", row.occupancy, 0.69, 0.5, 0.07, 0.4, palette.text, 20)
+	text(item, "Occupancy", row.occupancy, pick(0.665, 0.4), pick(0.5, 0.75), pick(0.08, 0.13), pick(0.4, 0.26),
+		palette.text, 20)
 
-	local play, setPlay = button(item, "PlayButton", "JUGAR", 0.8, 0.5, 0.15, 0.62, palette, "primary", 15)
-	local watch, setWatch = button(item, "WatchButton", "VER", 0.93, 0.5, 0.1, 0.62, palette, "quiet", 15)
+	local play, setPlay = button(item, "PlayButton", "JUGAR", pick(0.795, 0.64), pick(0.5, 0.75), pick(0.15, 0.28),
+		pick(0.66, 0.38), palette, "primary", 15)
+	local watch, setWatch = button(item, "WatchButton", "", pick(0.93, 0.9), pick(0.5, 0.75), pick(0.1, 0.16),
+		pick(0.66, 0.38), palette, "quiet", 15)
+	local setEye = drawEye(watch, palette.text)
 	setPlay(row.canPlay)
 	setWatch(row.canWatch)
+	setEye(row.canWatch)
 	play.Activated:Connect(function()
 		if play:GetAttribute("Enabled") and self.options.onPlay then
 			self.options.onPlay(row.id)
@@ -253,12 +294,23 @@ local function buildRow(self, row, order)
 	table.insert(self.rowObjects, item)
 end
 
+function RoomBrowserView:_isNarrow()
+	local size = self.list.AbsoluteSize
+	return size ~= nil and size.X > 0 and size.X < 520
+end
+
+-- Whether the layout no longer matches the screen (rotation, window resize) and needs a redraw.
+function RoomBrowserView:needsLayout()
+	return self.narrow ~= self:_isNarrow()
+end
+
 -- Redraws everything from the model (the list is at most four rooms, so no diffing is needed).
 function RoomBrowserView:render(model)
 	clearRows(self)
+	self.narrow = self:_isNarrow()
 	local rows = model:rows()
 	for index, row in ipairs(rows) do
-		buildRow(self, row, index)
+		buildRow(self, row, index, self.narrow)
 	end
 	self.empty.Visible = #rows == 0
 	self.counter.Text = string.format("%d/%d SALAS", #rows, model.MAX_ROOMS)
