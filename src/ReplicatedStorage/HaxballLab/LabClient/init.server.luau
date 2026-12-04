@@ -731,7 +731,8 @@ local function showAwardToast(award)
 end
 
 showPerformanceAward = showAwardToast
-local currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
+-- A public room has its own colours (set on its members); everyone else follows the default match.
+local currentTeamTheme = player:GetAttribute("SimpleSoccerRoomTheme") or lab:GetAttribute("TeamColorTheme") or "redBlue"
 local function teamName(team)
     if currentTeamTheme == "blackWhite" then
         return team == "red" and "NEGRO" or "BLANCO"
@@ -1358,7 +1359,7 @@ shopOptions.Renderer = GuiStadiumRenderer
 shopOptions.sceneApi = GuiStadiumScene
 shopOptions.scene = stadiumScene
 local function applyTeamTheme()
-    currentTeamTheme = lab:GetAttribute("TeamColorTheme") or "redBlue"
+    currentTeamTheme = player:GetAttribute("SimpleSoccerRoomTheme") or lab:GetAttribute("TeamColorTheme") or "redBlue"
     GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
     if stadiumRenderer and stadiumRenderer.refreshTeamTheme then
         stadiumRenderer:refreshTeamTheme()
@@ -1369,6 +1370,7 @@ local function applyTeamTheme()
 end
 applyTeamTheme()
 lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
+player:GetAttributeChangedSignal("SimpleSoccerRoomTheme"):Connect(applyTeamTheme)
 local visualOk, visualError = pcall(function()
     stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
 end)

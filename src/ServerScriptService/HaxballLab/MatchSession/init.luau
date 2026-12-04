@@ -202,6 +202,7 @@ function MatchSession.new(config)
 			end
 		end
 		return {
+			theme = sessionTheme,
 			phase = matchState.phase,
 			red = state.score.red,
 			blue = state.score.blue,

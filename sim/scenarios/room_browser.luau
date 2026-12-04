@@ -73,6 +73,18 @@ function Scenario.run(sim)
 		and sessions:SessionOf(ana.serverPlayer) == session and sessions:SessionOf(beto.serverPlayer) == session)
 	sim:run(3)
 	sim:screenshot(ana, "06-partido-de-sala")
+	local theme = session:Preview().theme
+	sim:check("theme: the room's colours reach its players", theme ~= nil
+		and ana.serverPlayer:GetAttribute("SimpleSoccerRoomTheme") == theme
+		and beto.serverPlayer:GetAttribute("SimpleSoccerRoomTheme") == theme, tostring(theme))
+	local scoreboard = theme == "blackWhite" and "NEGRO" or "ROJO"
+	local shown = false
+	for _, item in ipairs(ana.playerGui:GetDescendants()) do
+		if item.ClassName == "TextLabel" and string.find(item.Text, scoreboard, 1, true) then
+			shown = true
+		end
+	end
+	sim:check("theme: the pitch names the teams in the room's colours", shown, scoreboard)
 
 	press(cami, "PlayButton")
 	sim:screenshot(cami, "07-lista-en-juego")

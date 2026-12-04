@@ -84,7 +84,7 @@ function RoomManager:Preview(roomId)
 	local picture = session:Preview()
 	if picture then
 		picture.id = roomId
-		picture.theme = self.info[roomId] and self.info[roomId].theme or nil
+		picture.theme = picture.theme or (self.info[roomId] and self.info[roomId].theme) or nil
 	end
 	return picture
 end

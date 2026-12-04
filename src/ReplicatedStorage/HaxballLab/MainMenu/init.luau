@@ -648,6 +648,8 @@ function MainMenu:_refreshRoomRoster()
 	local room = self.rooms.model:room(self.roomTarget)
 	local roster = room and room.roster or {}
 	self:setRoster(roster.red, roster.blue, roster.redBots, roster.blueBots)
+	self.roomTheme = room and room.theme or nil
+	self.refreshTheme()
 end
 
 -- Goes from the room to its pitch: with a side the seat is requested at once, otherwise it is chosen first.
@@ -817,14 +819,20 @@ function MainMenu.new(options)
 		)
 	end
 	local function refreshTheme()
-		self:setTheme(options.lab:GetAttribute("TeamColorTheme"))
+		-- On a room's team page the cards wear that room's colours.
+		self:setTheme(self.roomTheme or options.lab:GetAttribute("TeamColorTheme"))
 	end
 	table.insert(self.connections, options.lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(refreshTheme))
 	refreshTheme()
 	for _, attribute in ipairs({ "RosterRed", "RosterBlue", "RosterRedBots", "RosterBlueBots" }) do
 		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
 	end
-	self.refreshDefaultRoster = refreshRoster
+	self.refreshTheme = refreshTheme
+	self.refreshDefaultRoster = function()
+		self.roomTheme = nil
+		refreshRoster()
+		refreshTheme()
+	end
 	refreshRoster()
 	if options.player then
 		local function refreshMoney()
