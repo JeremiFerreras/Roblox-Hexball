@@ -266,6 +266,23 @@ function RoomBrowserModel:canCreate()
 end
 
 -- One display row per room: text and flags only; a view decides how to draw them.
+-- "2 vs 1" for a row: while waiting nobody is on the pitch yet, so the chosen sides are counted;
+-- once running it is the match's own roster.
+local function rosterText(room, roster)
+	if room.status ~= "active" then
+		local red, blue = 0, 0
+		for _, member in ipairs(room.members or {}) do
+			if member.role == "player" and member.team == "red" then
+				red += 1
+			elseif member.role == "player" and member.team == "blue" then
+				blue += 1
+			end
+		end
+		return string.format("%d vs %d", red, blue)
+	end
+	return roster and string.format("%d vs %d", roster.red or 0, roster.blue or 0) or nil
+end
+
 function RoomBrowserModel:rows()
 	local rows = {}
 	local busy = self.pending ~= nil
@@ -283,7 +300,7 @@ function RoomBrowserModel:rows()
 			occupancy = string.format("%d/%d", players, maxPlayers),
 			spectators = room.spectatorCount or 0,
 			ownerName = room.ownerName,
-			rosterText = roster and string.format("%d vs %d", roster.red or 0, roster.blue or 0) or nil,
+			rosterText = rosterText(room, roster),
 			theme = room.theme,
 			isMine = isMine,
 			canPlay = not busy and not isMine and self.myRoomId == nil and open > 0,

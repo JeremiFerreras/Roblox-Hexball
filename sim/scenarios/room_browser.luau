@@ -49,6 +49,9 @@ function Scenario.run(sim)
 	sim:screenshot(beto, "03-lista-con-sala")
 	sim:check("browser: another player sees the real occupancy", label(beto, "Occupancy") == "1/8",
 		tostring(label(beto, "Occupancy")))
+	local detail = sim:findGui(beto, "Detail")
+	sim:check("browser: a waiting room counts who is already in it", string.find(detail.Text, "1 vs 0", 1, true) ~= nil,
+		detail.Text)
 	press(beto, "JoinButton")
 	sim:check("waiting: joining balances the sides", beto.menu.rooms.model:myRoom() ~= nil
 		and beto.menu.rooms.model:myRoom().myTeam == "blue")

@@ -110,6 +110,7 @@ local mine = Model.new(7)
 local seats = { member(3, "red", "Ana"), member(7, "blue", "Yo") }
 mine:applyList({ room("w", "waiting", 2, { ownerUserId = 3, members = seats }) })
 local view = mine:myRoom()
+check("a waiting row counts the chosen sides", mine:rows()[1].rosterText == "1 vs 1")
 check("membership follows the member list", mine.myRoomId == "w" and view ~= nil and view.myTeam == "blue")
 check("the waiting room shows both sides and marks host and me", #view.teams.red == 1 and view.teams.red[1].isHost
 	and view.teams.blue[1].isYou and view.perTeam == 4)
