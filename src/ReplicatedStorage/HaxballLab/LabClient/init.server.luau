@@ -1280,7 +1280,21 @@ processStatePacket = function(b)
     end
 end
 
+-- Public rooms: one model and one request channel for the whole client session; each menu draws them.
+local roomClient = (function()
+    local model = require(lab:WaitForChild("RoomBrowserModel")).new(player.UserId)
+    local net = require(lab:WaitForChild("RoomBrowserNet")).new({ remote = controlRemote, model = model })
+    return { model = model, net = net }
+end)()
+
 processControlEvent = function(kind, nonce)
+    -- Studio can expose UserId 0 for a moment; membership needs the real one.
+    if player.UserId ~= 0 then
+        roomClient.model.userId = player.UserId
+    end
+    if roomClient.net:handle(kind, nonce) then
+        return
+    end
     if kind == "pong" and pingTimes[nonce] then
         local sample = math.max(0, os.clock() - pingTimes[nonce])
         pingTimes[nonce] = nil
@@ -1472,6 +1486,9 @@ else
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
+        rooms = roomClient,
+        RoomBrowserView = require(lab:WaitForChild("RoomBrowserView")),
+        RoomWaitingView = require(lab:WaitForChild("RoomWaitingView")),
         scene = stadiumScene,
         sceneApi = GuiStadiumScene,
         Renderer = GuiStadiumRenderer,
@@ -1737,7 +1754,7 @@ returnToLobby = function(result)
 	pcall(function() RunService:Set3dRenderingEnabled(true) end)
 	if hubPresentation then hubPresentation:setActive(true) end
 	createMainMenu()
-	local notice = "Pisa una placa de equipo para jugar otra vez"
+	local notice = "Pulsa JUGAR para otra partida"
 	if result.draw then
 		notice = "EMPATE " .. tostring(result.red or 0) .. " - " .. tostring(result.blue or 0) .. " · " .. notice
 	elseif result.winner then
