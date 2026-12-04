@@ -85,12 +85,20 @@ function Scenario.run(sim)
 		and model.preview ~= nil and #model.preview.discs >= 2 and rooms:List()[1].playerCount == 2
 		and rooms:List()[1].spectatorCount == 0 and sessions:SessionOf(cami.serverPlayer) == nil)
 	local first = model.preview
-	local ball = sim:findGui(cami, "Ball")
+	local ball = sim:findGui(cami, "PreviewBall")
 	ana.bot, beto.bot = true, true
 	sim:run(4)
 	sim:screenshot(cami, "08b-vista-en-vivo")
-	sim:check("watch: the picture keeps following the match", model.preview ~= first
-		and model.preview.seconds >= first.seconds and ball.Visible)
+	sim:check("watch: the picture keeps following the match", model.preview ~= nil and model.preview ~= first
+		and model.preview.seconds >= first.seconds and ball ~= nil and ball.Visible,
+		string.format("new %s, seconds %s -> %s, ball %s", tostring(model.preview ~= first), tostring(first.seconds),
+			tostring(model.preview and model.preview.seconds), tostring(ball and ball.Visible)))
+	-- Layout of the mini pitch: the ball must be drawn inside it.
+	local pitch = sim:findGui(cami, "PreviewPanel"):FindFirstChild("Pitch", true)
+	local at, origin, size = ball.AbsolutePosition, pitch.AbsolutePosition, pitch.AbsoluteSize
+	sim:check("watch: the mini pitch has a real size and holds the ball", size.X > 200 and size.Y > 90
+		and at.X >= origin.X - 10 and at.X <= origin.X + size.X and at.Y >= origin.Y - 10 and at.Y <= origin.Y + size.Y,
+		string.format("pitch %.0fx%.0f", size.X, size.Y))
 	ana.bot, beto.bot = false, false
 	press(cami, "PreviewClose")
 	sim:run(0.5)

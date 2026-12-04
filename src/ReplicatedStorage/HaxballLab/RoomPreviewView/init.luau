@@ -74,7 +74,7 @@ function RoomPreviewView.new(options)
 		local goal = box(pitch, "Goal", 0.5 + side * (AREA_X / 2 + 0.018), 0.5, 0.034, GOAL, palette.panel, 1, 4)
 		outline(goal, palette.line, 0.15, 1.5)
 	end
-	self.ball = disc(pitch, "Ball", 0.052, palette.text, 7)
+	self.ball = disc(pitch, "PreviewBall", 0.052, palette.text, 7)
 	outline(self.ball, palette.buttonText, 0, 1.5)
 	self.ball.Visible = false
 
