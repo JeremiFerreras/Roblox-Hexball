@@ -157,10 +157,9 @@ function Scenario.run(sim)
 		table.insert(roles,string.format("%s %d/%d",name,roleClose[name] or 0,count))
 	end
 	table.sort(roles)
-	sim:finding("bot-play roles (close/all): "..table.concat(roles,", "))
 	BotAI.decide=decide
 	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.5,
-		string.format("%.0f%% of samples within 44 units",closeRatio*100))
+		string.format("%.0f%% of samples within 44 units; close/all by bot role: %s",closeRatio*100,table.concat(roles,", ")))
 	sim:check("bot-play: human retains meaningful ball initiative",
 		humanClosestRatio>0.20 and botClosestRatio<0.70,
 		string.format("human closest %.0f%%, bot closest %.0f%%",humanClosestRatio*100,botClosestRatio*100))
