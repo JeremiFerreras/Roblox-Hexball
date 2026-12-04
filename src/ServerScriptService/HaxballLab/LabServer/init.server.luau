@@ -506,6 +506,9 @@ local function buildSession(id, overrides)
                     for _, member in ipairs(session:Members()) do
                         member:SetAttribute("SimpleSoccerRoomTheme", theme)
                     end
+                    for _, watcher in ipairs(session:Spectators()) do
+                        watcher:SetAttribute("SimpleSoccerRoomTheme", theme)
+                    end
                     if roomManager then
                         roomManager:SetRoomInfo(session.id, { theme = theme })
                     end
@@ -564,6 +567,12 @@ roomManager = RoomManager.new({
         if kind == "removed" or kind == "finished" then
             for _, member in ipairs(view.members) do
                 setRoomAttribute(member.userId, nil)
+                if member.role == "spectator" then
+                    local watcher = Players:GetPlayerByUserId(member.userId)
+                    if watcher then
+                        watcher:SetAttribute("SimpleSoccerRoomTheme", nil)
+                    end
+                end
             end
         end
         for subscriber in pairs(roomSubscribers) do
@@ -617,11 +626,18 @@ local function handleRoomRequest(player, kind, a, b)
         local view, reason = roomManager:Join(player, a, b)
         if view then
             setRoomAttribute(player.UserId, view.id)
+            if b == "spectator" then
+                player:SetAttribute("SimpleSoccerRoomTheme", view.theme or roomManager:Theme(view.id))
+            end
         end
         reply("join", view ~= nil, view or reason)
     elseif kind == "roomLeave" then
+        local watched = roomManager:SpectatedSession(player)
         local ok, reason = roomManager:Leave(player)
         setRoomAttribute(player.UserId, nil)
+        if watched then
+            player:SetAttribute("SimpleSoccerRoomTheme", nil)
+        end
         reply("leave", ok, ok and { id = nil } or reason)
     elseif kind == "roomWatch" then
         -- Looking is not joining: no seat, no membership, no match traffic. nil stops it.
@@ -746,6 +762,10 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, ro
         return
     end
     local session = manager:SessionOf(player)
+    if kind == "ready" then
+        -- Watchers hold no seat; their resync goes to the match they watch.
+        session = session or roomManager:SpectatedSession(player)
+    end
     if kind == "ping" then
         -- Menu clients measure latency before they hold a slot.
         session = session or manager:Primary()

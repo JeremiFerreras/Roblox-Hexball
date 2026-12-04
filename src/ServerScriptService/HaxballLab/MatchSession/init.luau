@@ -1086,6 +1086,13 @@ function MatchSession.new(config)
 			if not syncOk then
 				warn("Simple Soccer post-join sync failed for " .. tostring(player.UserId) .. ": " .. tostring(syncFailure))
 			end
+		elseif kind == "ready" and spectators[player.UserId] then
+			-- A watcher whose picture went stale (or who just opened the pitch) asks for the current state.
+			controlRequests[player.UserId] = state.tick
+			local s = snapshot()
+			s.resync = true
+			snapshotRemote:FireClient(player, s)
+			sendStadiumSync(player)
 		elseif kind == "ready" then
 			local slot = playerUserSlots[player.UserId]
 			if not slot then
@@ -1766,6 +1773,14 @@ function MatchSession.new(config)
 		return spectators[player.UserId] ~= nil
 	end
 
+	function session:Spectators()
+		local list = {}
+		for _, player in pairs(spectators) do
+			table.insert(list, player)
+		end
+		return list
+	end
+
 	function session:SpectatorCount()
 		local count = 0
 		for _ in pairs(spectators) do
@@ -1931,7 +1946,17 @@ function MatchSession.new(config)
 		for userId, watcher in pairs(table.clone(spectators)) do
 			spectators[userId] = nil
 			if watcher.Parent then
-				controlRemote:FireClient(watcher, "matchLeft", { closed = true, reason = reason or "closed" })
+				-- A watcher of a match that was played to the end also gets its result.
+				local result = reason == "match-finished" and lobbyReturnResult or nil
+				controlRemote:FireClient(watcher, "matchLeft", {
+					closed = true,
+					spectator = true,
+					reason = reason or "closed",
+					winner = result and result.winner or nil,
+					draw = result and result.draw == true or nil,
+					red = result and result.red or nil,
+					blue = result and result.blue or nil,
+				})
 			end
 		end
 		destroyed = true

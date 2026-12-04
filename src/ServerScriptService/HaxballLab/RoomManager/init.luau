@@ -66,6 +66,10 @@ local function withInfo(self, view)
 	return view
 end
 
+function RoomManager:Theme(roomId)
+	return self.info[roomId] and self.info[roomId].theme or nil
+end
+
 function RoomManager:List()
 	local list = self.registry:listPublic()
 	for _, view in ipairs(list) do
@@ -139,6 +143,16 @@ end
 
 function RoomManager:Start(player, roomId)
 	return self.registry:start(roomId, player.UserId)
+end
+
+-- The match this player is watching, nil when they watch none.
+function RoomManager:SpectatedSession(player)
+	local roomId = self.registry:getRoomIdForPlayer(player.UserId)
+	local session = roomId and self.sessions:Get(roomId)
+	if session and session:IsSpectator(player) then
+		return session
+	end
+	return nil
 end
 
 -- Picks the side the player will take when the waiting room starts.
