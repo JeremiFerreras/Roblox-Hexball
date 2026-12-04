@@ -146,11 +146,13 @@
     "ReplicatedStorage/HaxballLab/CosmeticArt",
     "ReplicatedStorage/HaxballLab/ShopPanel",
     "ReplicatedStorage/HaxballLab/HubPresentation",
+    "ReplicatedStorage/HaxballLab/RoomBrowserView",
     "ReplicatedStorage/HaxballLab/RoomBrowserNet",
     "ReplicatedStorage/HaxballLab/RoomBrowserModel"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
