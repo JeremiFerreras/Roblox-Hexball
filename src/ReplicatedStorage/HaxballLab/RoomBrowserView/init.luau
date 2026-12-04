@@ -177,7 +177,7 @@ function RoomBrowserView.new(options)
 	self.message = text(panel, "Message", "", 0.5, 0.82, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
 
 	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.7, 0.92, 0.26, 0.09, palette, "primary", 18)
-	local back, _ = button(panel, "BackButton", "VOLVER", 0.2, 0.92, 0.2, 0.09, palette, "quiet", 16)
+	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.2, 0.92, 0.2, 0.09, palette, "quiet", 16)
 	self.createButton, self.setCreateEnabled = create_, setCreateEnabled
 	create_.Activated:Connect(function()
 		if create_:GetAttribute("Enabled") and options.onCreate then
@@ -273,7 +273,7 @@ local function buildRow(self, row, order, narrow)
 	text(item, "Occupancy", row.occupancy, pick(0.665, 0.4), pick(0.5, 0.75), pick(0.08, 0.13), pick(0.4, 0.26),
 		palette.text, 20)
 
-	local play, setPlay = button(item, "PlayButton", "JUGAR", pick(0.795, 0.64), pick(0.5, 0.75), pick(0.15, 0.28),
+	local play, setPlay = button(item, "JoinButton", "JUGAR", pick(0.795, 0.64), pick(0.5, 0.75), pick(0.15, 0.28),
 		pick(0.66, 0.38), palette, "primary", 15)
 	local watch, setWatch = button(item, "WatchButton", "", pick(0.93, 0.9), pick(0.5, 0.75), pick(0.1, 0.16),
 		pick(0.66, 0.38), palette, "quiet", 15)
