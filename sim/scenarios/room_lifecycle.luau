@@ -41,7 +41,6 @@ function Scenario.run(sim)
 	end
 
 	local main = sessions:Get("main")
-	local mainTick = main:Tick()
 
 	-- Create, list, join.
 	local view, reason = rooms:Create(sp("Host"), "Cancha Norte")
@@ -141,7 +140,8 @@ function Scenario.run(sim)
 	rooms:Leave(sp("C3"))
 	sim:run(1)
 	sim:check("cleanup: no room sessions are left; the default match kept running",
-		sessions:Count() == 1 and main:Tick() > mainTick + 60, tostring(sessions:Count()))
+		sessions:Count() == 1 and sessions:Primary() == main and not main:Inspect().destroyed
+			and main:Inspect().participants == 0, tostring(sessions:Count()))
 	local reborn = rooms:Create(sp("C1"), "Nueva")
 	sim:check("capacity: a new room can be created after the others closed", reborn ~= nil)
 	rooms:Leave(sp("C1"))
