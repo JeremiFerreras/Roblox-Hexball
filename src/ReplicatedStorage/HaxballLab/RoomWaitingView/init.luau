@@ -161,7 +161,8 @@ function RoomWaitingView:render(view, message)
 		self.setStart(view.canEnter)
 	end
 	self.leave:SetAttribute("Enabled", view.canLeave)
-	self.message.Text = message or ""
+	-- The two sides are seats; the colours they wear on the pitch are voted when the match is played.
+	self.message.Text = message or (view.waiting and "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA" or "")
 end
 
 function RoomWaitingView:destroy()

@@ -530,7 +530,11 @@ function MainMenu:_buildTeamCard(page, team, x)
 	end
 
 	local teamName = card:FindFirstChild("TeamName")
-	local action = label(card, "TeamAction", "UNIRME", 0.5, 0.875, 0.7, 0.12, Palette.buttonText, 22)
+	local action = label(card, "TeamAction", "UNIRME", 0.5, 0.875, 0.82, 0.12, Palette.buttonText, 22)
+	create("UIPadding", action, {
+		PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
+		PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4),
+	})
 	action.BackgroundTransparency = 0
 	action.BackgroundColor3 = Palette.button
 	action.ZIndex = 4
