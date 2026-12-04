@@ -40,6 +40,17 @@ function Scenario.run(sim)
 	local botHumanContactEpisodes,botRivalContactEpisodes=0,0
 	local lastBotContactTick={}
 	local previousBot,previousHuman=nil,nil
+	-- Observation only: which role the bot was playing whenever it stood next to its teammate.
+	local core=sim.server.service("ServerScriptService"):WaitForChild("SimpleSoccerServerCore")
+	local BotAI=sim.server.require(core:WaitForChild("MatchBotAI"))
+	local decide=BotAI.decide
+	local role="?"
+	BotAI.decide=function(self,frame,bot,...)
+		local input=decide(self,frame,bot,...)
+		if bot.slot==botSlot then role=tostring(bot.role) end
+		return input
+	end
+	local roleSamples,roleClose={},{}
 	local previousOnTick=sim.onTick
 	sim.onTick=function(match,result)
 		if previousOnTick then previousOnTick(match,result) end
@@ -94,7 +105,8 @@ function Scenario.run(sim)
 			previousHuman={x=human.x,y=human.y}
 			local separation=distance(bot,human)
 			teammateDistance+=separation
-			if separation<44 then closeSamples+=1 end
+			roleSamples[role]=(roleSamples[role] or 0)+1
+			if separation<44 then closeSamples+=1 roleClose[role]=(roleClose[role] or 0)+1 end
 			local botBall=distance(bot,ball)
 			local humanBall=distance(human,ball)
 			if botBall+7<humanBall then botClosest+=1
@@ -140,6 +152,13 @@ function Scenario.run(sim)
 		string.format("bot moved %.1f field units",botPath))
 	sim:check("bot-play: AI stays within useful passing distance on average",averageSeparation<130,
 		string.format("average teammate gap %.1f units",averageSeparation))
+	local roles={}
+	for name,count in pairs(roleSamples) do
+		table.insert(roles,string.format("%s %d/%d",name,roleClose[name] or 0,count))
+	end
+	table.sort(roles)
+	sim:finding("bot-play roles (close/all): "..table.concat(roles,", "))
+	BotAI.decide=decide
 	sim:check("bot-play: AI does not constantly crowd its teammate",closeRatio<0.5,
 		string.format("%.0f%% of samples within 44 units",closeRatio*100))
 	sim:check("bot-play: human retains meaningful ball initiative",
