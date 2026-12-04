@@ -614,6 +614,9 @@ local function handleRoomRequest(player, kind, a, b)
         local ok, reason = roomManager:Leave(player)
         setRoomAttribute(player.UserId, nil)
         reply("leave", ok, ok and { id = nil } or reason)
+    elseif kind == "roomTeam" then
+        local view, reason = roomManager:SetTeam(player, a)
+        reply("team", view ~= nil, view or reason)
     elseif kind == "roomStart" then
         local roomId = roomManager:RoomOf(player)
         if not roomId then
@@ -707,7 +710,8 @@ end)
 
 -- join: the optional fourth argument names a room; without it the default match is used.
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, roomId)
-    if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart" then
+    if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"
+        or kind == "roomTeam" then
         handleRoomRequest(player, kind, nonce, preference)
         return
     end

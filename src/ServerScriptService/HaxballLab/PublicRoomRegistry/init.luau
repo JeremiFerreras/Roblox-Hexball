@@ -48,6 +48,7 @@ local function copyMembers(room)
 			userId = member.userId,
 			displayName = member.displayName,
 			role = member.role,
+			team = member.team,
 			joinedAt = member.joinedAt,
 			ordinal = member.ordinal,
 		}
@@ -225,12 +226,58 @@ function Registry:createPublic(ownerUserId, roomName, ownerDisplayName)
 	return self:_view(room)
 end
 
+local function teamCount(room, team)
+	local count = 0
+	for _, member in ipairs(room.members) do
+		if member.role == "player" and member.team == team then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Waiting-room side of a new player: the emptier team, red on a tie.
+local function balancedTeam(room)
+	return teamCount(room, "blue") < teamCount(room, "red") and "blue" or "red"
+end
+
+-- A player changes side while the room is waiting. Each side holds half of the room.
+function Registry:setTeam(roomId, userId, team)
+	local room = self.rooms[roomId]
+	if not room then
+		return nil, "room-not-found"
+	end
+	if room.status ~= "waiting" then
+		return nil, "room-not-waiting"
+	end
+	if team ~= "red" and team ~= "blue" then
+		return nil, "invalid-team"
+	end
+	for _, member in ipairs(room.members) do
+		if member.userId == userId then
+			if member.role ~= "player" then
+				return nil, "invalid-role"
+			end
+			if member.team ~= team then
+				if teamCount(room, team) >= math.ceil(self.maxPlayersPerRoom / 2) then
+					return nil, "team-full"
+				end
+				member.team = team
+				self:_changed("team", room)
+			end
+			return self:_view(room)
+		end
+	end
+	return nil, "not-a-member"
+end
+
 function Registry:_addMember(room, userId, role, displayName)
 	self.nextOrdinal += 1
 	room.nextOrdinal += 1
 	local member = {
 		userId = userId,
 		role = role,
+		team = role == "player" and balancedTeam(room) or nil,
 		displayName = cleanName(displayName, "Jugador"),
 		joinedAt = self.now(),
 		ordinal = self.nextOrdinal,

@@ -126,6 +126,15 @@ function RoomManager:Start(player, roomId)
 	return self.registry:start(roomId, player.UserId)
 end
 
+-- Picks the side the player will take when the waiting room starts.
+function RoomManager:SetTeam(player, team)
+	local roomId = self.registry:getRoomIdForPlayer(player.UserId)
+	if not roomId then
+		return nil, "not-in-room"
+	end
+	return self.registry:setTeam(roomId, player.UserId, team)
+end
+
 -- Leaves the room the player is in: the seat in the room's match is released first, then the registry
 -- hands the host role on or closes an empty waiting room.
 function RoomManager:Leave(player)
