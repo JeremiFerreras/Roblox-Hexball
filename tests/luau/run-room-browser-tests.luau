@@ -30,7 +30,8 @@ local rows = model:rows()
 check("rows follow the server list", #rows == 2 and rows[1].id == "a" and rows[2].id == "b" and changes == 1)
 check("occupancy and status texts are ready to draw", rows[1].occupancy == "3/8" and rows[1].statusText == "EN ESPERA"
 	and rows[2].statusText == "JUGANDO" and rows[1].ownerName == "Ana")
-check("roster text only when the server sent it", rows[1].rosterText == nil and rows[2].rosterText == "4 vs 4")
+check("a running room shows its roster, a waiting one its chosen sides", rows[1].rosterText == "0 vs 0"
+	and rows[2].rosterText == "4 vs 4")
 check("a room with open slots can be played, a full one cannot, only a running one watched",
 	rows[1].canPlay == true and rows[2].canPlay == false and rows[2].fullHint ~= nil
 		and rows[1].canWatch == false and rows[2].canWatch == true)
