@@ -54,6 +54,8 @@ function RoomBrowserModel.new(userId)
 	return setmetatable({
 		userId = userId,
 		entry = nil, -- { roomId, team } once my waiting room has started, until a screen takes it
+		spectating = nil, -- room id I joined as a watcher (no seat)
+		spectateRequest = nil, -- the same id, until a screen takes it and opens the pitch
 		rooms = {},
 		myRoomId = nil,
 		message = nil,
@@ -129,6 +131,9 @@ function RoomBrowserModel:applyList(list)
 	if self.entry and self.entry.roomId ~= self.myRoomId then
 		self.entry = nil
 	end
+	if self.spectating and self.spectating ~= self.myRoomId then
+		self.spectating, self.spectateRequest = nil, nil
+	end
 	self:_changed()
 end
 
@@ -149,16 +154,20 @@ function RoomBrowserModel:applyResult(result)
 		self.message = nil
 		if result.action == "create" or result.action == "join" then
 			self.myRoomId = result.room and result.room.id or self.myRoomId
-			-- Joining a match that is already running goes straight to choosing a side.
-			if result.action == "join" and result.room and result.room.status == "active" then
+			-- Joining a match that is already running goes straight to choosing a side, or to the pitch
+			-- when I joined only to watch.
+			if result.action == "join" and result.room then
 				local member = memberOf(result.room, self.userId)
-				if not member or member.role == "player" then
+				if member and member.role == "spectator" then
+					self.spectating, self.spectateRequest = result.room.id, result.room.id
+				elseif result.room.status == "active" then
 					self.entry = { roomId = result.room.id }
 				end
 			end
 		elseif result.action == "leave" then
 			self.myRoomId = nil
 			self.entry = nil
+			self.spectating, self.spectateRequest = nil, nil
 		end
 	else
 		self.message = RoomBrowserModel.messageFor(result.reason)
@@ -194,6 +203,13 @@ function RoomBrowserModel:takeEntry()
 	return entry
 end
 
+-- The pending "open the pitch to watch" request, delivered once: the room id.
+function RoomBrowserModel:takeSpectate()
+	local roomId = self.spectateRequest
+	self.spectateRequest = nil
+	return roomId
+end
+
 function RoomBrowserModel:room(roomId)
 	return findRoom(self.rooms, roomId)
 end
@@ -201,7 +217,8 @@ end
 -- What the waiting-room screen draws for the room I am in; nil outside a room.
 function RoomBrowserModel:myRoom()
 	local room = self.myRoomId and findRoom(self.rooms, self.myRoomId)
-	if not room then
+	-- A watcher holds no seat: there is no waiting room to show them.
+	if not room or room.id == self.spectating then
 		return nil
 	end
 	local maxPlayers = room.maxPlayers or RoomBrowserModel.MAX_PLAYERS

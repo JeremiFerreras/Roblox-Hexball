@@ -149,4 +149,20 @@ net2model:applyPreview({ id = "p1", closed = true })
 check("a finished room closes the preview with a message", net2model.watching == nil and net2model.preview == nil
 	and net2model.message == Model.Reasons["room-finished"])
 
+-- Watching a whole match ----------------------------------------------------------------------------------
+local seat = member(7, "red", "Yo")
+seat.role = "spectator"
+seat.team = nil
+mine:applyList({})
+mine:applyResult({ action = "join", ok = true, room = room("tv", "active", 2, { members = { seat } }) })
+mine:applyList({ room("tv", "active", 2, { members = { seat } }) })
+check("joining to watch asks once for the pitch and never for a seat", mine:takeSpectate() == "tv"
+	and mine:takeSpectate() == nil and mine:takeEntry() == nil and mine.spectating == "tv")
+check("a watcher has no waiting room", mine:myRoom() == nil)
+mine:applyResult({ action = "leave", ok = true, room = {} })
+check("leaving ends the watching", mine.spectating == nil and mine.myRoomId == nil)
+mine:applyResult({ action = "join", ok = true, room = room("tv", "active", 2, { members = { seat } }) })
+mine:applyList({})
+check("a watched room that disappears ends the watching", mine.spectating == nil and mine:takeSpectate() == nil)
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))
