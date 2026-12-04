@@ -14,7 +14,7 @@
 --   serverSessionId  string used to build idempotent wallet transaction ids
 --   hooks         { awardWallet(userId, amount, transactionId), onRosterChanged(session, counts),
 --                   onThemeChanged(session, theme|nil), onMemberJoined(player, session),
---                   onMemberLeft(player, session) }
+--                   onMemberLeft(player, session), onMatchFinished(session, result) }
 local MatchSession = {}
 
 function MatchSession.new(config)
@@ -1509,6 +1509,17 @@ function MatchSession.new(config)
 				if lobbyReturnAt and (state.tick >= lobbyReturnAt or restarted) then
 					lobbyReturnAt = nil
 					sendHumansToLobby(lobbyReturnResult)
+					-- Tell the owner of the session (the room layer) that this match is over, once,
+					-- after the members were sent back to the menu.
+					if hooks.onMatchFinished then
+						local finished = lobbyReturnResult
+						task.spawn(function()
+							local ok, failure = pcall(hooks.onMatchFinished, session, finished)
+							if not ok then
+								warn("Simple Soccer onMatchFinished failed: " .. tostring(failure))
+							end
+						end)
+					end
 				end
 				if debugEnabled then
 					physicsStepInfo = recordCoreDiagnostics(result)
