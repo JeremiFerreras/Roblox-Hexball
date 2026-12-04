@@ -305,7 +305,8 @@ function MatchSession.new(config)
 		local existing = playerUserSlots[player.UserId]
 		if existing then return existing end
 		local own = reserved[player.UserId]
-		if own and own.matchId ~= matchId then
+		-- A seat from another match is void, and asking for the other side gives the kept one up.
+		if own and (own.matchId ~= matchId or preferredTeam ~= nil and preferredTeam ~= own.team) then
 			reserved[player.UserId], own = nil, nil
 		end
 		local held, occupied = {}, table.clone(slotUserIds)
