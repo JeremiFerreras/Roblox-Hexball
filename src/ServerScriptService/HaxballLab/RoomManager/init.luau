@@ -1,0 +1,161 @@
+-- Public-room flow: joins PublicRoomRegistry (who is in which room, lifecycle) to
+-- MatchSessionManager (the isolated match of each room). It owns no match data.
+--
+-- options:
+--   registryModule  the PublicRoomRegistry module
+--   sessions        a MatchSessionManager
+--   now             clock function (default os.clock)
+--   emptyGrace      seconds an active room may have no players before it is finished (default 20)
+--   onChanged(kind, view)  called for every registry change (live room list for the browser)
+local RoomManager = {}
+RoomManager.__index = RoomManager
+
+-- The manager of the running server, so scenarios can reach it like MatchSessionManager.Current.
+RoomManager.Current = nil
+
+local DEFAULT_EMPTY_GRACE = 20
+local MAINTENANCE_INTERVAL = 1
+
+function RoomManager.new(options)
+	assert(type(options) == "table" and options.registryModule and options.sessions, "registryModule and sessions required")
+	local sessions = options.sessions
+	local hooks = sessions:RegistryHooks()
+	local self = setmetatable({
+		sessions = sessions,
+		now = options.now or os.clock,
+		emptyGrace = options.emptyGrace or DEFAULT_EMPTY_GRACE,
+		onChanged = options.onChanged,
+		emptySince = {}, -- room id -> time the room became empty of players
+		sinceMaintenance = 0,
+	}, RoomManager)
+	self.registry = options.registryModule.new({
+		now = self.now,
+		maxPublicRooms = options.maxPublicRooms,
+		maxPlayersPerRoom = options.maxPlayersPerRoom,
+		finishedRetentionSeconds = options.finishedRetentionSeconds,
+		createSession = hooks.createSession,
+		startSession = hooks.startSession,
+		closeSession = hooks.closeSession,
+		onChanged = function(kind, view)
+			if kind == "removed" or kind == "finished" then
+				self.emptySince[view.id] = nil
+			end
+			if self.onChanged then
+				self.onChanged(kind, view)
+			end
+		end,
+	})
+	return self
+end
+
+function RoomManager:Registry()
+	return self.registry
+end
+
+function RoomManager:List()
+	return self.registry:listPublic()
+end
+
+function RoomManager:RoomOf(player)
+	return self.registry:getRoomIdForPlayer(player.UserId)
+end
+
+-- A player who sits in the default match (or any other session) cannot also create or join a room.
+local function busyElsewhere(self, player)
+	return self.sessions:SessionOf(player) ~= nil
+end
+
+function RoomManager:Create(player, name)
+	if busyElsewhere(self, player) then
+		return nil, "already-in-match"
+	end
+	return self.registry:createPublic(player.UserId, name, player.DisplayName or player.Name)
+end
+
+function RoomManager:Join(player, roomId, role)
+	if busyElsewhere(self, player) then
+		return nil, "already-in-match"
+	end
+	return self.registry:join(roomId, player.UserId, role, player.DisplayName or player.Name)
+end
+
+function RoomManager:Start(player, roomId)
+	return self.registry:start(roomId, player.UserId)
+end
+
+-- Leaves the room the player is in: the seat in the room's match is released first, then the registry
+-- hands the host role on or closes an empty waiting room.
+function RoomManager:Leave(player)
+	local roomId = self.registry:getRoomIdForPlayer(player.UserId)
+	if not roomId then
+		return false, "not-in-room"
+	end
+	local session = self.sessions:Get(roomId)
+	if session then
+		session:ForgetPlayer(player)
+		self.sessions:MemberLeft(player, session)
+	end
+	return self.registry:leave(roomId, player.UserId)
+end
+
+-- True when this player may take a seat in the given room's match: they must be a registered *player*
+-- (not a spectator) of a room that is still waiting or active.
+function RoomManager:CanSeat(player, roomId)
+	local room = self.registry:get(roomId)
+	if not room then
+		return false, "missing"
+	end
+	if room.status ~= "waiting" and room.status ~= "active" then
+		return false, "closed"
+	end
+	for _, member in ipairs(room.members) do
+		if member.userId == player.UserId then
+			return member.role == "player", member.role == "player" and nil or "spectator"
+		end
+	end
+	return false, "not-a-member"
+end
+
+-- A room's match ended: the room is finished exactly once and its session is closed by the registry.
+function RoomManager:OnMatchFinished(session, result)
+	if session.isPrimary then
+		return false, "primary"
+	end
+	return self.registry:finish(session.id, result)
+end
+
+function RoomManager:ForgetPlayer(player)
+	if self.registry:getRoomIdForPlayer(player.UserId) then
+		self:Leave(player)
+	end
+end
+
+-- Periodic upkeep: expire finished records and finish active rooms nobody is in any more.
+function RoomManager:Step(dt)
+	self.sinceMaintenance += dt
+	if self.sinceMaintenance < MAINTENANCE_INTERVAL then
+		return
+	end
+	self.sinceMaintenance = 0
+	self.registry:prune()
+	local now = self.now()
+	for _, room in ipairs(self.registry:listPublic()) do
+		if room.status == "active" and room.playerCount == 0 then
+			local since = self.emptySince[room.id]
+			if not since then
+				self.emptySince[room.id] = now
+			elseif now - since >= self.emptyGrace then
+				self.emptySince[room.id] = nil
+				self.registry:finish(room.id, { reason = "empty" })
+			end
+		else
+			self.emptySince[room.id] = nil
+		end
+	end
+end
+
+function RoomManager:Destroy()
+	self.registry:destroy()
+end
+
+return RoomManager

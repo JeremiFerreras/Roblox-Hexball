@@ -133,10 +133,12 @@
     "ServerScriptService/HaxballLab/HubServer",
     "ServerScriptService/HaxballLab/PublicRoomRegistry",
     "ServerScriptService/HaxballLab/MatchSession",
-    "ServerScriptService/HaxballLab/MatchSessionManager"
+    "ServerScriptService/HaxballLab/MatchSessionManager",
+    "ServerScriptService/HaxballLab/RoomManager"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
