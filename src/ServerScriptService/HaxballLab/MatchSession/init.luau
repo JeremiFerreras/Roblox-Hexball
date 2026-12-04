@@ -77,6 +77,8 @@ function MatchSession.new(config)
 	local sessionTheme = nil
 	-- UserId -> Player for everyone holding a slot: the only recipients of live match traffic.
 	local participants = {}
+	-- Watchers: receive this match's traffic, hold no slot and can never send input.
+	local spectators = {}
 	local lastKick = false
 	local facingX, facingY = 1, 0
 	local controlledPlayer = nil
@@ -157,6 +159,9 @@ function MatchSession.new(config)
 			return
 		end
 		for _, player in participants do
+			remote:FireClient(player, ...)
+		end
+		for _, player in spectators do
 			remote:FireClient(player, ...)
 		end
 	end
@@ -1360,7 +1365,7 @@ function MatchSession.new(config)
 		if destroyed then
 			return
 		end
-		if not debugEnabled and next(participants) == nil then
+		if not debugEnabled and next(participants) == nil and next(spectators) == nil then
 			if not idle then
 				idle = true
 				newState(false, false, false, true)
@@ -1702,6 +1707,40 @@ function MatchSession.new(config)
 		receiveInput(player, x, y, kick)
 	end
 
+	-- Spectators see this session's traffic only. They are not members: input from them is dropped
+	-- because routing is by membership, and they cannot take a seat while they only watch.
+	function session:AddSpectator(player)
+		if destroyed or participants[player.UserId] then
+			return false
+		end
+		spectators[player.UserId] = player
+		local ok, s = pcall(snapshot)
+		if ok then
+			s.resync = true
+			pcall(function()
+				snapshotRemote:FireClient(player, s)
+			end)
+		end
+		pcall(sendStadiumSync, player)
+		return true
+	end
+
+	function session:RemoveSpectator(player)
+		spectators[player.UserId] = nil
+	end
+
+	function session:IsSpectator(player)
+		return spectators[player.UserId] ~= nil
+	end
+
+	function session:SpectatorCount()
+		local count = 0
+		for _ in pairs(spectators) do
+			count += 1
+		end
+		return count
+	end
+
 	function session:IsMember(player)
 		return participants[player.UserId] ~= nil
 	end
@@ -1764,6 +1803,7 @@ function MatchSession.new(config)
 
 	-- A player left the server (or was removed from this session by the manager).
 	function session:ForgetPlayer(player)
+		spectators[player.UserId] = nil
 		controlRequests[player.UserId] = nil
 		adminCommandTicks[player.UserId] = nil
 		teamPreferences[player.UserId] = nil
@@ -1820,6 +1860,7 @@ function MatchSession.new(config)
 			phase = matchState.phase,
 			score = { red = state.score.red, blue = state.score.blue },
 			participants = session:ParticipantCount(),
+			spectators = session:SpectatorCount(),
 			roster = roster,
 			state = state,
 			localMatch = localMatch,
@@ -1839,6 +1880,12 @@ function MatchSession.new(config)
 			if player.Parent then
 				player:SetAttribute("SimpleSoccerInMatch", nil)
 				controlRemote:FireClient(player, "matchLeft", { closed = true, reason = reason or "closed" })
+			end
+		end
+		for userId, watcher in pairs(table.clone(spectators)) do
+			spectators[userId] = nil
+			if watcher.Parent then
+				controlRemote:FireClient(watcher, "matchLeft", { closed = true, reason = reason or "closed" })
 			end
 		end
 		destroyed = true
