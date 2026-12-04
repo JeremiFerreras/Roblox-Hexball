@@ -26,7 +26,7 @@ function RoomBrowserNet:_send(action, ...)
 	end
 	self.lastSent = now
 	self.remote:FireServer(...)
-	if action ~= "list" then
+	if action ~= "list" and action ~= "watch" then
 		self.model:setPending(action)
 	end
 	return true
@@ -66,6 +66,18 @@ function RoomBrowserNet:start()
 	return self:_send("start", "roomStart")
 end
 
+-- Starts looking at a running room, or stops with nil.
+function RoomBrowserNet:watch(roomId)
+	if roomId ~= nil and type(roomId) ~= "string" then
+		return false, "invalid"
+	end
+	local sent, reason = self:_send("watch", "roomWatch", roomId)
+	if sent then
+		self.model:setWatching(roomId)
+	end
+	return sent, reason
+end
+
 -- Side to take when my waiting room starts.
 function RoomBrowserNet:setTeam(team)
 	if team ~= "red" and team ~= "blue" then
@@ -78,6 +90,9 @@ end
 function RoomBrowserNet:handle(kind, payload)
 	if kind == "roomList" then
 		self.model:applyList(payload)
+		return true
+	elseif kind == "roomPreview" then
+		self.model:applyPreview(payload)
 		return true
 	elseif kind == "roomResult" then
 		self.model:applyResult(payload)

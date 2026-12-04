@@ -166,6 +166,27 @@ function RoomBrowserModel:applyResult(result)
 	self:_changed()
 end
 
+-- Which running room the player is looking at (nil: none). The picture itself changes many times a
+-- second, so it does not notify listeners; the preview screen reads it every frame.
+function RoomBrowserModel:setWatching(roomId)
+	self.watching = roomId
+	self.preview = nil
+	self:_changed()
+end
+
+function RoomBrowserModel:applyPreview(picture)
+	if type(picture) ~= "table" or picture.id ~= self.watching or self.watching == nil then
+		return
+	end
+	if picture.closed then
+		self.watching, self.preview = nil, nil
+		self.message = RoomBrowserModel.Reasons["room-finished"]
+		self:_changed()
+	else
+		self.preview = picture
+	end
+end
+
 -- The pending "go to the pitch" request, delivered once: { roomId, team? }.
 function RoomBrowserModel:takeEntry()
 	local entry = self.entry

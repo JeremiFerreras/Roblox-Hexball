@@ -132,4 +132,16 @@ off()
 mine:applyList({})
 check("a listener can unsubscribe", calls == 1)
 
+-- Live preview ------------------------------------------------------------------------------------------------
+tick(1)
+check("watching sends roomWatch and does not block the buttons", net:watch("p1") and sent[#sent][1] == "roomWatch"
+	and sent[#sent][2] == "p1" and net2model.watching == "p1" and net2model.pending == nil)
+check("pictures of the watched room are kept", net:handle("roomPreview", { id = "p1", red = 2 }) == true
+	and net2model.preview.red == 2)
+net2model:applyPreview({ id = "other", red = 9 })
+check("pictures of another room are ignored", net2model.preview.red == 2)
+net2model:applyPreview({ id = "p1", closed = true })
+check("a finished room closes the preview with a message", net2model.watching == nil and net2model.preview == nil
+	and net2model.message == Model.Reasons["room-finished"])
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))
