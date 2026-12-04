@@ -149,10 +149,12 @@
     "ReplicatedStorage/HaxballLab/RoomBrowserView",
     "ReplicatedStorage/HaxballLab/RoomBrowserNet",
     "ReplicatedStorage/HaxballLab/RoomBrowserModel",
+    "ReplicatedStorage/HaxballLab/RoomPreviewView",
     "ReplicatedStorage/HaxballLab/RoomWaitingView"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
