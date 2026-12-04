@@ -201,6 +201,42 @@ function Scenario.run(sim)
 		and fin.menu.rooms.model:myRoom().isHost == true
 		and sim:findGui(fin, "StartButton"):GetAttribute("Enabled") == true)
 
+	-- Watching the whole match: the real pitch, no seat, no controls, and a way back.
+	local eva = enter("Eva")
+	local function watchFully()
+		sim:tap(eva, inRow(eva, roomId, "WatchButton"))
+		sim:run(1)
+		sim:screenshot(eva, "15a-vista-previa")
+		press(eva, "PreviewFull")
+		sim:run(2)
+	end
+	local seats = rooms:Registry():get(roomId).playerCount
+	watchFully()
+	sim:screenshot(eva, "15-observando")
+	local bar = sim:findGui(eva, "SimpleSoccerSpectator")
+	sim:check("spectator: VER PARTIDO COMPLETO opens the pitch with its own bar",
+		sim:findGui(eva, "SimpleSoccerMainMenu") == nil and bar ~= nil and bar.Enabled == true
+			and sim:findGui(eva, "SimpleSoccerHUD").Enabled == true)
+	local view = rooms:Registry():get(roomId)
+	sim:check("spectator: a watcher takes no seat", session:IsSpectator(eva.serverPlayer)
+		and sessions:SessionOf(eva.serverPlayer) == nil and view.playerCount == seats and view.spectatorCount == 1,
+		string.format("players %d, watchers %d", view.playerCount, view.spectatorCount))
+	local tick = eva.state and eva.state.tick or 0
+	sim:run(1)
+	sim:check("spectator: the match keeps arriving", eva.state ~= nil and eva.state.tick > tick + 30
+		and sim:findGui(eva, "WatchingStatus").Text == "EN VIVO · SIN CONTROLES",
+		string.format("tick %d -> %s", tick, tostring(eva.state and eva.state.tick)))
+	sim:check("spectator: the room's colours are used",
+		eva.serverPlayer:GetAttribute("SimpleSoccerRoomTheme") == theme, tostring(theme))
+	press(eva, "StopWatching")
+	sim:screenshot(eva, "16-dejar-de-mirar")
+	sim:check("spectator: DEJAR DE MIRAR returns to the room list and frees the watcher",
+		eva.menu.page == "browser" and not session:IsSpectator(eva.serverPlayer)
+			and rooms:RoomOf(eva.serverPlayer) == nil and sim:findGui(eva, "SimpleSoccerSpectator").Enabled == false
+			and eva.serverPlayer:GetAttribute("SimpleSoccerRoomTheme") == nil)
+	watchFully()
+	sim:check("spectator: watching again works", session:IsSpectator(eva.serverPlayer))
+
 	-- The match ends: its players come back to the Hub and can use the browser again.
 	local finished = rooms:OnMatchFinished(session, { winner = "red" })
 	local back = sim:waitUntil(25, function()
@@ -217,6 +253,10 @@ function Scenario.run(sim)
 			and ana.menu.rooms.model:myRoom() == nil and sim:findGui(ana, "Room_" .. roomId) == nil)
 		press(ana, "CreateButton")
 		sim:check("finish: and a new room can be created", roomOf(ana) ~= nil)
+		sim:screenshot(eva, "17-observador-al-final")
+		sim:check("spectator: the end of the match returns the watcher to the Hub", eva.menu.page == "home"
+			and sim:findGui(eva, "SimpleSoccerSpectator").Enabled == false
+			and rooms:RoomOf(eva.serverPlayer) == nil, tostring(eva.menu.page))
 	end
 end
 
