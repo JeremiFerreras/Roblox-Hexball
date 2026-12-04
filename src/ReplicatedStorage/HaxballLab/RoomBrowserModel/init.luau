@@ -32,6 +32,7 @@ RoomBrowserModel.Reasons = {
 	["team-full"] = "Ese equipo ya está completo.",
 	["invalid-team"] = "Petición no válida.",
 	["not-a-member"] = "Ya no estás en esa sala.",
+	["reservation-expired"] = "Tu plaza ya no está reservada.",
 }
 local GENERIC_ERROR = "No se pudo completar la acción."
 
@@ -56,6 +57,7 @@ function RoomBrowserModel.new(userId)
 		entry = nil, -- { roomId, team } once my waiting room has started, until a screen takes it
 		spectating = nil, -- room id I joined as a watcher (no seat)
 		spectateRequest = nil, -- the same id, until a screen takes it and opens the pitch
+		reservation = nil, -- { roomId, name, team, expiresAt }: a seat kept after a lost connection
 		rooms = {},
 		myRoomId = nil,
 		message = nil,
@@ -153,6 +155,7 @@ function RoomBrowserModel:applyResult(result)
 	if result.ok then
 		self.message = nil
 		if result.action == "create" or result.action == "join" then
+			self.reservation = nil
 			self.myRoomId = result.room and result.room.id or self.myRoomId
 			-- Joining a match that is already running goes straight to choosing a side, or to the pitch
 			-- when I joined only to watch.
@@ -164,12 +167,23 @@ function RoomBrowserModel:applyResult(result)
 					self.entry = { roomId = result.room.id }
 				end
 			end
+		elseif result.action == "resume" and result.room then
+			self.reservation = nil
+			self.myRoomId = result.room.id
+			if not findRoom(self.rooms, result.room.id) then
+				table.insert(self.rooms, result.room)
+			end
+			-- Straight back to the side I was on.
+			self.entry = { roomId = result.room.id, team = result.room.resumeTeam }
 		elseif result.action == "leave" then
 			self.myRoomId = nil
 			self.entry = nil
 			self.spectating, self.spectateRequest = nil, nil
 		end
 	else
+		if result.action == "resume" then
+			self.reservation = nil
+		end
 		self.message = RoomBrowserModel.messageFor(result.reason)
 	end
 	self:_changed()
@@ -201,6 +215,25 @@ function RoomBrowserModel:takeEntry()
 	local entry = self.entry
 	self.entry = nil
 	return entry
+end
+
+-- The server's answer to "is a seat being kept for me": its offer, or false.
+function RoomBrowserModel:applyReservation(info, now)
+	if type(info) == "table" and type(info.roomId) == "string" and type(info.seconds) == "number" then
+		self.reservation = { roomId = info.roomId, name = info.name, team = info.team, expiresAt = now + info.seconds }
+	else
+		self.reservation = nil
+	end
+	self:_changed()
+end
+
+-- The offer still open at `now`: { name, seconds }, or nil. Nothing while already in a room.
+function RoomBrowserModel:resumeOffer(now)
+	local offer = self.reservation
+	if not offer or self.myRoomId or now >= offer.expiresAt then
+		return nil
+	end
+	return { name = offer.name or "Sala pública", seconds = math.ceil(offer.expiresAt - now) }
 end
 
 -- The pending "open the pitch to watch" request, delivered once: the room id.

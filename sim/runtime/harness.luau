@@ -313,8 +313,11 @@ function Harness:addPlayer(name, config)
 	config = config or {}
 	local system, record = self.system, self.system.record
 	local server = self.server
-	local userId = self.nextUserId
-	self.nextUserId = userId + 1
+	-- config.userId: the same person connecting again.
+	local userId = config.userId or self.nextUserId
+	if not config.userId then
+		self.nextUserId = userId + 1
+	end
 
 	local viewport = config.viewport or { 1280, 720 }
 	local client = World.new(self, "client", {

@@ -146,7 +146,9 @@ function RoomManager:Join(player, roomId, role)
 		end
 	end
 	local view, reason = self.registry:join(roomId, player.UserId, role, player.DisplayName or player.Name)
-	if view then
+	-- Coming back to the same room through the list keeps the seat for the join that follows.
+	local kept = self.reservations[player.UserId]
+	if view and not (kept and kept.roomId == roomId and role ~= "spectator") then
 		self:DropReservation(player.UserId)
 	end
 	if view and role == "spectator" then

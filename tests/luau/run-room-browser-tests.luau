@@ -165,4 +165,22 @@ mine:applyResult({ action = "join", ok = true, room = room("tv", "active", 2, { 
 mine:applyList({})
 check("a watched room that disappears ends the watching", mine.spectating == nil and mine:takeSpectate() == nil)
 
+-- A seat kept after a lost connection -----------------------------------------------------------------------
+mine:applyList({})
+mine:applyReservation({ roomId = "back", name = "Sala de Yo", team = "blue", seconds = 60 }, 100)
+local offer = mine:resumeOffer(130)
+check("a kept seat is offered with the time left", offer ~= nil and offer.seconds == 30 and offer.name == "Sala de Yo")
+check("an expired offer disappears", mine:resumeOffer(160) == nil)
+mine:applyResult({ action = "resume", ok = false, reason = "reservation-expired" })
+check("a refused return says why and drops the offer", mine.message == Model.Reasons["reservation-expired"]
+	and mine:resumeOffer(130) == nil)
+local back = room("back", "active", 1, { members = { member(7, "blue", "Yo") } })
+back.resumeTeam = "blue"
+mine:applyResult({ action = "resume", ok = true, room = back })
+local resumed = mine:takeEntry()
+check("returning goes straight back to my side", resumed ~= nil and resumed.roomId == "back" and resumed.team == "blue"
+	and mine.myRoomId == "back")
+mine:applyReservation(false, 100)
+check("no kept seat means no offer", mine:resumeOffer(100) == nil)
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))

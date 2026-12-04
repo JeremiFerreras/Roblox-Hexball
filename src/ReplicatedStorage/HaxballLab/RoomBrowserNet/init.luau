@@ -22,13 +22,13 @@ end
 function RoomBrowserNet:_send(action, ...)
 	local now = self.clock()
 	-- Asking for the list or a preview is spaced on its own, so it never swallows a button press.
-	local bucket = (action == "list" or action == "watch") and action or "order"
+	local bucket = (action == "list" or action == "watch" or action == "reservation") and action or "order"
 	if now - (self.lastSent[bucket] or -100) < RoomBrowserNet.MIN_INTERVAL then
 		return false, "too-fast"
 	end
 	self.lastSent[bucket] = now
 	self.remote:FireServer(...)
-	if action ~= "list" and action ~= "watch" then
+	if bucket == "order" then
 		self.model:setPending(action)
 	end
 	return true
@@ -68,6 +68,16 @@ function RoomBrowserNet:start()
 	return self:_send("start", "roomStart")
 end
 
+-- Asks whether a seat is being kept for me after a lost connection.
+function RoomBrowserNet:requestReservation()
+	return self:_send("reservation", "roomReservation")
+end
+
+-- Takes that seat back.
+function RoomBrowserNet:resume()
+	return self:_send("resume", "roomResume")
+end
+
 -- Starts looking at a running room, or stops with nil.
 function RoomBrowserNet:watch(roomId)
 	if roomId ~= nil and type(roomId) ~= "string" then
@@ -95,6 +105,9 @@ function RoomBrowserNet:handle(kind, payload)
 		return true
 	elseif kind == "roomPreview" then
 		self.model:applyPreview(payload)
+		return true
+	elseif kind == "roomReservation" then
+		self.model:applyReservation(payload, self.clock())
 		return true
 	elseif kind == "roomResult" then
 		self.model:applyResult(payload)

@@ -210,6 +210,19 @@ function MainMenu:_buildHubHome()
 		end
 	end)
 
+	if self.rooms then
+		-- Shown only while the server keeps a seat for us after a lost connection.
+		self.resumeButton = button(home, "ResumeButton", "VOLVER A TU PARTIDO", 0.19, 0.74, 0.27, 0.08, {
+			idle = Palette.quiet,
+			hover = Palette.quietHover,
+		}, Palette.text, 20)
+		outline(self.resumeButton, Palette.line, 0.2, 1.5)
+		self.resumeButton.Visible = false
+		self.resumeButton.Activated:Connect(function()
+			self.rooms.net:resume()
+		end)
+	end
+
 	self.lobbyMoney = label(home, "HubWallet", "💵 $0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	if self.options.shop then
@@ -635,6 +648,7 @@ function MainMenu:_buildRooms()
 		self.roomsDirty = true
 	end)
 	self.roomsDirty = true
+	self.wantReservation = true
 end
 
 -- Closes the preview at once; the order to the server is retried if it could not be sent yet.
@@ -704,6 +718,19 @@ function MainMenu:_updateRooms(dt)
 	elseif now - self.roomPendingSince > ROOM_TIMEOUT then
 		self.roomPendingSince = nil
 		model:applyResult({ ok = false })
+	end
+	if self.wantReservation and net:requestReservation() then
+		self.wantReservation = false
+	end
+	if self.resumeButton then
+		local offer = model:resumeOffer(now)
+		self.resumeButton.Visible = offer ~= nil
+		if offer then
+			local caption = string.format("VOLVER A TU PARTIDO · %d s", offer.seconds)
+			if self.resumeButton.Text ~= caption then
+				self.resumeButton.Text = caption
+			end
+		end
 	end
 	if self.wantRoomList and net:requestList() then
 		self.wantRoomList = false
@@ -783,12 +810,20 @@ function MainMenu:_applyOrientation()
 		self.playButton.Position = UDim2.fromScale(0.5, 0.85)
 		self.playButton.Size = UDim2.fromScale(0.68, 0.1)
 		self.hubStatus.Position = UDim2.fromScale(0.5, 0.95)
+		if self.resumeButton then
+			self.resumeButton.Position = UDim2.fromScale(0.5, 0.72)
+			self.resumeButton.Size = UDim2.fromScale(0.82, 0.08)
+		end
 	else
 		self.panel.Position = UDim2.fromScale(0.19, 0.34)
 		self.panel.Size = UDim2.fromScale(0.36, 0.4)
 		self.playButton.Position = UDim2.fromScale(0.19, 0.86)
 		self.playButton.Size = UDim2.fromScale(0.27, 0.09)
 		self.hubStatus.Position = UDim2.fromScale(0.5, 0.965)
+		if self.resumeButton then
+			self.resumeButton.Position = UDim2.fromScale(0.19, 0.73)
+			self.resumeButton.Size = UDim2.fromScale(0.27, 0.09)
+		end
 	end
 	if self.shopButton or self.settingsButton then
 		self:_layoutHubHeader(portrait)
