@@ -1486,7 +1486,9 @@ else
             return settingsModel:getTeamPreference()
         end,
         onJoin = function(team, preference)
-            controlRemote:FireServer("join", team, preference)
+            -- A player registered in a public room (the server sets this attribute) takes a seat in that
+            -- room's match; without it the request goes to the default match as before.
+            controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))
         end,
     })
     end
