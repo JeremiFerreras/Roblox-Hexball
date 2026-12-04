@@ -168,9 +168,11 @@ function Scenario.run(sim)
 	press(tres, "CreateButton")
 	local fin = enter("Fin")
 	sim:screenshot(fin, "13-cuatro-salas")
+	-- Several screens have a "Message" label; read the browser's own.
+	local why = sim:findGui(fin, "RoomBrowserPage"):FindFirstChild("Message", true).Text
 	sim:check("limits: with four rooms CREAR SALA is disabled and says why", #rooms:List() == 4
 		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == false and label(fin, "Counter") == "4/4 SALAS"
-		and (label(fin, "Message") ~= ""), tostring(label(fin, "Counter")))
+		and why ~= "", tostring(label(fin, "Counter")) .. " · " .. why)
 	local kept = sim:findGui(fin, "Room_" .. dosRoom)
 	press(uno, "LeaveButton")
 	sim:check("live: a room that closes leaves the list and frees creation", label(fin, "Counter") == "3/4 SALAS"
@@ -187,9 +189,11 @@ function Scenario.run(sim)
 	-- The match ends: its players come back to the Hub and can use the browser again.
 	local finished = rooms:OnMatchFinished(session, { winner = "red" })
 	local back = sim:waitUntil(25, function()
-		return ana.menu ~= nil and sim:findGui(ana, "SimpleSoccerMainMenu") ~= nil and Bots.ownSlot(ana) == nil
+		-- A client keeps its last decoded match state, so the menu itself is the evidence of being back.
+		return sim:findGui(ana, "SimpleSoccerMainMenu") ~= nil and ana.menu.page == "home"
 	end)
-	sim:check("finish: the players return to the Hub menu", finished == true and back)
+	sim:check("finish: the players return to the Hub menu", finished == true and back,
+		string.format("finished %s, back %s", tostring(finished), tostring(back)))
 	if back then
 		sim:run(1.5)
 		sim:screenshot(ana, "14-vuelta-al-hub")
