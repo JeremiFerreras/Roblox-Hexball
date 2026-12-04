@@ -133,9 +133,72 @@ function Scenario.run(sim)
 	sim:screenshot(wide, "11-movil-horizontal-lista")
 	press(wide, "CreateButton")
 	sim:screenshot(wide, "12-movil-horizontal-sala")
+	for _, button in ipairs({ "StartButton", "LeaveButton", "SwitchBlue" }) do
+		local found = sim:findGui(wide, button)
+		sim:check("mobile: " .. button .. " is tall enough to touch on a sideways phone", found.AbsoluteSize.Y >= 28,
+			string.format("%.0f px", found.AbsoluteSize.Y))
+	end
 	press(wide, "LeaveButton")
 	press(wide, "BrowserBack")
 	sim:check("browser: VOLVER returns to the Hub", wide.menu.page == "home")
+	sim:removePlayer(wide)
+
+	-- Limits, live rows and the host role, all through the screens.
+	local function enter(name)
+		local client = sim:addPlayer(name)
+		ready(client)
+		sim:run(0.5)
+		press(client, "PlayButton")
+		return client
+	end
+	local function inRow(client, id, button)
+		local row = sim:findGui(client, "Room_" .. id)
+		return row and row:FindFirstChild(button)
+	end
+	local function roomOf(client)
+		local mine = client.menu.rooms.model:myRoom()
+		return mine and mine.id
+	end
+	local uno = enter("Uno")
+	press(uno, "CreateButton")
+	local dos = enter("Dos")
+	press(dos, "CreateButton")
+	local dosRoom = roomOf(dos)
+	local tres = enter("Tres")
+	press(tres, "CreateButton")
+	local fin = enter("Fin")
+	sim:screenshot(fin, "13-cuatro-salas")
+	sim:check("limits: with four rooms CREAR SALA is disabled and says why", #rooms:List() == 4
+		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == false and label(fin, "Counter") == "4/4 SALAS"
+		and (label(fin, "Message") ~= ""), tostring(label(fin, "Counter")))
+	local kept = sim:findGui(fin, "Room_" .. dosRoom)
+	press(uno, "LeaveButton")
+	sim:check("live: a room that closes leaves the list and frees creation", label(fin, "Counter") == "3/4 SALAS"
+		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == true, tostring(label(fin, "Counter")))
+	sim:check("live: untouched rows are kept, not rebuilt", sim:findGui(fin, "Room_" .. dosRoom) == kept)
+	sim:tap(fin, inRow(fin, dosRoom, "JoinButton"))
+	sim:run(1)
+	sim:check("host: the guest joined the chosen room", roomOf(fin) == dosRoom)
+	press(dos, "LeaveButton")
+	sim:check("host: leaving before the start hands the room to the guest", fin.menu.rooms.model:myRoom() ~= nil
+		and fin.menu.rooms.model:myRoom().isHost == true
+		and sim:findGui(fin, "StartButton"):GetAttribute("Enabled") == true)
+
+	-- The match ends: its players come back to the Hub and can use the browser again.
+	local finished = rooms:OnMatchFinished(session, { winner = "red" })
+	local back = sim:waitUntil(25, function()
+		return ana.menu ~= nil and sim:findGui(ana, "SimpleSoccerMainMenu") ~= nil and Bots.ownSlot(ana) == nil
+	end)
+	sim:check("finish: the players return to the Hub menu", finished == true and back)
+	if back then
+		sim:run(1.5)
+		sim:screenshot(ana, "14-vuelta-al-hub")
+		press(ana, "PlayButton")
+		sim:check("finish: the browser opens again without the old room", ana.menu.page == "browser"
+			and ana.menu.rooms.model:myRoom() == nil and sim:findGui(ana, "Room_" .. roomId) == nil)
+		press(ana, "CreateButton")
+		sim:check("finish: and a new room can be created", roomOf(ana) ~= nil)
+	end
 end
 
 return Scenario

@@ -549,8 +549,15 @@ function Harness:reachable(client, target)
 	return true, "", cx, cy
 end
 
+-- `name` is a GUI object's name, or the object itself when several share a name (one per list row).
 function Harness:tap(client, name)
-	local target = self:findGui(client, name)
+	local target
+	if type(name) == "string" then
+		target = self:findGui(client, name)
+	else
+		target = name
+		name = target and target.Name or "?"
+	end
 	if not target then
 		self:check("ui: buttons can be pressed", false, client.name .. ": " .. name .. " does not exist")
 		return false
