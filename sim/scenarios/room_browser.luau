@@ -77,6 +77,27 @@ function Scenario.run(sim)
 	press(cami, "PlayButton")
 	sim:screenshot(cami, "07-lista-en-juego")
 	sim:check("browser: a running room is shown as such", label(cami, "Occupancy") == "2/8")
+	press(cami, "WatchButton")
+	sim:run(1)
+	sim:screenshot(cami, "08a-vista-en-vivo")
+	local model = cami.menu.rooms.model
+	sim:check("watch: the eye shows a live picture without taking a place", sim:findGui(cami, "PreviewPanel").Visible
+		and model.preview ~= nil and #model.preview.discs >= 2 and rooms:List()[1].playerCount == 2
+		and rooms:List()[1].spectatorCount == 0 and sessions:SessionOf(cami.serverPlayer) == nil)
+	local first = model.preview
+	local ball = sim:findGui(cami, "Ball")
+	ana.bot, beto.bot = true, true
+	sim:run(4)
+	sim:screenshot(cami, "08b-vista-en-vivo")
+	sim:check("watch: the picture keeps following the match", model.preview ~= first
+		and model.preview.seconds >= first.seconds and ball.Visible)
+	ana.bot, beto.bot = false, false
+	press(cami, "PreviewClose")
+	sim:run(0.5)
+	local stopped = model.preview
+	sim:run(0.5)
+	sim:check("watch: closing returns to the list and stops the pictures", model.watching == nil and stopped == nil
+		and model.preview == nil and sim:findGui(cami, "RoomBrowserPage").Visible)
 	press(cami, "JoinButton")
 	sim:screenshot(cami, "08-equipo-tardio")
 	sim:check("late: joining a running match asks for a side", cami.menu.page == "teams")

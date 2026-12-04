@@ -1489,6 +1489,7 @@ else
         rooms = roomClient,
         RoomBrowserView = require(lab:WaitForChild("RoomBrowserView")),
         RoomWaitingView = require(lab:WaitForChild("RoomWaitingView")),
+        RoomPreviewView = require(lab:WaitForChild("RoomPreviewView")),
         scene = stadiumScene,
         sceneApi = GuiStadiumScene,
         Renderer = GuiStadiumRenderer,

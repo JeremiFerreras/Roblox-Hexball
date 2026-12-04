@@ -569,8 +569,23 @@ function MainMenu:_buildRooms()
 		onPlay = function(roomId)
 			net:join(roomId, "player")
 		end,
+		onWatch = function(roomId)
+			if net:watch(roomId) then
+				local room = model:room(roomId)
+				self.preview:reset(room and room.name)
+				self.wantUnwatch = false
+				self:_renderRooms()
+			end
+		end,
 		onBack = function()
 			self:showHome()
+		end,
+	})
+	self.preview = self.options.RoomPreviewView.new({
+		parent = page,
+		palette = Palette,
+		onClose = function()
+			self:_stopWatching()
 		end,
 	})
 	self.waiting = self.options.RoomWaitingView.new({
@@ -595,12 +610,26 @@ function MainMenu:_buildRooms()
 	self.roomsDirty = true
 end
 
+-- Closes the preview at once; the order to the server is retried if it could not be sent yet.
+function MainMenu:_stopWatching()
+	local rooms = self.rooms
+	if rooms and rooms.model.watching then
+		self.wantUnwatch = not rooms.net:watch(nil)
+		if self.wantUnwatch then
+			rooms.model:setWatching(nil)
+		end
+		self:_renderRooms()
+	end
+end
+
 function MainMenu:_renderRooms()
 	local model = self.rooms.model
 	self.roomsDirty = false
 	local mine = model:myRoom()
-	self.browser:setVisible(mine == nil)
-	if mine == nil then
+	local watching = mine == nil and model.watching ~= nil
+	self.preview:setVisible(watching)
+	self.browser:setVisible(mine == nil and not watching)
+	if mine == nil and not watching then
 		self.browser:render(model)
 	end
 	self.waiting:render(mine, model.message)
@@ -633,7 +662,7 @@ function MainMenu:_enterRoom(entry)
 	end
 end
 
-function MainMenu:_updateRooms()
+function MainMenu:_updateRooms(dt)
 	if not self.rooms then
 		return
 	end
@@ -649,6 +678,12 @@ function MainMenu:_updateRooms()
 	end
 	if self.wantRoomList and net:requestList() then
 		self.wantRoomList = false
+	end
+	if self.wantUnwatch and not model.watching and net:watch(nil) then
+		self.wantUnwatch = false
+	end
+	if self.page == "browser" and model.watching then
+		self.preview:update(dt, model.preview)
 	end
 	if self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout()) then
 		self:_renderRooms()
@@ -978,6 +1013,7 @@ function MainMenu:showTeams(roomId)
 	if self.page == "teams" then
 		return
 	end
+	self:_stopWatching()
 	self:_hideRooms(-0.5)
 	self.page = "teams"
 	self.pageChangedAt = os.clock()
@@ -1009,6 +1045,7 @@ function MainMenu:showHome()
 	if self.page == "home" or self.pendingTeam or self.closed or self.page == "lobby" then
 		return
 	end
+	self:_stopWatching()
 	self:_hideRooms(1.5)
 	self.page = "home"
 	self.pageChangedAt = os.clock()
@@ -1078,7 +1115,7 @@ function MainMenu:update(dt)
 	if self.pendingTeam and now - self.pendingSince > JOIN_TIMEOUT then
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end
-	self:_updateRooms()
+	self:_updateRooms(dt)
 	-- The showcase rests while the team page fully covers it.
 	if not self.show or (self.page == "teams" and now - self.pageChangedAt > 0.6) then
 		return
