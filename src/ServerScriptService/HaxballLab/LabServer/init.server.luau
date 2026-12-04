@@ -495,6 +495,8 @@ local function buildSession(id, overrides)
                     lab:SetAttribute("RosterBlue", counts.blue)
                     lab:SetAttribute("RosterRedBots", counts.redBots)
                     lab:SetAttribute("RosterBlueBots", counts.blueBots)
+                elseif roomManager then
+                    roomManager:SetRoomInfo(session.id, { roster = counts })
                 end
             end,
             onThemeChanged = function(session, theme)
@@ -503,6 +505,9 @@ local function buildSession(id, overrides)
                 else
                     for _, member in ipairs(session:Members()) do
                         member:SetAttribute("SimpleSoccerRoomTheme", theme)
+                    end
+                    if roomManager then
+                        roomManager:SetRoomInfo(session.id, { theme = theme })
                     end
                 end
             end,
