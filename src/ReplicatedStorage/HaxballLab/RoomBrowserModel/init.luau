@@ -339,7 +339,8 @@ function RoomBrowserModel:rows()
 	for _, room in ipairs(self.rooms) do
 		local players = room.playerCount or 0
 		local maxPlayers = room.maxPlayers or RoomBrowserModel.MAX_PLAYERS
-		local open = math.max(0, maxPlayers - players)
+		-- Seats kept for players who lost their connection are not on offer.
+		local open = math.max(0, maxPlayers - players - (room.reservedCount or 0))
 		local isMine = room.id == self.myRoomId
 		local roster = room.roster
 		table.insert(rows, {

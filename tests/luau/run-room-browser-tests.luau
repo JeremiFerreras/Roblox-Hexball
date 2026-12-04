@@ -183,4 +183,8 @@ check("returning goes straight back to my side", resumed ~= nil and resumed.room
 mine:applyReservation(false, 100)
 check("no kept seat means no offer", mine:resumeOffer(100) == nil)
 
+mine:applyList({ room("held", "active", 7, { reservedCount = 1 }) })
+check("a seat kept for someone who dropped is not offered", mine:rows()[1].canPlay == false
+	and mine:rows()[1].occupancy == "7/8")
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))
