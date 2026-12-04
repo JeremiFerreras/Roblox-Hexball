@@ -29,13 +29,23 @@ usan la partida por defecto abriendo su página de equipos directamente: ya no t
 - Las filas sin cambios no se reconstruyen; botones más grandes y paneles ajustados a móvil.
 - Al terminar una partida de sala, sus jugadores quedan libres de inmediato para crear o entrar en otra.
 
-## Estado de CI en `c7a5a37`
-Build correcto. Simulación: 14 de 15 escenarios en verde (`room_browser` 47/47). `bot_play` falla de forma
-repetible: "AI does not constantly crowd its teammate", 58 % de las muestras a menos de 44 unidades (límite
-50 %). Es comportamiento de la IA, fuera de esta fase; no se cambió ni la IA ni el umbral.
+## Correcciones tras revisar las capturas (commits 25-28)
+- La cancha y la página de equipos usan los colores de la sala (el cliente no aplicaba el tema).
+- La fila de una sala en espera cuenta los equipos elegidos (mostraba "0 vs 0").
+- Cabecera del HUB: CONFIGURACIÓN ya no se desborda sobre otras páginas, TIENDA no pisa la cartera y el panel del
+  título cabe en móvil vertical.
+
+## `bot_play` (commits 29-31)
+El bot que acompaña a su compañero humano ante un balón suelto se quedaba en su línea de conducción. Ahora toma
+una salida adelantada y abierta. El umbral de la prueba no se cambió.
+
+## Estado de CI en `f571b5d`
+Simulación: 16 de 16 escenarios en verde. Build y pruebas GUI en verde en el último cambio que los dispara.
+`room_browser` pasa 49/49; una corrida anterior contó 50. El total varía porque algunas comprobaciones de
+invariantes solo se registran si ocurre el evento (por ejemplo, un gol).
 
 ## Pendiente
-- Arreglar `bot_play` (IA de apoyo).
-- Revisar las capturas (`simulation-report`) y probar en Roblox Studio con varios clientes.
+- Prueba real en Roblox Studio con varios clientes: el simulador no la sustituye.
+- Revisar capturas nuevas (`simulation-report`) de los cambios 25-31.
 - Modo espectador a pantalla completa y reconexión: Fase 5.
 - Navegación con mando: sin revisar (Fase 8).
