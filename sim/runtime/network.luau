@@ -9,7 +9,7 @@ Network.UNRELIABLE_LIMIT = 1000 -- bytes, UnreliableRemoteEvent payload limit
 
 function Network.new(sim, seed)
 	return setmetatable({
-		sim = sim, queue = {}, sequence = 0, links = {}, problems = {}, problemCount = {},
+		sim = sim, queue = {}, sequence = 0, links = {}, order = {}, problems = {}, problemCount = {},
 		random = sim.types.Random.new(seed or 99),
 	}, Network)
 end
@@ -33,12 +33,19 @@ function Network:link(client, config)
 		meter = { up = {}, down = {} },
 		window = { up = {}, down = {} },
 	}
+	if not self.links[client] then
+		self.order[#self.order + 1] = client
+	end
 	self.links[client] = link
 	return link
 end
 
 function Network:drop(client)
 	self.links[client] = nil
+	local index = table.find(self.order, client)
+	if index then
+		table.remove(self.order, index)
+	end
 end
 
 local function size(system, value)
@@ -237,7 +244,10 @@ end
 
 function Network:replicateAttribute(path, name, value)
 	local sim = self.sim
-	for client, link in pairs(self.links) do
+	-- Join order, never pairs(self.links): that table is keyed by client tables, so its order follows memory
+	-- addresses and would hand out the seeded jitter differently on every run of the same commit.
+	for _, client in ipairs(self.order) do
+		local link = self.links[client]
 		local at = arrival(self, link, "down", true)
 		self:push(at, function()
 			local target = not client.closed and client.paths[path]
