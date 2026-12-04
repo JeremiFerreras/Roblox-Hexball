@@ -1,6 +1,7 @@
 -- Headless checks for the room browser model (Phase 4 foundation).
 --   luau tests/luau/run-room-browser-tests.luau
 local Model = require("../../src/ReplicatedStorage/HaxballLab/RoomBrowserModel")
+local Net = require("../../src/ReplicatedStorage/HaxballLab/RoomBrowserNet")
 
 local passed = 0
 local function check(name, condition)
@@ -67,5 +68,35 @@ check("a nil result is ignored", true)
 for reason in pairs(Model.Reasons) do
 	check("message for " .. reason .. " is text", type(Model.messageFor(reason)) == "string" and #Model.messageFor(reason) > 3)
 end
+
+-- Net wrapper ----------------------------------------------------------------------------------------------------
+local sent, clock = {}, 100
+local remote = { FireServer = function(_, ...) table.insert(sent, table.pack(...)) end }
+local net2model = Model.new()
+local net = Net.new({ remote = remote, model = net2model, clock = function() return clock end })
+local function tick(seconds) clock += seconds end
+check("requestList sends roomList and does not block the buttons", net:requestList() and sent[1][1] == "roomList"
+	and net2model.pending == nil)
+tick(1)
+check("create trims the name to the server limit and marks the request pending",
+	net:create(string.rep("x", 60)) and sent[2][1] == "roomCreate" and #sent[2][2] == Net.NAME_LIMIT and net2model.pending == "create")
+check("a double press inside the interval is dropped", net:leave() == false and #sent == 2)
+tick(1)
+net2model:applyResult({ action = "create", ok = true, room = { id = "r1" } })
+local blocked, blockedReason = net:create("again")
+check("creating while in a room is refused locally with a reason", blocked == false and blockedReason ~= nil and #sent == 2)
+check("join sends the room id and a safe role", net:join("r2", "spectator") and sent[3][1] == "roomJoin"
+	and sent[3][2] == "r2" and sent[3][3] == "spectator")
+tick(1)
+net:join("r3", "anything")
+check("an unknown role falls back to player", sent[4][3] == "player")
+check("a non-string room id is never sent", net:join(5) == false and #sent == 4)
+tick(1)
+check("start and leave send their orders", net:start() and sent[5][1] == "roomStart")
+tick(1)
+check("leave sends roomLeave", net:leave() and sent[6][1] == "roomLeave")
+check("handle consumes room messages and ignores the rest",
+	net:handle("roomList", { room("q", "waiting", 1) }) == true and #net2model.rows(net2model) == 1
+		and net:handle("roomResult", { action = "leave", ok = true }) == true and net:handle("joined", 3) == false)
 
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))

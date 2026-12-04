@@ -1,0 +1,81 @@
+-- Client side of the room requests (Phase 4 foundation): sends the server's room orders through the
+-- "Control" remote and feeds the answers into a RoomBrowserModel. The remote is injected (anything with
+-- :FireServer), so this module has no dependency on Roblox services and is tested headless.
+local RoomBrowserNet = {}
+RoomBrowserNet.__index = RoomBrowserNet
+
+-- The server ignores room requests closer than 0.3 s; keep a margin so a double press is not lost.
+RoomBrowserNet.MIN_INTERVAL = 0.4
+RoomBrowserNet.NAME_LIMIT = 28
+
+-- options: { remote = <has FireServer>, model = RoomBrowserModel, clock = function() -> seconds }
+function RoomBrowserNet.new(options)
+	assert(options and options.remote and options.model, "remote and model required")
+	return setmetatable({
+		remote = options.remote,
+		model = options.model,
+		clock = options.clock or os.clock,
+		lastSent = -100,
+	}, RoomBrowserNet)
+end
+
+function RoomBrowserNet:_send(action, ...)
+	local now = self.clock()
+	if now - self.lastSent < RoomBrowserNet.MIN_INTERVAL then
+		return false, "too-fast"
+	end
+	self.lastSent = now
+	self.remote:FireServer(...)
+	if action ~= "list" then
+		self.model:setPending(action)
+	end
+	return true
+end
+
+-- Subscribes to live room changes and asks for the current list.
+function RoomBrowserNet:requestList()
+	return self:_send("list", "roomList")
+end
+
+function RoomBrowserNet:create(name)
+	local allowed, reason = self.model:canCreate()
+	if not allowed then
+		return false, reason
+	end
+	if type(name) == "string" then
+		name = string.sub(name, 1, RoomBrowserNet.NAME_LIMIT)
+	else
+		name = nil
+	end
+	return self:_send("create", "roomCreate", name)
+end
+
+-- role: "player" (default) or "spectator"
+function RoomBrowserNet:join(roomId, role)
+	if type(roomId) ~= "string" then
+		return false, "invalid"
+	end
+	return self:_send("join", "roomJoin", roomId, role == "spectator" and "spectator" or "player")
+end
+
+function RoomBrowserNet:leave()
+	return self:_send("leave", "roomLeave")
+end
+
+function RoomBrowserNet:start()
+	return self:_send("start", "roomStart")
+end
+
+-- Call with every Control event the client receives. Returns true when it was a room message.
+function RoomBrowserNet:handle(kind, payload)
+	if kind == "roomList" then
+		self.model:applyList(payload)
+		return true
+	elseif kind == "roomResult" then
+		self.model:applyResult(payload)
+		return true
+	end
+	return false
+end
+
+return RoomBrowserNet
