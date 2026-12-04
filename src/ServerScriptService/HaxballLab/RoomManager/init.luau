@@ -6,6 +6,7 @@
 --   sessions        a MatchSessionManager
 --   now             clock function (default os.clock)
 --   emptyGrace      seconds an active room may have no players before it is finished (default 20)
+--   reserveSeconds  how long a disconnected player's seat is kept (default 60)
 --   onChanged(kind, view)  called for every registry change (live room list for the browser)
 local RoomManager = {}
 RoomManager.__index = RoomManager
@@ -14,6 +15,7 @@ RoomManager.__index = RoomManager
 RoomManager.Current = nil
 
 local DEFAULT_EMPTY_GRACE = 20
+local DEFAULT_RESERVE_SECONDS = 60
 local MAINTENANCE_INTERVAL = 1
 
 function RoomManager.new(options)
@@ -25,6 +27,8 @@ function RoomManager.new(options)
 		now = options.now or os.clock,
 		emptyGrace = options.emptyGrace or DEFAULT_EMPTY_GRACE,
 		onChanged = options.onChanged,
+		reserveSeconds = options.reserveSeconds or DEFAULT_RESERVE_SECONDS,
+		reservations = {}, -- userId -> { roomId, team, expires }
 		emptySince = {}, -- room id -> time the room became empty of players
 		info = {}, -- room id -> { roster = counts, theme = name } published by the room's session
 		sinceMaintenance = 0,
@@ -63,6 +67,7 @@ local function withInfo(self, view)
 	local info = self.info[view.id]
 	view.roster = info and info.roster and table.clone(info.roster) or nil
 	view.theme = info and info.theme or nil
+	view.reservedCount = self:ReservedCount(view.id)
 	return view
 end
 
@@ -123,14 +128,27 @@ function RoomManager:Create(player, name)
 	if busyElsewhere(self, player) then
 		return nil, "already-in-match"
 	end
-	return self.registry:createPublic(player.UserId, name, player.DisplayName or player.Name)
+	local view, reason = self.registry:createPublic(player.UserId, name, player.DisplayName or player.Name)
+	if view then
+		self:DropReservation(player.UserId)
+	end
+	return view, reason
 end
 
 function RoomManager:Join(player, roomId, role)
 	if busyElsewhere(self, player) then
 		return nil, "already-in-match"
 	end
+	if role ~= "spectator" then
+		local room = self.registry:get(roomId)
+		if room and room.playerCount + self:ReservedCount(roomId, player.UserId) >= room.maxPlayers then
+			return nil, "room-full"
+		end
+	end
 	local view, reason = self.registry:join(roomId, player.UserId, role, player.DisplayName or player.Name)
+	if view then
+		self:DropReservation(player.UserId)
+	end
 	if view and role == "spectator" then
 		-- A watcher of a running room starts receiving that room's match right away.
 		local session = self.sessions:Get(roomId)
@@ -179,6 +197,88 @@ function RoomManager:Leave(player)
 	return self.registry:leave(roomId, player.UserId)
 end
 
+-- Seats kept in a room for players other than `exceptUserId`.
+function RoomManager:ReservedCount(roomId, exceptUserId)
+	local count = 0
+	local now = self.now()
+	for userId, entry in pairs(self.reservations) do
+		local session = entry.roomId == roomId and self.sessions:Get(roomId)
+		if session and userId ~= exceptUserId and now < entry.expires and session:HasReservation(userId) then
+			count += 1
+		end
+	end
+	return count
+end
+
+function RoomManager:DropReservation(userId)
+	local entry = self.reservations[userId]
+	if not entry then
+		return
+	end
+	self.reservations[userId] = nil
+	local session = self.sessions:Get(entry.roomId)
+	if session then
+		session:ReleaseReservation(userId)
+		-- The room list shows the seat as free again.
+		self:SetRoomInfo(entry.roomId, {})
+	end
+end
+
+-- The player's connection is gone. The seat they held in a running room is kept for a while and the
+-- rest is an ordinary departure, so the match carries on (bots cover as the balance asks).
+function RoomManager:Disconnect(player)
+	local roomId = self.registry:getRoomIdForPlayer(player.UserId)
+	if not roomId then
+		return false
+	end
+	local room = self.registry:get(roomId)
+	local session = self.sessions:Get(roomId)
+	local team = session and session:TeamOf(player)
+	local kept = room ~= nil and room.status == "active" and team ~= nil and session:ReserveSeat(player)
+	if kept then
+		self.reservations[player.UserId] = { roomId = roomId, team = team, expires = self.now() + self.reserveSeconds }
+	end
+	self:Leave(player)
+	if kept then
+		self:SetRoomInfo(roomId, {})
+	end
+	return kept == true
+end
+
+-- What a returning player can take back: { roomId, name, team, seconds }, or nil.
+function RoomManager:Reservation(player)
+	local entry = self.reservations[player.UserId]
+	if not entry then
+		return nil
+	end
+	local room = self.registry:get(entry.roomId)
+	local session = self.sessions:Get(entry.roomId)
+	local left = entry.expires - self.now()
+	if not room or room.status ~= "active" or not session or left <= 0 or not session:HasReservation(player.UserId) then
+		self:DropReservation(player.UserId)
+		return nil
+	end
+	return { roomId = entry.roomId, name = room.name, team = entry.team, seconds = math.ceil(left) }
+end
+
+-- Registers a returning player in their room again; the seat itself is taken by the normal join that
+-- follows. Identity is the server's player, and the match must still be the one that was left.
+function RoomManager:Resume(player)
+	if busyElsewhere(self, player) then
+		return nil, "already-in-match"
+	end
+	local offer = self:Reservation(player)
+	if not offer then
+		return nil, "reservation-expired"
+	end
+	local view, reason = self.registry:join(offer.roomId, player.UserId, "player", player.DisplayName or player.Name)
+	if view then
+		view.resumeTeam = offer.team
+		view.theme = self:Theme(offer.roomId)
+	end
+	return view, reason
+end
+
 -- True when this player may take a seat in the given room's match: they must be a registered *player*
 -- (not a spectator) of a room that is still waiting or active.
 function RoomManager:CanSeat(player, roomId)
@@ -220,8 +320,15 @@ function RoomManager:Step(dt)
 	self.sinceMaintenance = 0
 	self.registry:prune()
 	local now = self.now()
+	for userId, entry in pairs(table.clone(self.reservations)) do
+		local room = self.registry:get(entry.roomId)
+		if now >= entry.expires or not room or room.status ~= "active" then
+			self:DropReservation(userId)
+		end
+	end
 	for _, room in ipairs(self.registry:listPublic()) do
-		if room.status == "active" and room.playerCount == 0 then
+		-- A room someone may still come back to is not empty yet.
+		if room.status == "active" and room.playerCount == 0 and self:ReservedCount(room.id) == 0 then
 			local since = self.emptySince[room.id]
 			if not since then
 				self.emptySince[room.id] = now

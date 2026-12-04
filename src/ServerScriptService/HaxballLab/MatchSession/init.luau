@@ -79,6 +79,9 @@ function MatchSession.new(config)
 	local participants = {}
 	-- Watchers: receive this match's traffic, hold no slot and can never send input.
 	local spectators = {}
+	-- Seats kept for players who lost their connection: userId -> { slot, team, matchId }. A bot may
+	-- cover the slot meanwhile; no other human may take it.
+	local reserved = {}
 	local lastKick = false
 	local facingX, facingY = 1, 0
 	local controlledPlayer = nil
@@ -278,7 +281,7 @@ function MatchSession.new(config)
 	-- Team colours follow the votes of the players on the pitch. A tie keeps the colours already in
 	-- play (a join or leave must not reshuffle them); only the first draw is random.
 	local function publishTeamTheme()
-		if next(slotUserIds) == nil then
+		if next(slotUserIds) == nil and next(reserved) == nil then
 			sessionTheme = nil -- nobody is voting: back to the default look
 			if hooks.onThemeChanged then hooks.onThemeChanged(session, nil) end
 			return
@@ -301,17 +304,36 @@ function MatchSession.new(config)
 	local function assignMatchSlot(player, preferredTeam)
 		local existing = playerUserSlots[player.UserId]
 		if existing then return existing end
+		local own = reserved[player.UserId]
+		if own and own.matchId ~= matchId then
+			reserved[player.UserId], own = nil, nil
+		end
+		local held, occupied = {}, table.clone(slotUserIds)
+		for userId, seat in pairs(reserved) do
+			if userId ~= player.UserId and seat.matchId == matchId then
+				held[seat.slot] = true
+				occupied[seat.slot] = occupied[seat.slot] or userId
+			end
+		end
 		-- A human replaces a bot in the selected team before an empty slot is used.
-		local botSlot
-		if preferredTeam then
+		local botSlot, ownFree
+		if own then
+			preferredTeam = own.team
+			if slotBotIds[own.slot] then
+				botSlot = own.slot
+			elseif slotUserIds[own.slot] == nil then
+				ownFree = own.slot
+			end
+		end
+		if preferredTeam and not botSlot and not ownFree then
 			local first = preferredTeam == "red" and 1 or StadiumProfile2D.PlayersPerTeam + 1
 			local last = first + StadiumProfile2D.PlayersPerTeam - 1
 			for slot = first, last do
-				if slotBotIds[slot] then botSlot = slot break end
+				if slotBotIds[slot] and not held[slot] then botSlot = slot break end
 			end
 		end
-		local slot = botSlot or RosterAllocator.nextSlot(
-			slotUserIds, StadiumProfile2D.PlayerCount, StadiumProfile2D.PlayersPerTeam, preferredTeam
+		local slot = botSlot or ownFree or RosterAllocator.nextSlot(
+			occupied, StadiumProfile2D.PlayerCount, StadiumProfile2D.PlayersPerTeam, preferredTeam
 		)
 		if not slot then return nil end
 		if botSlot then
@@ -330,6 +352,7 @@ function MatchSession.new(config)
 		-- the player must not be left as a phantom participant who can never receive a snapshot.
 		RosterAllocator.activate(playerDisc, player.UserId)
 		playerDisc.isBot = false
+		reserved[player.UserId] = nil
 		playerUserSlots[player.UserId] = slot
 		slotUserIds[slot] = player.UserId
 		participants[player.UserId] = player
@@ -581,6 +604,7 @@ function MatchSession.new(config)
 	local LOBBY_RETURN_TICKS = 360
 	local lobbyReturnAt, lobbyReturnResult = nil, nil
 	local function sendHumansToLobby(result)
+		table.clear(reserved)
 		for userId, player in pairs(table.clone(participants)) do
 			releaseMatchSlot(player)
 			teamPreferences[userId] = nil
@@ -1405,7 +1429,7 @@ function MatchSession.new(config)
 		if destroyed then
 			return
 		end
-		if not debugEnabled and next(participants) == nil and next(spectators) == nil then
+		if not debugEnabled and next(participants) == nil and next(spectators) == nil and next(reserved) == nil then
 			if not idle then
 				idle = true
 				newState(false, false, false, true)
@@ -1810,6 +1834,26 @@ function MatchSession.new(config)
 		return matchId
 	end
 
+	-- Keeps the seat this player holds right now, to be taken back with a normal join. Call it
+	-- before the seat is released. Returns false when there is no seat or the match is over.
+	function session:ReserveSeat(player)
+		local slot = playerUserSlots[player.UserId]
+		if destroyed or not slot or matchState.phase == "finished" then
+			return false
+		end
+		reserved[player.UserId] = { slot = slot, team = self:TeamOf(player), matchId = matchId }
+		return true
+	end
+
+	function session:HasReservation(userId)
+		local seat = reserved[userId]
+		return seat ~= nil and seat.matchId == matchId
+	end
+
+	function session:ReleaseReservation(userId)
+		reserved[userId] = nil
+	end
+
 	function session:ParticipantCount()
 		local count = 0
 		for _ in pairs(participants) do
@@ -1960,6 +2004,7 @@ function MatchSession.new(config)
 			end
 		end
 		destroyed = true
+		table.clear(reserved)
 		for slot in pairs(table.clone(slotBotIds)) do
 			botController:RemoveBot(slot)
 		end

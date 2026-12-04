@@ -591,7 +591,7 @@ local function handleRoomRequest(player, kind, a, b)
     local now = os.clock()
     -- List and preview requests are spaced apart from orders: opening the browser and pressing a button
     -- right away must not lose the press.
-    local bucket = (kind == "roomList" or kind == "roomWatch") and kind or "order"
+    local bucket = (kind == "roomList" or kind == "roomWatch" or kind == "roomReservation") and kind or "order"
     local times = roomActionAt[player] or {}
     roomActionAt[player] = times
     if now - (times[bucket] or -100) < ROOM_ACTION_COOLDOWN then
@@ -642,6 +642,15 @@ local function handleRoomRequest(player, kind, a, b)
     elseif kind == "roomWatch" then
         -- Looking is not joining: no seat, no membership, no match traffic. nil stops it.
         roomWatchers[player] = type(a) == "string" and a or nil
+    elseif kind == "roomReservation" then
+        controlRemote:FireClient(player, "roomReservation", roomManager:Reservation(player) or false)
+    elseif kind == "roomResume" then
+        local view, reason = roomManager:Resume(player)
+        if view then
+            setRoomAttribute(player.UserId, view.id)
+            player:SetAttribute("SimpleSoccerRoomTheme", view.theme)
+        end
+        reply("resume", view ~= nil, view or reason)
     elseif kind == "roomTeam" then
         local view, reason = roomManager:SetTeam(player, a)
         reply("team", view ~= nil, view or reason)
@@ -715,7 +724,7 @@ Players.PlayerRemoving:Connect(function(player)
     roomSubscribers[player] = nil
     roomWatchers[player] = nil
     roomActionAt[player] = nil
-    roomManager:ForgetPlayer(player)
+    roomManager:Disconnect(player)
     manager:ForgetPlayer(player)
 end)
 
@@ -740,7 +749,7 @@ end)
 -- join: the optional fourth argument names a room; without it the default match is used.
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, roomId)
     if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"
-        or kind == "roomTeam" or kind == "roomWatch" then
+        or kind == "roomTeam" or kind == "roomWatch" or kind == "roomReservation" or kind == "roomResume" then
         handleRoomRequest(player, kind, nonce, preference)
         return
     end
