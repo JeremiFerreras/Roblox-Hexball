@@ -1782,6 +1782,19 @@ function MatchSession.new(config)
 		return playerUserSlots[player.UserId]
 	end
 
+	-- "red" / "blue" for the seat this player holds right now, nil when they hold none.
+	function session:TeamOf(player)
+		local slot = playerUserSlots[player.UserId]
+		if not slot then
+			return nil
+		end
+		return slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
+	end
+
+	function session:MatchId()
+		return matchId
+	end
+
 	function session:ParticipantCount()
 		local count = 0
 		for _ in pairs(participants) do
