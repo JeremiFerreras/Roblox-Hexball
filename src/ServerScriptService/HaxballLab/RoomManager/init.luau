@@ -26,6 +26,7 @@ function RoomManager.new(options)
 		emptyGrace = options.emptyGrace or DEFAULT_EMPTY_GRACE,
 		onChanged = options.onChanged,
 		emptySince = {}, -- room id -> time the room became empty of players
+		info = {}, -- room id -> { roster = counts, theme = name } published by the room's session
 		sinceMaintenance = 0,
 	}, RoomManager)
 	self.registry = options.registryModule.new({
@@ -43,6 +44,9 @@ function RoomManager.new(options)
 			if kind == "removed" or kind == "finished" then
 				self.emptySince[view.id] = nil
 			end
+			if kind == "removed" then
+				self.info[view.id] = nil
+			end
 			if self.onChanged then
 				self.onChanged(kind, view)
 			end
@@ -55,8 +59,36 @@ function RoomManager:Registry()
 	return self.registry
 end
 
+local function withInfo(self, view)
+	local info = self.info[view.id]
+	view.roster = info and info.roster and table.clone(info.roster) or nil
+	view.theme = info and info.theme or nil
+	return view
+end
+
 function RoomManager:List()
-	return self.registry:listPublic()
+	local list = self.registry:listPublic()
+	for _, view in ipairs(list) do
+		withInfo(self, view)
+	end
+	return list
+end
+
+-- A room's session reports its team sizes / colour theme; they travel with the room view (never as
+-- global attributes of the default match) and the live list is refreshed.
+function RoomManager:SetRoomInfo(roomId, patch)
+	local info = self.info[roomId]
+	if not info then
+		info = {}
+		self.info[roomId] = info
+	end
+	for key, value in pairs(patch) do
+		info[key] = value
+	end
+	local view = self.registry:get(roomId)
+	if view and self.onChanged then
+		self.onChanged("info", withInfo(self, view))
+	end
 end
 
 function RoomManager:RoomOf(player)
