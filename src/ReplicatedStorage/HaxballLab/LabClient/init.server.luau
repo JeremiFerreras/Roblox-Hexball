@@ -1505,7 +1505,14 @@ else
         getTeamPreference = function()
             return settingsModel:getTeamPreference()
         end,
+        onSpectate = function(roomId, name)
+            roomClient.openPitch(roomId, name)
+        end,
         onJoin = function(team, preference)
+            -- A new seat starts from a clean stream: nothing left over from another match may win.
+            if not ownSlot then
+                roomClient.resetStream()
+            end
             -- A player registered in a public room (the server sets this attribute) takes a seat in that
             -- room's match; without it the request goes to the default match as before.
             controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))
@@ -1728,10 +1735,8 @@ end
 
 -- The match is over: the server took us out of it. Drop the match view and show the shared waiting
 -- room, where the team plates are the way back in.
-returnToLobby = function(result)
-	if ownSlot == nil and mainMenu then
-		return
-	end
+-- Forgets everything about the match on screen; the next state received starts from scratch.
+roomClient.resetStream = function()
 	ownSlot, latest, bootstrap = nil, nil, nil
 	lastAuthorityAt = 0
 	table.clear(delayedInputQueue)
@@ -1739,6 +1744,19 @@ returnToLobby = function(result)
 	resetInputs(nil, nil, 0)
 	presentation = SnapshotBuffer.new()
 	prediction = NetPrediction.new()
+	cameraFocus = nil
+end
+
+returnToLobby = function(result)
+	if ownSlot == nil and mainMenu then
+		return
+	end
+	local watched = roomClient.watching
+	roomClient.watching = nil
+	if roomClient.bar then
+		roomClient.bar:hide()
+	end
+	roomClient.resetStream()
 	if stadiumRenderer and stadiumRenderer.gui then
 		stadiumRenderer.gui.Enabled = false
 	end
@@ -1764,15 +1782,78 @@ returnToLobby = function(result)
 		notice = "GANA " .. string.upper(teamName(result.winner)) .. " " .. tostring(result.red or 0) .. " - "
 			.. tostring(result.blue or 0) .. " · " .. notice
 	end
-	if mainMenu then
-		mainMenu:showLobby(notice)
+	if watched and not result.winner and not result.draw then
+		notice = "La partida que mirabas terminó · " .. notice
 	end
+	if mainMenu then
+		if result.stopped then
+			mainMenu:showBrowser()
+		else
+			mainMenu:showLobby(notice)
+		end
+	end
+end
+
+-- Watching a match: the same pitch and scoreboard as playing, with no seat and no controls. The
+-- server only ever sends state here; input is never read while ownSlot is nil.
+roomClient.openPitch = function(roomId, name)
+	if not mainMenu or ownSlot then
+		return
+	end
+	if not roomClient.bar then
+		roomClient.bar = require(lab:WaitForChild("SpectatorBar")).new({
+			playerGui = player:WaitForChild("PlayerGui"),
+			palette = require(lab:WaitForChild("MainMenu")).Palette,
+			onStop = function()
+				-- The order is retried from the frame loop if it cannot be sent yet.
+				roomClient.leaveWanted = true
+				returnToLobby({ stopped = true })
+			end,
+		})
+	end
+	roomClient.resetStream()
+	roomClient.watching = roomId
+	nextPingAt = 0
+	local closingMenu = mainMenu
+	mainMenu = nil
+	closingMenu:close(function()
+		if roomClient.watching ~= roomId then
+			return
+		end
+		if hubPresentation then hubPresentation:setActive(false) end
+		pcall(function() RunService:Set3dRenderingEnabled(false) end)
+		if stadiumRenderer and stadiumRenderer.gui then
+			stadiumRenderer.gui.Enabled = true
+		end
+		if matchHud then
+			matchHud.Enabled = true
+		end
+		if touchControls then
+			touchControls:setEnabled(false)
+			pcall(function()
+				player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+			end)
+		end
+		roomClient.bar:show(name)
+	end)
 end
 
 RunService.RenderStepped:Connect(function(dt)
 	local move = readMove()
 	local kick = readKick()
 	local now = os.clock()
+	if roomClient.leaveWanted and (not roomClient.model.spectating or roomClient.net:leave()) then
+		roomClient.leaveWanted = false
+	end
+	if roomClient.watching then
+		-- A missing or stale picture is asked for again, once a second, until it arrives.
+		local stale = not latest or now - lastAuthorityAt > 1.5
+		roomClient.bar:setStale(stale)
+		if stale and now >= nextPingAt then
+			nextPingAt = now + 1
+			controlRemote:FireServer("ready")
+		end
+	end
 	if mainMenu and not ownSlot then
 		mainMenu:update(dt)
 		if lobbyClient then

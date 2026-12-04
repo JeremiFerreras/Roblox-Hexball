@@ -1,7 +1,7 @@
 -- Small live view of a running room, opened with the eye button. It draws the pictures the server sends
 -- (ten a second) and moves every disc and the ball continuously between the last two of them.
 --
--- options: parent, palette, onClose()
+-- options: parent, palette, onClose(), onFull()
 local Kit = require(script.Parent:WaitForChild("RoomBrowserView")).Kit
 local create, round, outline, text, button = Kit.create, Kit.round, Kit.outline, Kit.text, Kit.button
 
@@ -78,7 +78,13 @@ function RoomPreviewView.new(options)
 	outline(self.ball, palette.buttonText, 0, 1.5)
 	self.ball.Visible = false
 
-	local close = button(panel, "PreviewClose", "VOLVER A LAS SALAS", 0.5, 0.915, 0.6, 0.11, palette, "quiet", 16)
+	local full = button(panel, "PreviewFull", "VER PARTIDO COMPLETO", 0.7, 0.915, 0.48, 0.11, palette, "primary", 16)
+	full.Activated:Connect(function()
+		if options.onFull then
+			options.onFull()
+		end
+	end)
+	local close = button(panel, "PreviewClose", "VOLVER", 0.24, 0.915, 0.36, 0.11, palette, "quiet", 16)
 	close.Activated:Connect(function()
 		if options.onClose then
 			options.onClose()

@@ -608,6 +608,12 @@ function MainMenu:_buildRooms()
 		onClose = function()
 			self:_stopWatching()
 		end,
+		onFull = function()
+			-- Watching the whole match is a membership of the room, without a seat.
+			if model.watching and net:join(model.watching, "spectator") then
+				self:_stopWatching()
+			end
+		end,
 	})
 	self.waiting = self.options.RoomWaitingView.new({
 		parent = page,
@@ -716,6 +722,12 @@ function MainMenu:_updateRooms(dt)
 	end
 	if self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout()) then
 		self:_renderRooms()
+	end
+	local watched = model:takeSpectate()
+	if watched and self.options.onSpectate then
+		local room = model:room(watched)
+		self.options.onSpectate(watched, room and room.name)
+		return
 	end
 	local entry = model:takeEntry()
 	if entry then
