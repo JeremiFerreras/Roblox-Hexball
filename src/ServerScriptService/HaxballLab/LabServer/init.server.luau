@@ -592,7 +592,10 @@ local function handleRoomRequest(player, kind, a, b)
         roomSubscribers[player] = true
         pushRoomList(player)
     elseif kind == "roomCreate" then
-        local view, reason = roomManager:Create(player, type(a) == "string" and a or nil)
+        -- Room names are shown to other players, so text typed by a client is never used here (it would
+        -- need Roblox's text filter first). The name comes from the already moderated display name.
+        local roomName = "Sala de " .. tostring(player.DisplayName or player.Name)
+        local view, reason = roomManager:Create(player, #roomName <= 28 and roomName or nil)
         if view then
             setRoomAttribute(player.UserId, view.id)
         end
