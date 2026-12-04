@@ -437,6 +437,8 @@ local MatchAudioEvents = require(script.Parent:WaitForChild("MatchAudioEvents"))
 local LabRegression = require(script.Parent:WaitForChild("LabRegression"))
 local MatchSession = require(script.Parent:WaitForChild("MatchSession"))
 local MatchSessionManager = require(script.Parent:WaitForChild("MatchSessionManager"))
+local RoomManager = require(script.Parent:WaitForChild("RoomManager"))
+local PublicRoomRegistry = require(script.Parent:WaitForChild("PublicRoomRegistry"))
 local debugState = script.Parent:WaitForChild("DebugState")
 
 Players.CharacterAutoLoads = false
@@ -469,6 +471,7 @@ local sessionRemotes = {
 }
 
 local manager
+local roomManager
 
 local function buildSession(id, overrides)
     local isPrimary = overrides.isPrimary == true
@@ -506,6 +509,11 @@ local function buildSession(id, overrides)
             onMemberJoined = function(player, session)
                 manager:MemberJoined(player, session)
             end,
+            onMatchFinished = function(session, result)
+                if roomManager then
+                    roomManager:OnMatchFinished(session, result)
+                end
+            end,
             onMemberLeft = function(player, session)
                 if not session.isPrimary then
                     player:SetAttribute("SimpleSoccerRoomTheme", nil)
@@ -520,6 +528,94 @@ end
 manager = MatchSessionManager.new({ factory = buildSession, maxSessions = 5, primaryId = "main" })
 MatchSessionManager.Current = manager
 manager:Create("main", {})
+
+-- Public rooms: registry (who is where, lifecycle) joined to the sessions. Players that subscribed
+-- through "roomList" get the list again whenever any room changes.
+local roomSubscribers = {}
+local roomActionAt = {}
+local ROOM_ACTION_COOLDOWN = 0.3
+
+local function setRoomAttribute(userId, roomId)
+    for _, candidate in Players:GetPlayers() do
+        if candidate.UserId == userId then
+            candidate:SetAttribute("SimpleSoccerRoomId", roomId)
+            break
+        end
+    end
+end
+
+local function pushRoomList(player)
+    controlRemote:FireClient(player, "roomList", roomManager:List())
+end
+
+roomManager = RoomManager.new({
+    registryModule = PublicRoomRegistry,
+    sessions = manager,
+    onChanged = function(kind, view)
+        if kind == "removed" or kind == "finished" then
+            for _, member in ipairs(view.members) do
+                setRoomAttribute(member.userId, nil)
+            end
+        end
+        for subscriber in pairs(roomSubscribers) do
+            if subscriber.Parent then
+                pushRoomList(subscriber)
+            else
+                roomSubscribers[subscriber] = nil
+            end
+        end
+    end,
+})
+RoomManager.Current = roomManager
+
+-- Room requests from a menu client. Every answer is one "roomResult" with ok/reason and the room view.
+local function handleRoomRequest(player, kind, a, b)
+    local now = os.clock()
+    if now - (roomActionAt[player] or -100) < ROOM_ACTION_COOLDOWN then
+        return
+    end
+    roomActionAt[player] = now
+    local function reply(action, ok, reasonOrView)
+        controlRemote:FireClient(player, "roomResult", {
+            action = action,
+            ok = ok == true,
+            reason = ok and nil or reasonOrView,
+            room = ok and reasonOrView or nil,
+        })
+    end
+    if kind == "roomList" then
+        roomSubscribers[player] = true
+        pushRoomList(player)
+    elseif kind == "roomCreate" then
+        local view, reason = roomManager:Create(player, type(a) == "string" and a or nil)
+        if view then
+            setRoomAttribute(player.UserId, view.id)
+        end
+        reply("create", view ~= nil, view or reason)
+    elseif kind == "roomJoin" then
+        if type(a) ~= "string" or (b ~= nil and b ~= "player" and b ~= "spectator") then
+            reply("join", false, "invalid")
+            return
+        end
+        local view, reason = roomManager:Join(player, a, b)
+        if view then
+            setRoomAttribute(player.UserId, view.id)
+        end
+        reply("join", view ~= nil, view or reason)
+    elseif kind == "roomLeave" then
+        local ok, reason = roomManager:Leave(player)
+        setRoomAttribute(player.UserId, nil)
+        reply("leave", ok, ok and { id = nil } or reason)
+    elseif kind == "roomStart" then
+        local roomId = roomManager:RoomOf(player)
+        if not roomId then
+            reply("start", false, "not-in-room")
+            return
+        end
+        local view, reason = roomManager:Start(player, roomId)
+        reply("start", view ~= nil, view or reason)
+    end
+end
 
 local adminGrantAt = {}
 local function handleAdminChatCommand(player, message)
@@ -577,6 +673,9 @@ Players.PlayerRemoving:Connect(function(player)
     if walletProfile and walletProfile.player == player then
         walletProfile.player = nil
     end
+    roomSubscribers[player] = nil
+    roomActionAt[player] = nil
+    roomManager:ForgetPlayer(player)
     manager:ForgetPlayer(player)
 end)
 
@@ -600,7 +699,19 @@ end)
 
 -- join: the optional fourth argument names a room; without it the default match is used.
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, roomId)
+    if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart" then
+        handleRoomRequest(player, kind, nonce, preference)
+        return
+    end
     if kind == "join" then
+        -- Seats in a room's match are only for registered players of that room.
+        if roomId ~= nil and type(roomId) == "string" and not manager:SessionOf(player) then
+            local allowed = roomManager:CanSeat(player, roomId)
+            if not allowed then
+                controlRemote:FireClient(player, "invalid")
+                return
+            end
+        end
         local session = manager:ResolveForJoin(player, roomId)
         if not session then
             controlRemote:FireClient(player, "invalid")
@@ -626,6 +737,7 @@ end
 
 RunService.Heartbeat:Connect(function(dt)
     manager:Step(dt)
+    roomManager:Step(dt)
 end)
 
 -- Signal readiness only after the complete server loop and join listener are registered.
