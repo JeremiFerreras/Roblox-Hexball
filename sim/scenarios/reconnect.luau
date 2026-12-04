@@ -69,6 +69,63 @@ function Scenario.run(sim)
 	sim:check("reconnect: the reservation is used up and the bot steps out", view.reservedCount == 0
 		and not session:HasReservation(betoId) and view.playerCount == 2 and (view.roster.blueBots or 0) == 0)
 
+	-- While a seat is kept: a late player takes another one, and a watcher on a phone changes nothing.
+	local matchId = session:MatchId()
+	sim:removePlayer(back)
+	sim:run(1.5)
+	local cami = enter("Cami")
+	press(cami, "PlayButton")
+	press(cami, "JoinButton")
+	sim:tap(cami, "BlueTeam")
+	local latecomerIn = onPitch(cami)
+	sim:check("held: a latecomer joins the same side without taking the kept seat", latecomerIn
+		and Bots.ownSlot(cami) ~= slot and session:TeamOf(cami.serverPlayer) == "blue"
+		and session:HasReservation(betoId),
+		string.format("kept %s, latecomer %s", tostring(slot), tostring(latecomerIn and Bots.ownSlot(cami))))
+
+	local dan = enter("Dan", { viewport = { 844, 390 }, touch = true, inset = 58 })
+	press(dan, "PlayButton")
+	press(dan, "WatchButton")
+	press(dan, "PreviewFull")
+	sim:run(2)
+	sim:screenshot(dan, "03-observando-movil")
+	local stop = sim:findGui(dan, "StopWatching")
+	local touch = sim:findGui(dan, "SimpleSoccerTouch")
+	local touchShown = false
+	for _, child in ipairs(touch and touch:GetChildren() or {}) do
+		if child:IsA("GuiObject") and child.Visible then
+			touchShown = true
+		end
+	end
+	sim:check("held: a phone watcher gets the way out and no match controls",
+		sim:findGui(dan, "SimpleSoccerSpectator").Enabled == true and stop.AbsoluteSize.Y >= 28 and not touchShown,
+		string.format("button %.0f px, controls %s", stop.AbsoluteSize.Y, tostring(touchShown)))
+	local danPlayer = dan.serverPlayer
+	sim:removePlayer(dan)
+	sim:run(1)
+	view = rooms:List()[1]
+	sim:check("disconnect: a watcher who drops leaves nothing behind", view.spectatorCount == 0
+		and view.reservedCount == 1 and not session:IsSpectator(danPlayer))
+
+	back = enter("Beto", { userId = betoId })
+	press(back, "ResumeButton")
+	sim:check("reconnect: the kept seat is still theirs after others came and went",
+		onPitch(back) and Bots.ownSlot(back) == slot and session:MatchId() == matchId)
+
+	-- Leaving on purpose keeps nothing; dropping again and picking the other side is honoured.
+	rooms:Leave(cami.serverPlayer)
+	sim:removePlayer(cami)
+	sim:removePlayer(back)
+	sim:run(1.5)
+	back = enter("Beto", { userId = betoId })
+	press(back, "PlayButton")
+	press(back, "JoinButton")
+	sim:tap(back, "RedTeam")
+	sim:check("reconnect: choosing the other side instead is honoured", onPitch(back)
+		and session:TeamOf(back.serverPlayer) == "red" and not session:HasReservation(betoId)
+		and rooms:List()[1].reservedCount == 0,
+		tostring(session:TeamOf(back.serverPlayer)))
+
 	-- Nobody left on the pitch: the match waits for its players well past the empty-room grace.
 	local anaId, anaSlot = ana.userId, Bots.ownSlot(ana)
 	sim:removePlayer(ana)
@@ -79,6 +136,7 @@ function Scenario.run(sim)
 	sim:check("disconnect: a match everyone dropped from is kept and not restarted", view ~= nil
 		and view.status == "active" and view.reservedCount == 2 and session:Tick() > tick + 1200,
 		string.format("ticks %d -> %d", tick, session:Tick()))
+	sim:check("disconnect: it is still the same match", session:MatchId() == matchId)
 	local again = enter("Ana", { userId = anaId, viewport = { 390, 844 }, touch = true, inset = 58 })
 	sim:screenshot(again, "03-oferta-movil")
 	press(again, "ResumeButton")
@@ -103,6 +161,17 @@ function Scenario.run(sim)
 		end
 	end
 	sim:check("expiry: an abandoned match is closed", ended and sessions:Get(roomId) == nil)
+
+	-- A waiting room holds nothing for anyone: there is no match to come back to.
+	local eli = enter("Eli")
+	press(eli, "PlayButton")
+	press(eli, "CreateButton")
+	local eliId, eliRoom = eli.userId, rooms:RoomOf(eli.serverPlayer)
+	sim:removePlayer(eli)
+	sim:run(1.5)
+	local returned = enter("Eli", { userId = eliId })
+	sim:check("waiting: dropping from a waiting room keeps no seat", eliRoom ~= nil
+		and rooms:Registry():get(eliRoom) == nil and not offered(returned))
 end
 
 return Scenario
