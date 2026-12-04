@@ -186,6 +186,31 @@ function MatchSession.new(config)
 		end
 	end
 
+	-- A small read-only picture of the running match for the room browser: positions normalised to the
+	-- stadium bounds (-1..1), score and clock. It carries no input, slot or account data.
+	local function preview()
+		local bounds = StadiumProfile2D.Bounds
+		local discs = {}
+		for slot, disc in ipairs(state.players or {}) do
+			if disc.ownerUserId ~= nil then
+				table.insert(discs, {
+					slot = slot,
+					team = disc.team,
+					x = disc.x / bounds.halfWidth,
+					y = disc.y / bounds.halfHeight,
+				})
+			end
+		end
+		return {
+			phase = matchState.phase,
+			red = state.score.red,
+			blue = state.score.blue,
+			seconds = math.floor((localMatch and localMatch.elapsedTicks or 0) / Physics2D.Config.tickRate),
+			ball = { x = state.ball.x / bounds.halfWidth, y = state.ball.y / bounds.halfHeight },
+			discs = discs,
+		}
+	end
+
 	local function sendStadiumSync(player)
 		publishStadiumEvent("matchSync", {
 			phase = matchState.phase,
@@ -975,6 +1000,13 @@ function MatchSession.new(config)
 			recording = recording,
 			historySamples = historyCount,
 		}
+	end
+
+	function session:Preview()
+		if destroyed then
+			return nil
+		end
+		return preview()
 	end
 
 	-- Control channel requests (join / ready / ping) from a player who belongs to, or wants to

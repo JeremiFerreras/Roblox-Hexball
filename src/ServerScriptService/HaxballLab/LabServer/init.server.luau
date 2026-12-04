@@ -539,6 +539,10 @@ manager:Create("main", {})
 local roomSubscribers = {}
 local roomActionAt = {}
 local ROOM_ACTION_COOLDOWN = 0.3
+-- Browser previews: one watched room per menu player, ten pictures a second.
+local roomWatchers = {}
+local ROOM_PREVIEW_INTERVAL = 0.1
+local sincePreview = 0
 
 local function setRoomAttribute(userId, roomId)
     for _, candidate in Players:GetPlayers() do
@@ -614,6 +618,9 @@ local function handleRoomRequest(player, kind, a, b)
         local ok, reason = roomManager:Leave(player)
         setRoomAttribute(player.UserId, nil)
         reply("leave", ok, ok and { id = nil } or reason)
+    elseif kind == "roomWatch" then
+        -- Looking is not joining: no seat, no membership, no match traffic. nil stops it.
+        roomWatchers[player] = type(a) == "string" and a or nil
     elseif kind == "roomTeam" then
         local view, reason = roomManager:SetTeam(player, a)
         reply("team", view ~= nil, view or reason)
@@ -685,6 +692,7 @@ Players.PlayerRemoving:Connect(function(player)
         walletProfile.player = nil
     end
     roomSubscribers[player] = nil
+    roomWatchers[player] = nil
     roomActionAt[player] = nil
     roomManager:ForgetPlayer(player)
     manager:ForgetPlayer(player)
@@ -711,7 +719,7 @@ end)
 -- join: the optional fourth argument names a room; without it the default match is used.
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, roomId)
     if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"
-        or kind == "roomTeam" then
+        or kind == "roomTeam" or kind == "roomWatch" then
         handleRoomRequest(player, kind, nonce, preference)
         return
     end
@@ -750,6 +758,21 @@ end
 RunService.Heartbeat:Connect(function(dt)
     manager:Step(dt)
     roomManager:Step(dt)
+    sincePreview += dt
+    if sincePreview >= ROOM_PREVIEW_INTERVAL then
+        sincePreview %= ROOM_PREVIEW_INTERVAL
+        for watcher, roomId in pairs(roomWatchers) do
+            if manager:SessionOf(watcher) then
+                roomWatchers[watcher] = nil
+            else
+                local picture = roomManager:Preview(roomId)
+                if not picture then
+                    roomWatchers[watcher] = nil
+                end
+                controlRemote:FireClient(watcher, "roomPreview", picture or { id = roomId, closed = true })
+            end
+        end
+    end
 end)
 
 -- Signal readiness only after the complete server loop and join listener are registered.

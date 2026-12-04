@@ -74,6 +74,21 @@ function RoomManager:List()
 	return list
 end
 
+-- Live picture of a running room for someone looking at the browser; nil when there is nothing to show.
+function RoomManager:Preview(roomId)
+	local room = self.registry:get(roomId)
+	local session = room and room.status == "active" and self.sessions:Get(roomId)
+	if not session then
+		return nil
+	end
+	local picture = session:Preview()
+	if picture then
+		picture.id = roomId
+		picture.theme = self.info[roomId] and self.info[roomId].theme or nil
+	end
+	return picture
+end
+
 -- A room's session reports its team sizes / colour theme; they travel with the room view (never as
 -- global attributes of the default match) and the live list is refreshed.
 function RoomManager:SetRoomInfo(roomId, patch)
