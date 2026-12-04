@@ -29,6 +29,9 @@ RoomBrowserModel.Reasons = {
 	["invalid-player"] = "Petición no válida.",
 	["id-unavailable"] = "No se pudo crear la sala. Inténtalo de nuevo.",
 	["room-not-waiting"] = "La partida ya empezó.",
+	["team-full"] = "Ese equipo ya está completo.",
+	["invalid-team"] = "Petición no válida.",
+	["not-a-member"] = "Ya no estás en esa sala.",
 }
 local GENERIC_ERROR = "No se pudo completar la acción."
 
@@ -46,8 +49,11 @@ end
 
 local STATUS_TEXT = { waiting = "EN ESPERA", active = "JUGANDO" }
 
-function RoomBrowserModel.new()
+-- userId: the local player's id; with it, membership follows the member lists the server sends.
+function RoomBrowserModel.new(userId)
 	return setmetatable({
+		userId = userId,
+		entry = nil, -- { roomId, team } once my waiting room has started, until a screen takes it
 		rooms = {},
 		myRoomId = nil,
 		message = nil,
@@ -58,12 +64,36 @@ end
 
 function RoomBrowserModel:subscribe(callback)
 	table.insert(self.listeners, callback)
+	return function()
+		local index = table.find(self.listeners, callback)
+		if index then
+			table.remove(self.listeners, index)
+		end
+	end
 end
 
 function RoomBrowserModel:_changed()
 	for _, callback in ipairs(self.listeners) do
 		callback(self)
 	end
+end
+
+local function findRoom(rooms, roomId)
+	for _, room in ipairs(rooms) do
+		if room.id == roomId then
+			return room
+		end
+	end
+	return nil
+end
+
+local function memberOf(room, userId)
+	for _, member in ipairs(room and room.members or {}) do
+		if member.userId == userId then
+			return member
+		end
+	end
+	return nil
 end
 
 function RoomBrowserModel:applyList(list)
@@ -75,19 +105,29 @@ function RoomBrowserModel:applyList(list)
 			end
 		end
 	end
+	local before = self.myRoomId and findRoom(self.rooms, self.myRoomId)
 	self.rooms = rooms
 	-- The server is the authority: a room that disappeared also ends our membership in it.
-	if self.myRoomId then
-		local found = false
+	if self.userId then
+		local mine
 		for _, room in ipairs(rooms) do
-			if room.id == self.myRoomId then
-				found = true
-				break
+			if memberOf(room, self.userId) then
+				mine = room.id
 			end
 		end
-		if not found then
-			self.myRoomId = nil
+		self.myRoomId = mine
+	elseif self.myRoomId and not findRoom(rooms, self.myRoomId) then
+		self.myRoomId = nil
+	end
+	local now = self.myRoomId and findRoom(rooms, self.myRoomId)
+	if now and now.status == "active" and before and before.id == now.id and before.status == "waiting" then
+		local member = memberOf(now, self.userId)
+		if member and member.role == "player" then
+			self.entry = { roomId = now.id, team = member.team }
 		end
+	end
+	if self.entry and self.entry.roomId ~= self.myRoomId then
+		self.entry = nil
 	end
 	self:_changed()
 end
@@ -109,13 +149,81 @@ function RoomBrowserModel:applyResult(result)
 		self.message = nil
 		if result.action == "create" or result.action == "join" then
 			self.myRoomId = result.room and result.room.id or self.myRoomId
+			-- Joining a match that is already running goes straight to choosing a side.
+			if result.action == "join" and result.room and result.room.status == "active" then
+				local member = memberOf(result.room, self.userId)
+				if not member or member.role == "player" then
+					self.entry = { roomId = result.room.id }
+				end
+			end
 		elseif result.action == "leave" then
 			self.myRoomId = nil
+			self.entry = nil
 		end
 	else
 		self.message = RoomBrowserModel.messageFor(result.reason)
 	end
 	self:_changed()
+end
+
+-- The pending "go to the pitch" request, delivered once: { roomId, team? }.
+function RoomBrowserModel:takeEntry()
+	local entry = self.entry
+	self.entry = nil
+	return entry
+end
+
+function RoomBrowserModel:room(roomId)
+	return findRoom(self.rooms, roomId)
+end
+
+-- What the waiting-room screen draws for the room I am in; nil outside a room.
+function RoomBrowserModel:myRoom()
+	local room = self.myRoomId and findRoom(self.rooms, self.myRoomId)
+	if not room then
+		return nil
+	end
+	local maxPlayers = room.maxPlayers or RoomBrowserModel.MAX_PLAYERS
+	local perTeam = math.ceil(maxPlayers / 2)
+	local teams = { red = {}, blue = {} }
+	local myTeam = nil
+	for _, member in ipairs(room.members or {}) do
+		local seats = member.role == "player" and teams[member.team]
+		if seats and #seats < perTeam then
+			local isYou = member.userId == self.userId
+			if isYou then
+				myTeam = member.team
+			end
+			table.insert(seats, {
+				name = member.displayName or "Jugador",
+				isHost = member.userId == room.ownerUserId,
+				isYou = isYou,
+			})
+		end
+	end
+	local isHost = self.userId ~= nil and room.ownerUserId == self.userId
+	local waiting = room.status ~= "active"
+	local idle = self.pending == nil
+	return {
+		id = room.id,
+		name = room.name or "Sala pública",
+		waiting = waiting,
+		isHost = isHost,
+		hostName = room.ownerName,
+		perTeam = perTeam,
+		teams = teams,
+		myTeam = myTeam,
+		playerCount = room.playerCount or 0,
+		maxPlayers = maxPlayers,
+		spectators = room.spectatorCount or 0,
+		canStart = idle and waiting and isHost,
+		canLeave = idle,
+		canEnter = idle and not waiting,
+		canSwitch = {
+			red = idle and waiting and myTeam ~= "red" and #teams.red < perTeam,
+			blue = idle and waiting and myTeam ~= "blue" and #teams.blue < perTeam,
+		},
+	}
 end
 
 function RoomBrowserModel:liveCount()
@@ -158,7 +266,8 @@ function RoomBrowserModel:rows()
 			theme = room.theme,
 			isMine = isMine,
 			canPlay = not busy and not isMine and self.myRoomId == nil and open > 0,
-			canWatch = not busy and not isMine and self.myRoomId == nil,
+			-- Only a running match has something real to watch.
+			canWatch = not busy and room.status == "active",
 			fullHint = open == 0 and RoomBrowserModel.Reasons["room-full"] or nil,
 		})
 	end

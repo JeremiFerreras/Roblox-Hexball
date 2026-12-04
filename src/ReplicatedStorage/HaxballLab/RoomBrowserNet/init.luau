@@ -66,6 +66,14 @@ function RoomBrowserNet:start()
 	return self:_send("start", "roomStart")
 end
 
+-- Side to take when my waiting room starts.
+function RoomBrowserNet:setTeam(team)
+	if team ~= "red" and team ~= "blue" then
+		return false, "invalid"
+	end
+	return self:_send("team", "roomTeam", team)
+end
+
 -- Call with every Control event the client receives. Returns true when it was a room message.
 function RoomBrowserNet:handle(kind, payload)
 	if kind == "roomList" then

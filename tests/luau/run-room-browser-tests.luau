@@ -31,9 +31,9 @@ check("rows follow the server list", #rows == 2 and rows[1].id == "a" and rows[2
 check("occupancy and status texts are ready to draw", rows[1].occupancy == "3/8" and rows[1].statusText == "EN ESPERA"
 	and rows[2].statusText == "JUGANDO" and rows[1].ownerName == "Ana")
 check("roster text only when the server sent it", rows[1].rosterText == nil and rows[2].rosterText == "4 vs 4")
-check("a room with open slots can be played, a full one cannot, both can be watched",
+check("a room with open slots can be played, a full one cannot, only a running one watched",
 	rows[1].canPlay == true and rows[2].canPlay == false and rows[2].fullHint ~= nil
-		and rows[1].canWatch == true and rows[2].canWatch == true)
+		and rows[1].canWatch == false and rows[2].canWatch == true)
 
 model:applyList({ room("a", "waiting", 1), room("b", "waiting", 1), room("c", "waiting", 1), room("d", "waiting", 1) })
 local allowed, why = model:canCreate()
@@ -98,5 +98,38 @@ check("leave sends roomLeave", net:leave() and sent[6][1] == "roomLeave")
 check("handle consumes room messages and ignores the rest",
 	net:handle("roomList", { room("q", "waiting", 1) }) == true and #net2model.rows(net2model) == 1
 		and net:handle("roomResult", { action = "leave", ok = true }) == true and net:handle("joined", 3) == false)
+
+-- Waiting room and entry to the pitch --------------------------------------------------------------------------
+local function member(userId, team, name)
+	return { userId = userId, role = "player", team = team, displayName = name }
+end
+local mine = Model.new(7)
+local seats = { member(3, "red", "Ana"), member(7, "blue", "Yo") }
+mine:applyList({ room("w", "waiting", 2, { ownerUserId = 3, members = seats }) })
+local view = mine:myRoom()
+check("membership follows the member list", mine.myRoomId == "w" and view ~= nil and view.myTeam == "blue")
+check("the waiting room shows both sides and marks host and me", #view.teams.red == 1 and view.teams.red[1].isHost
+	and view.teams.blue[1].isYou and view.perTeam == 4)
+check("only the host may start; I may switch side", view.canStart == false and view.canSwitch.red == true
+	and view.canSwitch.blue == false)
+mine:applyList({ room("w", "waiting", 1, { ownerUserId = 7, members = { member(7, "blue", "Yo") } }) })
+check("a handed-over host role enables starting", mine:myRoom().canStart == true)
+check("no entry while waiting", mine:takeEntry() == nil)
+mine:applyList({ room("w", "active", 1, { members = { member(7, "blue", "Yo") } }) })
+local entry = mine:takeEntry()
+check("the start of my room asks once for my seat", entry ~= nil and entry.roomId == "w" and entry.team == "blue"
+	and mine:takeEntry() == nil)
+check("a running room I belong to offers re-entry", mine:myRoom().canEnter == true and mine:myRoom().canStart == false)
+mine:applyList({})
+check("a removed room clears the waiting room", mine:myRoom() == nil)
+mine:applyResult({ action = "join", ok = true, room = room("late", "active", 3, { members = { member(7, "red", "Yo") } }) })
+local lateEntry = mine:takeEntry()
+check("joining a running match asks to choose a side", lateEntry ~= nil and lateEntry.roomId == "late" and lateEntry.team == nil)
+local calls = 0
+local off = mine:subscribe(function() calls += 1 end)
+mine:applyList({})
+off()
+mine:applyList({})
+check("a listener can unsubscribe", calls == 1)
 
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))
