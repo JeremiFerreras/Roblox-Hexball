@@ -79,7 +79,15 @@ function RoomManager:Join(player, roomId, role)
 	if busyElsewhere(self, player) then
 		return nil, "already-in-match"
 	end
-	return self.registry:join(roomId, player.UserId, role, player.DisplayName or player.Name)
+	local view, reason = self.registry:join(roomId, player.UserId, role, player.DisplayName or player.Name)
+	if view and role == "spectator" then
+		-- A watcher of a running room starts receiving that room's match right away.
+		local session = self.sessions:Get(roomId)
+		if session then
+			session:AddSpectator(player)
+		end
+	end
+	return view, reason
 end
 
 function RoomManager:Start(player, roomId)
