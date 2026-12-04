@@ -1,8 +1,9 @@
 # Fase 2 — Sesiones de partido independientes
 
 Rama de destino: `Phase-1.-Re-Born-(The-most-Update-branch)`.
-**Estado: sin ejecutar.** Revisión de sintaxis hecha con Lua 5.4 (con adaptaciones para sintaxis Luau); no se han corrido ni
-el build de Studio, ni las suites Luau, ni el simulador. Primero aplica, luego ejecuta `sim/run.py` y los tests.
+**Estado: terminada (verificada en simulador y CI, commit `4854375`).** Build de Studio, tests GUI y los 14 escenarios del
+simulador (incluido `two_sessions`, 43 checks) pasan. Código ya integrado en `src/` (antes era un overlay `.phase2/fase2.zip`).
+Pendiente fuera del simulador: prueba real con varios clientes en Studio (Fase 8).
 
 ## Qué cambia
 | Archivo | Cambio |
@@ -14,11 +15,8 @@ el build de Studio, ni las suites Luau, ni el simulador. Primero aplica, luego e
 | `sim/scenarios/two_sessions.luau` (nuevo) | Dos partidas a la vez: estados, rosters, relojes, balón, tráfico y cierre independientes; límite de sesiones; hooks del registro. |
 | `tools/patch_sim_harness.py` (nuevo) | Parche de una sola vez para `sim/runtime/harness.luau` (ver abajo). |
 
-## Cómo aplicarlo
-1. Copia las carpetas `src/`, `sim/` y `tools/` encima del repo (sobrescribe `LabServer/init.server.luau` e `instance.json`).
-2. `python3 tools/patch_sim_harness.py` (una vez). El harness guardaba solo el *último* partido enlazado y comparaba todos los
-   clientes con un único historial; con dos sesiones daría fallos falsos. El parche no cambia nada si solo hay un partido.
-3. `python3 sim/run.py` y las suites de `tests/luau`. Los 13 escenarios anteriores deben seguir pasando; `two_sessions` es nuevo.
+## Cómo se aplicó
+El overlay se extrajo a `src/`, `sim/` y `tools/` en commits pequeños (`phase2 1/5`–`5/5` más la limpieza del workflow). `tools/patch_sim_harness.py` ya está aplicado sobre `sim/runtime/harness.luau` y se conserva solo como referencia.
 
 ## Reglas de aislamiento que quedan garantizadas por construcción
 - Cada sesión tiene su propia tabla de estado (closure); no hay variables compartidas entre sesiones.
