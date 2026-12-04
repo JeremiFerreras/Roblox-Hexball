@@ -29,7 +29,10 @@ function RoomManager.new(options)
 		sinceMaintenance = 0,
 	}, RoomManager)
 	self.registry = options.registryModule.new({
-		now = self.now,
+		-- Late-bound so a test (or a different clock) can replace RoomManager.now after construction.
+		now = function()
+			return self.now()
+		end,
 		maxPublicRooms = options.maxPublicRooms,
 		maxPlayersPerRoom = options.maxPlayersPerRoom,
 		finishedRetentionSeconds = options.finishedRetentionSeconds,
