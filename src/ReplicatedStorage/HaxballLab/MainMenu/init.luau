@@ -1,4 +1,4 @@
--- Main menu: home page with the live bot showcase, and the team selection page behind "Jugar".
+-- Main menu: Hub home page, the public room browser behind "Jugar" (with its waiting room) and the team page.
 -- Presentation only. The server still decides whether a slot is available.
 local TweenService = game:GetService("TweenService")
 
@@ -6,6 +6,8 @@ local MainMenu = {}
 MainMenu.__index = MainMenu
 
 local JOIN_TIMEOUT = 10
+-- A room order without an answer is given up so the buttons never stay locked.
+local ROOM_TIMEOUT = 6
 -- The server ignores control requests closer than 15 ticks apart.
 local RETRY_COOLDOWN = 0.35
 
@@ -201,7 +203,11 @@ function MainMenu:_buildHubHome()
 	}, Palette.buttonText, 28)
 	outline(self.playButton, Palette.line, 0.45, 1.2)
 	self.playButton.Activated:Connect(function()
-		self:showTeams()
+		if self.rooms then
+			self:showBrowser()
+		else
+			self:showTeams()
+		end
 	end)
 
 	self.lobbyMoney = label(home, "HubWallet", "💵 $0", 0.65, 0.08, 0.12, 0.05,
@@ -540,7 +546,152 @@ function MainMenu:_buildTeams()
 	}, Palette.text, 18)
 	outline(self.backButton, Palette.line, 0.6, 1.2)
 	self.backButton.Activated:Connect(function()
-		self:showHome()
+		if self.roomTarget then
+			self:showBrowser()
+		else
+			self:showHome()
+		end
+	end)
+end
+
+-- "Jugar" leads here: the list of public rooms or, once in one, its waiting room.
+function MainMenu:_buildRooms()
+	local page = frame(self.backdrop, "RoomsPage", 1.5, 0.5, 1, 1, Palette.panel, 0.34)
+	page.Visible = false
+	self.roomsPage = page
+	local net, model = self.rooms.net, self.rooms.model
+	self.browser = self.options.RoomBrowserView.new({
+		parent = page,
+		palette = Palette,
+		onCreate = function()
+			net:create()
+		end,
+		onPlay = function(roomId)
+			net:join(roomId, "player")
+		end,
+		onBack = function()
+			self:showHome()
+		end,
+	})
+	self.waiting = self.options.RoomWaitingView.new({
+		parent = page,
+		palette = Palette,
+		onTeam = function(team)
+			net:setTeam(team)
+		end,
+		onStart = function()
+			net:start()
+		end,
+		onLeave = function()
+			net:leave()
+		end,
+		onEnter = function()
+			self:_enterRoom({ roomId = model.myRoomId })
+		end,
+	})
+	self.unsubscribeRooms = model:subscribe(function()
+		self.roomsDirty = true
+	end)
+	self.roomsDirty = true
+end
+
+function MainMenu:_renderRooms()
+	local model = self.rooms.model
+	self.roomsDirty = false
+	local mine = model:myRoom()
+	self.browser:setVisible(mine == nil)
+	if mine == nil then
+		self.browser:render(model)
+	end
+	self.waiting:render(mine, model.message)
+	if self.roomTarget then
+		if model.myRoomId == self.roomTarget then
+			self:_refreshRoomRoster()
+		elseif not self.pendingTeam and self.page == "teams" then
+			-- The room ended while the side was being chosen.
+			self:showBrowser()
+		end
+	end
+end
+
+-- On the team page of a room, the cards count that room's match, not the default one.
+function MainMenu:_refreshRoomRoster()
+	local room = self.rooms.model:room(self.roomTarget)
+	local roster = room and room.roster or {}
+	self:setRoster(roster.red, roster.blue, roster.redBots, roster.blueBots)
+end
+
+-- Goes from the room to its pitch: with a side the seat is requested at once, otherwise it is chosen first.
+function MainMenu:_enterRoom(entry)
+	if self.closed or self.pendingTeam or not entry.roomId then
+		return
+	end
+	self:showTeams(entry.roomId)
+	if entry.team then
+		self.retryAt = 0
+		self:chooseTeam(entry.team)
+	end
+end
+
+function MainMenu:_updateRooms()
+	if not self.rooms then
+		return
+	end
+	local net, model = self.rooms.net, self.rooms.model
+	local now = os.clock()
+	if not model.pending then
+		self.roomPendingSince = nil
+	elseif not self.roomPendingSince then
+		self.roomPendingSince = now
+	elseif now - self.roomPendingSince > ROOM_TIMEOUT then
+		self.roomPendingSince = nil
+		model:applyResult({ ok = false })
+	end
+	if self.wantRoomList and net:requestList() then
+		self.wantRoomList = false
+	end
+	if self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout()) then
+		self:_renderRooms()
+	end
+	local entry = model:takeEntry()
+	if entry then
+		self:_enterRoom(entry)
+	end
+end
+
+function MainMenu:showBrowser()
+	if self.closed or self.pendingTeam or self.page == "browser" or not self.rooms then
+		return
+	end
+	local fromTeams = self.page == "teams"
+	self.page = "browser"
+	self.pageChangedAt = os.clock()
+	if self.roomTarget then
+		self.roomTarget = nil
+		self.refreshDefaultRoster()
+	end
+	self.wantRoomList = true
+	self.roomsPage.Visible = true
+	self.roomsPage.Position = UDim2.fromScale(fromTeams and -0.5 or 1.5, 0.5)
+	local style, direction = Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
+	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, style, direction)
+	tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, style, direction)
+	tween(self.roomsPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, style, direction)
+	self:_renderRooms()
+end
+
+-- Slides the rooms page out to the given side and hides it once another page is showing.
+function MainMenu:_hideRooms(x)
+	local page = self.roomsPage
+	if not page or not page.Visible then
+		return
+	end
+	local hiding = tween(page, 0.45, { Position = UDim2.fromScale(x, 0.5) }, Enum.EasingStyle.Quint,
+		Enum.EasingDirection.InOut)
+	hiding.Completed:Once(function()
+		if self.page ~= "browser" then
+			page.Visible = false
+		end
 	end)
 end
 
@@ -604,11 +755,19 @@ function MainMenu.new(options)
 		Rotation = 90,
 	})
 
+	-- options.rooms = { model = RoomBrowserModel, net = RoomBrowserNet }; it outlives each menu instance.
+	self.rooms = options.rooms
 	self:_buildHubHome()
 	self:_buildTeams()
+	if self.rooms then
+		self:_buildRooms()
+	end
 	self:_applyOrientation()
 
 	local function refreshRoster()
+		if self.roomTarget then
+			return
+		end
 		self:setRoster(
 			options.lab:GetAttribute("RosterRed"),
 			options.lab:GetAttribute("RosterBlue"),
@@ -624,6 +783,7 @@ function MainMenu.new(options)
 	for _, attribute in ipairs({ "RosterRed", "RosterBlue", "RosterRedBots", "RosterBlueBots" }) do
 		table.insert(self.connections, options.lab:GetAttributeChangedSignal(attribute):Connect(refreshRoster))
 	end
+	self.refreshDefaultRoster = refreshRoster
 	refreshRoster()
 	if options.player then
 		local function refreshMoney()
@@ -806,10 +966,19 @@ function MainMenu:leaveLobby()
 	end)
 end
 
-function MainMenu:showTeams()
-	if self.page == "teams" or self.closed then
+-- roomId: the public room whose match is being entered; nil means the default match.
+function MainMenu:showTeams(roomId)
+	if self.closed then
 		return
 	end
+	if roomId then
+		self.roomTarget = roomId
+		self:_refreshRoomRoster()
+	end
+	if self.page == "teams" then
+		return
+	end
+	self:_hideRooms(-0.5)
 	self.page = "teams"
 	self.pageChangedAt = os.clock()
 	-- The showcase is a home-menu preview. Release its simulation and GUI before opening the lobby.
@@ -840,8 +1009,13 @@ function MainMenu:showHome()
 	if self.page == "home" or self.pendingTeam or self.closed or self.page == "lobby" then
 		return
 	end
+	self:_hideRooms(1.5)
 	self.page = "home"
 	self.pageChangedAt = os.clock()
+	if self.roomTarget then
+		self.roomTarget = nil
+		self.refreshDefaultRoster()
+	end
 	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 end
@@ -904,6 +1078,7 @@ function MainMenu:update(dt)
 	if self.pendingTeam and now - self.pendingSince > JOIN_TIMEOUT then
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end
+	self:_updateRooms()
 	-- The showcase rests while the team page fully covers it.
 	if not self.show or (self.page == "teams" and now - self.pageChangedAt > 0.6) then
 		return
@@ -954,6 +1129,9 @@ function MainMenu:close(onCovered)
 		return
 	end
 	self.closed = true
+	if self.unsubscribeRooms then
+		self.unsubscribeRooms()
+	end
 	self:_unmountLobby()
 	for _, connection in ipairs(self.connections) do
 		connection:Disconnect()
