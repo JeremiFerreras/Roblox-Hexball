@@ -7,7 +7,9 @@
 --   parent     Frame/ScreenGui to put the page in (the menu's page area)
 --   palette    MainMenu.Palette (passed in so both screens always share one palette)
 --   onPlay(roomId), onWatch(roomId), onCreate(), onBack()
--- The page starts hidden (Visible = false) and is not connected to the Play button yet.
+-- The page starts hidden (Visible = false); the menu shows it behind "Jugar".
+local TweenService = game:GetService("TweenService")
+
 local RoomBrowserView = {}
 RoomBrowserView.__index = RoomBrowserView
 
@@ -76,15 +78,26 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	round(item, 10)
 	create("UITextSizeConstraint", item, { MinTextSize = 10, MaxTextSize = maxSize or 16 })
 	item:SetAttribute("Enabled", true)
-	item.MouseEnter:Connect(function()
-		if item:GetAttribute("Enabled") then
-			item.BackgroundColor3 = hover
+	local scale = create("UIScale", item, { Scale = 1 })
+	local function animate(size, color)
+		local enabled = item:GetAttribute("Enabled")
+		local goal = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(scale, goal, { Scale = enabled and size or 1 }):Play()
+		if enabled then
+			item.BackgroundColor3 = color
 		end
+	end
+	item.MouseEnter:Connect(function()
+		animate(1.05, hover)
 	end)
 	item.MouseLeave:Connect(function()
-		if item:GetAttribute("Enabled") then
-			item.BackgroundColor3 = idle
-		end
+		animate(1, idle)
+	end)
+	item.SelectionGained:Connect(function()
+		animate(1.05, hover)
+	end)
+	item.SelectionLost:Connect(function()
+		animate(1, idle)
 	end)
 	return item, function(enabled)
 		item:SetAttribute("Enabled", enabled)
@@ -92,6 +105,9 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 		item.TextTransparency = enabled and 0 or 0.35
 	end
 end
+
+-- Shared building blocks, so every room screen keeps one look.
+RoomBrowserView.Kit = { create = create, round = round, outline = outline, text = text, button = button }
 
 function RoomBrowserView.new(options)
 	assert(options and options.parent and options.palette, "parent and palette required")
