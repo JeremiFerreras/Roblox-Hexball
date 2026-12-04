@@ -25,6 +25,9 @@ usan la partida por defecto abriendo su página de equipos directamente: ya no t
 ## Pendiente
 - Revisar las capturas (`simulation-report`) y probar en Roblox Studio con varios clientes.
 - Modo espectador a pantalla completa y reconexión: Fase 5.
-- `bot_play` falla desde `54e9a60` ("AI does not constantly crowd its teammate", umbral 50 %). La fase no toca
-  la IA; el resultado cambia al cambiar el paquete de scripts, probablemente por recorridos con `pairs` en
-  `MatchBotAI` (sin confirmar).
+- Pruebas intermitentes en el simulador: `bot_play` (separación de la IA, umbral 50 %) falló en `54e9a60` y
+  `e8a6613`; `full_4v4` (solape de jugadores) falló una vez en `29552ec`, y al relanzar ese mismo commit pasaron
+  todos los escenarios. Causa sin confirmar; hipótesis: recorridos con `pairs` en `MatchBotAI`.
+
+## Estado de CI
+`29552ec`: build correcto; simulación en verde al segundo intento (ejecución 47253314281).
