@@ -634,6 +634,10 @@ local function handleRoomRequest(player, kind, a, b)
     elseif kind == "roomLeave" then
         local watched = roomManager:SpectatedSession(player)
         local ok, reason = roomManager:Leave(player)
+        if ok then
+            -- Leaving on purpose keeps nothing, even right after coming back.
+            roomManager:DropReservation(player.UserId)
+        end
         setRoomAttribute(player.UserId, nil)
         if watched then
             player:SetAttribute("SimpleSoccerRoomTheme", nil)

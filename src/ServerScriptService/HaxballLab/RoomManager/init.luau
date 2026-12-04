@@ -205,7 +205,9 @@ function RoomManager:ReservedCount(roomId, exceptUserId)
 	local now = self.now()
 	for userId, entry in pairs(self.reservations) do
 		local session = entry.roomId == roomId and self.sessions:Get(roomId)
-		if session and userId ~= exceptUserId and now < entry.expires and session:HasReservation(userId) then
+		-- Someone back in the room already counts as one of its players.
+		if session and userId ~= exceptUserId and now < entry.expires and session:HasReservation(userId)
+			and self.registry:getRoomIdForPlayer(userId) ~= roomId then
 			count += 1
 		end
 	end
