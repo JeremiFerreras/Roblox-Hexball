@@ -77,6 +77,9 @@ local net = Net.new({ remote = remote, model = net2model, clock = function() ret
 local function tick(seconds) clock += seconds end
 check("requestList sends roomList and does not block the buttons", net:requestList() and sent[1][1] == "roomList"
 	and net2model.pending == nil)
+check("asking for the list never swallows the next press", net:create(string.rep("x", 60)) == true and #sent == 2)
+net2model:applyResult({ ok = false })
+sent[2] = nil
 tick(1)
 check("create trims the name to the server limit and marks the request pending",
 	net:create(string.rep("x", 60)) and sent[2][1] == "roomCreate" and #sent[2][2] == Net.NAME_LIMIT and net2model.pending == "create")

@@ -15,16 +15,18 @@ function RoomBrowserNet.new(options)
 		remote = options.remote,
 		model = options.model,
 		clock = options.clock or os.clock,
-		lastSent = -100,
+		lastSent = {},
 	}, RoomBrowserNet)
 end
 
 function RoomBrowserNet:_send(action, ...)
 	local now = self.clock()
-	if now - self.lastSent < RoomBrowserNet.MIN_INTERVAL then
+	-- Asking for the list or a preview is spaced on its own, so it never swallows a button press.
+	local bucket = (action == "list" or action == "watch") and action or "order"
+	if now - (self.lastSent[bucket] or -100) < RoomBrowserNet.MIN_INTERVAL then
 		return false, "too-fast"
 	end
-	self.lastSent = now
+	self.lastSent[bucket] = now
 	self.remote:FireServer(...)
 	if action ~= "list" and action ~= "watch" then
 		self.model:setPending(action)

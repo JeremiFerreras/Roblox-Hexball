@@ -580,10 +580,15 @@ RoomManager.Current = roomManager
 -- Room requests from a menu client. Every answer is one "roomResult" with ok/reason and the room view.
 local function handleRoomRequest(player, kind, a, b)
     local now = os.clock()
-    if now - (roomActionAt[player] or -100) < ROOM_ACTION_COOLDOWN then
+    -- List and preview requests are spaced apart from orders: opening the browser and pressing a button
+    -- right away must not lose the press.
+    local bucket = (kind == "roomList" or kind == "roomWatch") and kind or "order"
+    local times = roomActionAt[player] or {}
+    roomActionAt[player] = times
+    if now - (times[bucket] or -100) < ROOM_ACTION_COOLDOWN then
         return
     end
-    roomActionAt[player] = now
+    times[bucket] = now
     local function reply(action, ok, reasonOrView)
         controlRemote:FireClient(player, "roomResult", {
             action = action,
