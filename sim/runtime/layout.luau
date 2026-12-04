@@ -58,6 +58,11 @@ function Layout.new(system, types, enum)
 		local s = inst.Size
 		local w = s.X.Scale * parentW + s.X.Offset
 		local h = s.Y.Scale * parentH + s.Y.Offset
+		local limit = child(inst, "UISizeConstraint")
+		if limit then
+			w = math.max(limit.MinSize.X, math.min(limit.MaxSize.X, w))
+			h = math.max(limit.MinSize.Y, math.min(limit.MaxSize.Y, h))
+		end
 		return aspect(inst, math.max(0, w), math.max(0, h), parentW, parentH)
 	end
 

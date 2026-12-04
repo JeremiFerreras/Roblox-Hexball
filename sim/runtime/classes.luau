@@ -159,6 +159,9 @@ function Classes.build(types, enum)
 		AspectRatio = 1, AspectType = enum.AspectType.FitWithinMaxSize, DominantAxis = enum.DominantAxis.Width,
 	})
 	class("UITextSizeConstraint", "UIConstraint", { MinTextSize = 1, MaxTextSize = 100 })
+	class("UISizeConstraint", "UIConstraint", {
+		MinSize = Vector2.new(0, 0), MaxSize = Vector2.new(math.huge, math.huge),
+	})
 	class("UILayout", "UIComponent")
 	class("UIListLayout", "UILayout", {
 		FillDirection = enum.FillDirection.Vertical, HorizontalAlignment = enum.HorizontalAlignment.Left,
