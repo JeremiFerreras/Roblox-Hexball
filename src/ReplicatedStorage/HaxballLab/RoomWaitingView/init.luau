@@ -94,7 +94,7 @@ function RoomWaitingView.new(options)
 		for index = 1, SEATS do
 			seats[index] = buildSeat(column, index, color, palette)
 		end
-		local switch, setSwitch = button(panel, side.button, "IR AL " .. side.title, side.x, 0.785, 0.3, 0.075,
+		local switch, setSwitch = button(panel, side.button, "IR AL " .. side.title, side.x, 0.785, 0.36, 0.085,
 			palette, "quiet", 15)
 		switch.Activated:Connect(function()
 			if switch:GetAttribute("Enabled") and options.onTeam then
@@ -104,14 +104,14 @@ function RoomWaitingView.new(options)
 		self.sides[side.team] = { title = side.title, count = count, seats = seats, switch = switch, set = setSwitch }
 	end
 
-	self.message = text(panel, "Message", "", 0.5, 0.855, 0.9, 0.045, palette.muted, 14, Enum.Font.GothamMedium)
-	local leave = button(panel, "LeaveButton", "SALIR", 0.2, 0.93, 0.22, 0.085, palette, "quiet", 16)
+	self.message = text(panel, "Message", "", 0.5, 0.855, 0.9, 0.04, palette.muted, 14, Enum.Font.GothamMedium)
+	local leave = button(panel, "LeaveButton", "SALIR", 0.2, 0.935, 0.24, 0.1, palette, "quiet", 16)
 	leave.Activated:Connect(function()
 		if leave:GetAttribute("Enabled") and options.onLeave then
 			options.onLeave()
 		end
 	end)
-	local start, setStart = button(panel, "StartButton", "EMPEZAR", 0.68, 0.93, 0.46, 0.085, palette, "primary", 18)
+	local start, setStart = button(panel, "StartButton", "EMPEZAR", 0.68, 0.935, 0.52, 0.1, palette, "primary", 18)
 	start.Activated:Connect(function()
 		if not start:GetAttribute("Enabled") then
 			return
@@ -131,6 +131,7 @@ function RoomWaitingView:render(view, message)
 	if not view then
 		return
 	end
+	Kit.fit(self.panel, self.panel.Parent, 0.9)
 	local palette = self.palette
 	self.running = not view.waiting
 	self.title.Text = string.upper(view.name)

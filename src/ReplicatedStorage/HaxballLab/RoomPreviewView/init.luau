@@ -78,7 +78,7 @@ function RoomPreviewView.new(options)
 	outline(self.ball, palette.buttonText, 0, 1.5)
 	self.ball.Visible = false
 
-	local close = button(panel, "PreviewClose", "VOLVER A LAS SALAS", 0.5, 0.92, 0.5, 0.09, palette, "quiet", 16)
+	local close = button(panel, "PreviewClose", "VOLVER A LAS SALAS", 0.5, 0.915, 0.6, 0.11, palette, "quiet", 16)
 	close.Activated:Connect(function()
 		if options.onClose then
 			options.onClose()
@@ -88,6 +88,7 @@ function RoomPreviewView.new(options)
 end
 
 function RoomPreviewView:setVisible(visible)
+	Kit.fit(self.panel, self.panel.Parent, 0.9)
 	self.panel.Visible = visible == true
 end
 

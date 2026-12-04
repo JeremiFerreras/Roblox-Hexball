@@ -109,13 +109,25 @@ end
 -- Shared building blocks, so every room screen keeps one look.
 RoomBrowserView.Kit = { create = create, round = round, outline = outline, text = text, button = button }
 
+-- Room panels use more of a short screen (phone held sideways) and keep clear of Roblox's top bar, so
+-- their buttons stay big enough to touch. Returns whether the screen is short.
+function RoomBrowserView.fit(panel, parent, width)
+	local size = parent.AbsoluteSize
+	local short = size ~= nil and size.Y > 0 and size.Y < 500
+	local narrow = size ~= nil and size.X > 0 and size.X < 520
+	panel.Size = UDim2.fromScale((short or narrow) and 0.94 or width, short and 0.9 or 0.84)
+	panel.Position = UDim2.fromScale(0.5, short and 0.54 or 0.5)
+	return short
+end
+RoomBrowserView.Kit.fit = RoomBrowserView.fit
+
 function RoomBrowserView.new(options)
 	assert(options and options.parent and options.palette, "parent and palette required")
 	local palette = options.palette
 	local self = setmetatable({
 		options = options,
 		palette = palette,
-		rowObjects = {},
+		rowCache = {}, -- roomId -> { item, signature }
 		connections = {},
 	}, RoomBrowserView)
 
@@ -176,8 +188,8 @@ function RoomBrowserView.new(options)
 
 	self.message = text(panel, "Message", "", 0.5, 0.82, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
 
-	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.7, 0.92, 0.26, 0.09, palette, "primary", 18)
-	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.2, 0.92, 0.2, 0.09, palette, "quiet", 16)
+	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.7, 0.92, 0.36, 0.1, palette, "primary", 18)
+	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.2, 0.92, 0.24, 0.1, palette, "quiet", 16)
 	self.createButton, self.setCreateEnabled = create_, setCreateEnabled
 	create_.Activated:Connect(function()
 		if create_:GetAttribute("Enabled") and options.onCreate then
@@ -197,10 +209,19 @@ function RoomBrowserView:setVisible(visible)
 end
 
 local function clearRows(self)
-	for _, object in ipairs(self.rowObjects) do
-		object:Destroy()
+	for _, cached in pairs(self.rowCache) do
+		cached.item:Destroy()
 	end
-	table.clear(self.rowObjects)
+	table.clear(self.rowCache)
+end
+
+-- Everything a row shows. While it is unchanged the row is kept, so a live update of another room never
+-- replaces a button under the player's finger.
+local function signatureOf(row, narrow)
+	return table.concat({
+		row.name, row.ownerName or "", row.rosterText or "", row.statusKey, row.statusText, row.occupancy,
+		tostring(row.isMine), tostring(row.canPlay), tostring(row.canWatch), tostring(narrow),
+	}, "\1")
 end
 
 -- An eye drawn with two round frames (no image asset, no emoji font needed).
@@ -291,7 +312,7 @@ local function buildRow(self, row, order, narrow)
 			self.options.onWatch(row.id)
 		end
 	end)
-	table.insert(self.rowObjects, item)
+	return item
 end
 
 function RoomBrowserView:_isNarrow()
@@ -306,13 +327,33 @@ end
 
 -- Redraws everything from the model (the list is at most four rooms, so no diffing is needed).
 function RoomBrowserView:render(model)
-	clearRows(self)
+	self.short = RoomBrowserView.fit(self.panel, self.page, 0.86)
 	self.narrow = self:_isNarrow()
 	local rows = model:rows()
+	local seen = {}
 	for index, row in ipairs(rows) do
-		buildRow(self, row, index, self.narrow)
+		seen[row.id] = true
+		local signature = signatureOf(row, self.narrow)
+		local cached = self.rowCache[row.id]
+		if cached and cached.signature == signature then
+			cached.item.LayoutOrder = index
+		else
+			if cached then
+				cached.item:Destroy()
+			end
+			self.rowCache[row.id] = { item = buildRow(self, row, index, self.narrow), signature = signature }
+		end
+	end
+	for roomId, cached in pairs(self.rowCache) do
+		if not seen[roomId] then
+			cached.item:Destroy()
+			self.rowCache[roomId] = nil
+		end
 	end
 	self.empty.Visible = #rows == 0
+	-- On a narrow screen the counter moves under the title instead of crowding it.
+	self.counter.Position = UDim2.fromScale(self.narrow and 0.5 or 0.84, self.narrow and 0.138 or 0.075)
+	self.counter.Size = UDim2.fromScale(0.24, self.narrow and 0.036 or 0.06)
 	self.counter.Text = string.format("%d/%d SALAS", #rows, model.MAX_ROOMS)
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)

@@ -685,6 +685,12 @@ function MainMenu:_updateRooms(dt)
 	if self.page == "browser" and model.watching then
 		self.preview:update(dt, model.preview)
 	end
+	-- A rotation or window resize redraws the room screens.
+	local screen = self.backdrop.AbsoluteSize
+	if screen.X ~= self.roomsWidth or screen.Y ~= self.roomsHeight then
+		self.roomsWidth, self.roomsHeight = screen.X, screen.Y
+		self.roomsDirty = true
+	end
 	if self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout()) then
 		self:_renderRooms()
 	end
