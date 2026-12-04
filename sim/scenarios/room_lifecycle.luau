@@ -68,6 +68,13 @@ function Scenario.run(sim)
 	local started = rooms:Start(sp("Host"), roomId)
 	sim:check("rooms: the host starts the room", started ~= nil and started.status == "active")
 
+	-- The spectator watches the room's match: counted, not seated, not a member.
+	local watchedSession = sessions:Get(roomId)
+	sim:check("spectators: a watcher is counted by the session but holds no seat",
+		watchedSession:IsSpectator(sp("Spec")) and not watchedSession:IsMember(sp("Spec"))
+			and watchedSession:Inspect().spectators == 1 and sessions:SessionOf(sp("Spec")) == nil)
+	sim:check("spectators: the main match has no spectators", main:Inspect().spectators == 0)
+
 	-- Seats: both players sit in the room's match, not in the default one.
 	local session = sessions:Get(roomId)
 	session:HandleControl(sp("Host"), "join", "red", "both")
@@ -108,6 +115,7 @@ function Scenario.run(sim)
 	sim:check("rooms: leaving releases the seat", sessions:SessionOf(sp("P2")) == nil and not session:IsMember(sp("P2")))
 	rooms:Leave(sp("Host"))
 	rooms:Leave(sp("Spec"))
+	sim:check("spectators: leaving the room removes the watcher", not watchedSession:IsSpectator(sp("Spec")))
 	advance(2)
 	sim:check("cleanup: before the grace period the empty active room still exists",
 		rooms:Registry():get(roomId) ~= nil and rooms:Registry():get(roomId).status == "active")
