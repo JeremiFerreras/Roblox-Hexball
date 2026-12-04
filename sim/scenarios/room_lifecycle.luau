@@ -82,6 +82,13 @@ function Scenario.run(sim)
 	sim:check("rooms: seated players belong to the room session only",
 		sessions:SessionOf(sp("Host")) == session and sessions:SessionOf(sp("P2")) == session
 			and not main:IsMember(sp("Host")))
+	local listedRoom = rooms:List()[1]
+	sim:check("rooms: the room's roster reaches its list entry, not the global lab attributes",
+		listedRoom ~= nil and listedRoom.roster ~= nil and listedRoom.roster.red == 1 and listedRoom.roster.blue == 1,
+		listedRoom and listedRoom.roster and (listedRoom.roster.red .. "/" .. listedRoom.roster.blue) or "nil")
+	local lab = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame")
+	sim:check("rooms: the default match's roster attributes are untouched by the room",
+		(lab:GetAttribute("RosterRed") or 0) == 0 and (lab:GetAttribute("RosterBlue") or 0) == 0)
 	local busy, busyReason = rooms:Create(sp("Host"), "x")
 	sim:check("rooms: a seated player cannot start another room", busy == nil)
 	local late = rooms:Join(sp("Outsider"), roomId, "player")
