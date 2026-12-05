@@ -806,9 +806,12 @@ function Panel:_refreshFocus()
 				row.action.Visible = true
 				row.action.Size = UDim2.new(0, 0, 1, -6)
 				tween(row.action, 0.22, { Size = UDim2.new(0, 78, 1, -6), TextTransparency = 0 }, Enum.EasingStyle.Quint)
+				-- Make room so the name never runs under the price button.
+				tween(row.name, 0.22, { Size = UDim2.new(1, -124, 1, 0) }, Enum.EasingStyle.Quint)
 				tween(row.tag, 0.12, { TextTransparency = 1 })
 			else
 				tween(row.tag, 0.18, { TextTransparency = 0 })
+				tween(row.name, 0.16, { Size = UDim2.new(1, -100, 1, 0) })
 				local closing = tween(row.action, 0.16, { Size = UDim2.new(0, 0, 1, -6), TextTransparency = 1 })
 				closing.Completed:Connect(function()
 					if not row.expanded then
