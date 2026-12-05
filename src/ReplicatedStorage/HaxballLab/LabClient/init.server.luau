@@ -1408,14 +1408,14 @@ else
             if touchControls and not ownSlot then
                 touchControls:setEnabled(active)
             end
-            -- The room is landscape; the menu may have been used in portrait.
+            -- Phones play in landscape everywhere (menu included); this keeps the setting after a reset.
             pcall(function()
                 if active then
                     if touchControls then
                         player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
                     end
                 elseif not ownSlot then
-                    player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Sensor
+                    player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
                 end
             end)
         end
@@ -1768,7 +1768,7 @@ returnToLobby = function(result)
 		touchControls:setEnabled(false)
 	end
 	pcall(function()
-		player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Sensor
+		player.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
 	end)
 	if not createMainMenu then
 		return
