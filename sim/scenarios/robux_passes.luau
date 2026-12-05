@@ -8,6 +8,10 @@ local HEADBAND, SPROUT, CROWN, SANTA, CAP, CONE = 2109384600, 2111201584, 210955
 -- The server creates the Shop remote when it starts and Roblox replicates it. The simulator builds each
 -- client from the saved place, so the scenario adds the same remote to the client it talks to.
 local function mirrorShopRemote(sim, client)
+	-- Known to the simulated network on the server side too, so what the shop sends arrives.
+	local created = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame"):WaitForChild("Remotes")
+		:WaitForChild("Shop")
+	sim.server.paths[sim.system.fullName(created)] = created
 	local remotes = client.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame"):WaitForChild("Remotes")
 	if remotes:FindFirstChild("Shop") then
 		return
