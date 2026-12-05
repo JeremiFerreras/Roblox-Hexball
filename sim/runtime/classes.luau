@@ -76,6 +76,7 @@ function Classes.build(types, enum)
 	class("BasePart", "Instance", {
 		Anchored = false, CanCollide = true, CanTouch = true, CanQuery = true, CastShadow = true,
 		Position = types.Vector3.new(0, 0, 0), Size = types.Vector3.new(4, 1, 2),
+		Orientation = types.Vector3.new(0, 0, 0),
 		Color = Color3.fromRGB(163, 162, 165), Transparency = 0,
 		Material = enum.Material.Plastic, TopSurface = enum.SurfaceType.Smooth,
 		BottomSurface = enum.SurfaceType.Smooth,

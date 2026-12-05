@@ -9,6 +9,11 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 5-dic-2026 — Suelo del HUB 3D (hub 1/N)
+- Visto en Studio: el HUB salía sin suelo y con los caminos convertidos en puntitos. Causa: se creaban como esferas aplastadas y Roblox mantiene redonda una esfera (`Part` con `Shape = Ball`). Ahora las terrazas, los caminos y el suelo que colisiona son discos (cilindros).
+- Los colores al azar y los contornos de la captura no salen del código: son vistas de depuración de Studio. Apagarlas en **File → Studio Settings → Physics** (Show Decomposition Geometry y las opciones «Are … Shown»).
+- El simulador no dibuja Parts: falta confirmarlo en Studio (pruebas 12 y 14).
+
 ### 5-dic-2026 — Salas administradas por el servidor (rooms 1/N a 5/N)
 - Diseño acordado: Sala 1 y Sala 2 las crea el servidor y nunca se apagan (partida siempre en marcha, sin anfitrión). Sala 3 y 4 se abren solas cuando todas las salas abiertas llegan a 6 jugadores y se cierran cuando quedan vacías. Si termina una partida de Sala 1 o 2, el servidor abre otra al instante.
 - Los jugadores ya no crean salas públicas (el botón desaparece; se muestra «Crear o unirse a una privada»). La lista muestra todas las salas juntas, sin categorías.

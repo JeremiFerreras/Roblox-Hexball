@@ -21,10 +21,10 @@ local function folder(parent, name)
 	return item
 end
 
-local function orb(parent, name, position, size, color, material)
+local function piece(shape, parent, name, position, size, color, material)
 	local part = Instance.new("Part")
 	part.Name = name
-	part.Shape = Enum.PartType.Ball
+	part.Shape = shape
 	part.Size = size
 	part.Position = position
 	part.Color = color
@@ -40,14 +40,27 @@ local function orb(parent, name, position, size, color, material)
 	return part
 end
 
+-- Spheres only: Roblox keeps a Ball part round, so every axis gets the same diameter.
+local function orb(parent, name, position, diameter, color, material)
+	return piece(Enum.PartType.Ball, parent, name, position, Vector3.new(diameter, diameter, diameter), color, material)
+end
+
+-- A flat round slab: a cylinder (its axis is X) stood on end.
+local function disc(parent, name, position, diameter, thickness, color, material)
+	local part = piece(Enum.PartType.Cylinder, parent, name, position, Vector3.new(thickness, diameter, diameter),
+		color, material)
+	part.Orientation = Vector3.new(0, 0, 90)
+	return part
+end
+
 local function buildCurve(parent, name, radius, count, diameter, height, colorA, colorB)
 	local curve = folder(parent, name)
 	for index = 1, count do
 		local angle = (index - 1) * math.pi * 2 / count
 		local color = index % 9 == 0 and C.blue or (index % 2 == 0 and colorA or colorB)
-		orb(curve, string.format("Arc%03d", index),
+		disc(curve, string.format("Arc%03d", index),
 			Vector3.new(math.cos(angle) * radius, height, math.sin(angle) * radius),
-			Vector3.new(diameter, 0.28, diameter), color)
+			diameter, 0.28, color)
 	end
 	return curve
 end
@@ -67,15 +80,14 @@ local function buildArch(parent, name, axis, offset)
 		end
 		local color = index % 7 == 0 and C.mint or C.moss
 		orb(arch, string.format("Arc%02d", index + 1),
-			Vector3.new(x, height, z), Vector3.new(1.85, 1.85, 1.85), color)
+			Vector3.new(x, height, z), 1.85, color)
 	end
 	return arch
 end
 
 local function buildCenterpiece(parent)
 	local motion = folder(parent, "Motion")
-	local core = orb(motion, "CoreOrb", Vector3.new(0, 6.4, 0),
-		Vector3.new(3.6, 3.6, 3.6), C.glow, Enum.Material.Neon)
+	local core = orb(motion, "CoreOrb", Vector3.new(0, 6.4, 0), 3.6, C.glow, Enum.Material.Neon)
 	core:SetAttribute("OrbitRadius", 0)
 	core:SetAttribute("BaseY", 6.4)
 	core:SetAttribute("OrbitPhase", 0)
@@ -91,7 +103,7 @@ local function buildCenterpiece(parent)
 		local color = index % 3 == 0 and C.blue or C.mint
 		local star = orb(motion, string.format("Orbit%02d", index),
 			Vector3.new(math.cos(phase) * radius, height, math.sin(phase) * radius),
-			Vector3.new(1.05, 1.05, 1.05), color, Enum.Material.Neon)
+			1.05, color, Enum.Material.Neon)
 		star:SetAttribute("OrbitRadius", radius)
 		star:SetAttribute("BaseY", height)
 		star:SetAttribute("OrbitPhase", phase)
@@ -128,16 +140,16 @@ function HubWorld.build()
 	hub.Name = "SimpleSoccerHub"
 	hub.Parent = workspace
 
-	-- Flattened spheres form a rounded terrace; only the hidden floor plate collides.
-	orb(hub, "OuterDeck", Vector3.new(0, 0.2, 0),
-		Vector3.new(108, 2.2, 108), C.deepGrass, Enum.Material.Grass)
-	orb(hub, "InnerDeck", Vector3.new(0, 1.25, 0),
-		Vector3.new(92, 1.35, 92), C.grass)
+	-- Two round terraces; only the hidden floor disc under the avatars collides.
+	disc(hub, "OuterDeck", Vector3.new(0, 0.2, 0), 108, 2.2, C.deepGrass, Enum.Material.Grass)
+	disc(hub, "InnerDeck", Vector3.new(0, 1.25, 0), 92, 1.35, C.grass)
 
 	local collider = Instance.new("Part")
 	collider.Name = "HubFloorCollider"
-	collider.Size = Vector3.new(84, 0.24, 84)
+	collider.Shape = Enum.PartType.Cylinder
+	collider.Size = Vector3.new(0.24, 92, 92)
 	collider.Position = Vector3.new(0, 1.84, 0)
+	collider.Orientation = Vector3.new(0, 0, 90)
 	collider.Transparency = 1
 	collider.Anchored = true
 	collider.CanCollide = true
@@ -146,8 +158,8 @@ function HubWorld.build()
 	collider.CastShadow = false
 	collider.Parent = hub
 
-	buildCurve(hub, "OuterWalkwayCurve", 46.5, 72, 4.05, 1.72, C.moss, C.deepGrass)
-	buildCurve(hub, "InnerWalkwayCurve", 33.5, 64, 3.45, 1.97, C.mint, C.moss)
+	buildCurve(hub, "OuterWalkwayCurve", 46.5, 72, 4.0, 1.9, C.moss, C.deepGrass)
+	buildCurve(hub, "InnerWalkwayCurve", 33.5, 64, 3.2, 1.97, C.mint, C.moss)
 
 	buildArch(hub, "NorthArch", "x", -28)
 	buildArch(hub, "SouthArch", "x", 28)
@@ -174,7 +186,7 @@ function HubWorld.build()
 	end
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
-	hub:SetAttribute("HubGeometryVersion", 1)
+	hub:SetAttribute("HubGeometryVersion", 2)
 	return hub
 end
 

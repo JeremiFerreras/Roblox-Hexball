@@ -25,6 +25,23 @@ function Scenario.run(sim)
 	end
 	sim:check("hub: fine smooth detail stays within part budget", parts >= 280 and parts <= 320,
 		"parts=" .. tostring(parts))
+	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
+	for _, item in ipairs(hub:GetDescendants()) do
+		if item:IsA("Part") and item.Shape == sim.enum.PartType.Ball then
+			local size = item.Size
+			sim:check("hub: every ball is asked to be round", size.X == size.Y and size.Y == size.Z, item.Name)
+		end
+	end
+	local function isDisc(item, diameter)
+		return item ~= nil and item.Shape == sim.enum.PartType.Cylinder and item.Orientation.Z == 90
+			and item.Size.Y == diameter and item.Size.Z == diameter and item.Size.X < diameter / 10
+	end
+	sim:check("hub: the terrace is two wide flat discs",
+		isDisc(hub:FindFirstChild("OuterDeck"), 108) and isDisc(hub:FindFirstChild("InnerDeck"), 92))
+	sim:check("hub: the floor that collides matches the visible terrace",
+		isDisc(hub:FindFirstChild("HubFloorCollider"), 92))
+	local walkway = hub:FindFirstChild("InnerWalkwayCurve")
+	sim:check("hub: walkways are flat round stones", walkway ~= nil and isDisc(walkway:FindFirstChild("Arc001"), 3.2))
 	sim:check("hub: only one collision surface", colliders == 1, "colliders=" .. tostring(colliders))
 
 	for _, name in ipairs({ "NorthArch", "SouthArch", "EastArch", "WestArch" }) do
