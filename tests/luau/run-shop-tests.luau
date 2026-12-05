@@ -30,7 +30,7 @@ for index, item in ipairs(items) do
 	end
 	check(item.id .. " is drawable", Art.has(item.id))
 end
-check("the cheapest cosmetic costs exactly 500 and none costs less", cheapest == 500 and Catalog.MIN_PRICE == 500 and atMinimum >= 1)
+check("the cheapest cosmetic costs exactly 400 and none costs less", cheapest == 400 and Catalog.MIN_PRICE == 400 and atMinimum >= 1)
 check("shades and the moustache left the shop but are refunded", Catalog.get("shades") == nil and Catalog.get("mustache") == nil
 	and Catalog.Retired.shades == 600 and Catalog.Retired.mustache == 900)
 for _, id in ipairs({ "sprout", "beanie", "party", "cone", "bunny", "cat", "chef", "ball", "cowboy", "mohawk", "pirate", "viking", "propeller", "trophy" }) do
@@ -50,8 +50,8 @@ end)())
 -- Purchase rules ------------------------------------------------------------------------------------------------
 local ok, price = Catalog.canBuy("santa", 5000, {})
 check("an affordable item can be bought at its price", ok == true and price == Catalog.get("santa").price)
-check("exact balance is enough", select(1, Catalog.canBuy("headband", 500, {})) == true)
-local denied, reason = Catalog.canBuy("headband", 499, {})
+check("exact balance is enough", select(1, Catalog.canBuy("headband", 400, {})) == true)
+local denied, reason = Catalog.canBuy("headband", 399, {})
 check("one coin short is refused", denied == false and reason == "funds")
 denied, reason = Catalog.canBuy("crown", 99999, { crown = true })
 check("owned items cannot be bought twice (no double charge)", denied == false and reason == "owned")

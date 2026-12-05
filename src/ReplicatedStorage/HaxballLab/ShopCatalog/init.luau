@@ -5,32 +5,32 @@
 -- The cheapest item costs exactly MIN_PRICE; the more elaborate ones cost more.
 local Catalog = {}
 
-Catalog.MIN_PRICE = 500
+Catalog.MIN_PRICE = 400
 
 -- Sorted from cheapest to most expensive; the shop list keeps this order.
 Catalog.Cosmetics = {
-	{ id = "headband", name = "Diadema deportiva", price = 500, blurb = "Para sudar con estilo" },
-	{ id = "sprout", name = "Brote", price = 600, blurb = "Crece con cada partido" },
-	{ id = "beanie", name = "Gorro de lana", price = 700, blurb = "Calentito para el invierno" },
-	{ id = "cap", name = "Gorra azul", price = 800, blurb = "Clásica de barrio" },
-	{ id = "party", name = "Gorro de fiesta", price = 900, blurb = "Cada gol es un cumpleaños" },
-	{ id = "cone", name = "Cono de tráfico", price = 1000, blurb = "Cuidado, jugador en obras" },
+	{ id = "headband", name = "Diadema deportiva", price = 400, blurb = "Para sudar con estilo" },
+	{ id = "sprout", name = "Brote", price = 450, blurb = "Crece con cada partido" },
+	{ id = "beanie", name = "Gorro de lana", price = 550, blurb = "Calentito para el invierno" },
+	{ id = "cap", name = "Gorra azul", price = 650, blurb = "Clásica de barrio" },
+	{ id = "party", name = "Gorro de fiesta", price = 800, blurb = "Cada gol es un cumpleaños" },
+	{ id = "cone", name = "Cono de tráfico", price = 950, blurb = "Cuidado, jugador en obras" },
 	{ id = "santa", name = "Gorrito de Navidad", price = 1100, blurb = "Goles con espíritu festivo" },
-	{ id = "bunny", name = "Orejas de conejo", price = 1250, blurb = "Salta más que nadie" },
-	{ id = "cat", name = "Orejas de gato", price = 1250, blurb = "Reflejos felinos" },
-	{ id = "halo", name = "Aureola", price = 1400, blurb = "Jugador angelical" },
-	{ id = "chef", name = "Gorro de chef", price = 1500, blurb = "Cocina cada jugada" },
-	{ id = "ball", name = "Balón en la cabeza", price = 1600, blurb = "Siempre pensando en fútbol" },
-	{ id = "devil", name = "Cuernitos", price = 1700, blurb = "Pura travesura" },
-	{ id = "cowboy", name = "Sombrero vaquero", price = 1900, blurb = "El más rápido del oeste" },
-	{ id = "mohawk", name = "Cresta punk", price = 2000, blurb = "Rebelde con causa" },
-	{ id = "wizard", name = "Sombrero de mago", price = 2200, blurb = "Magia en cada pase" },
-	{ id = "pirate", name = "Sombrero pirata", price = 2400, blurb = "A por el tesoro" },
-	{ id = "viking", name = "Casco vikingo", price = 2600, blurb = "Llegó el temporal" },
-	{ id = "tophat", name = "Sombrero de copa", price = 2800, blurb = "Elegancia de campeón" },
-	{ id = "propeller", name = "Gorra con hélice", price = 3000, blurb = "Despega en cada jugada" },
-	{ id = "trophy", name = "Copa dorada", price = 3500, blurb = "Ya la ganaste, ahora llévala" },
-	{ id = "crown", name = "Corona del rey", price = 4000, blurb = "Solo para el rey del campo" },
+	{ id = "bunny", name = "Orejas de conejo", price = 1300, blurb = "Salta más que nadie" },
+	{ id = "cat", name = "Orejas de gato", price = 1300, blurb = "Reflejos felinos" },
+	{ id = "halo", name = "Aureola", price = 1600, blurb = "Jugador angelical" },
+	{ id = "chef", name = "Gorro de chef", price = 1800, blurb = "Cocina cada jugada" },
+	{ id = "ball", name = "Balón en la cabeza", price = 2000, blurb = "Siempre pensando en fútbol" },
+	{ id = "devil", name = "Cuernitos", price = 2300, blurb = "Pura travesura" },
+	{ id = "cowboy", name = "Sombrero vaquero", price = 2700, blurb = "El más rápido del oeste" },
+	{ id = "mohawk", name = "Cresta punk", price = 3100, blurb = "Rebelde con causa" },
+	{ id = "wizard", name = "Sombrero de mago", price = 3600, blurb = "Magia en cada pase" },
+	{ id = "pirate", name = "Sombrero pirata", price = 4100, blurb = "A por el tesoro" },
+	{ id = "viking", name = "Casco vikingo", price = 4700, blurb = "Llegó el temporal" },
+	{ id = "tophat", name = "Sombrero de copa", price = 5400, blurb = "Elegancia de campeón" },
+	{ id = "propeller", name = "Gorra con hélice", price = 6300, blurb = "Despega en cada jugada" },
+	{ id = "trophy", name = "Copa dorada", price = 7800, blurb = "Ya la ganaste, ahora llévala" },
+	{ id = "crown", name = "Corona del rey", price = 9999, blurb = "Solo para el rey del campo" },
 }
 
 -- Cosmetics removed from the shop and what they cost. Whoever owned one gets its price back once.

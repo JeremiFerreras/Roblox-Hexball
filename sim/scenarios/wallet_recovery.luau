@@ -61,15 +61,15 @@ function Scenario.run(sim)
 	sim:fireOn(shop, "OnServerEvent", player, "buy", "headband")
 	sim:run(0.5)
 	sim:check("recovery: a purchase made during the failure is applied in the session",
-		player:GetAttribute("SimpleSoccerMoney") == 500 and player:GetAttribute("SimpleSoccerOwned") == "headband")
+		player:GetAttribute("SimpleSoccerMoney") == 600 and player:GetAttribute("SimpleSoccerOwned") == "headband")
 	sim:run(10)
 	store.UpdateAsync = realUpdate
 	local saved = store:GetAsync("player:5003")
 	sim:check("recovery: after the failures the store holds the exact balance, with no loss or duplicate",
-		writeFailures == 2 and type(saved) == "table" and saved.balance == 500
+		writeFailures == 2 and type(saved) == "table" and saved.balance == 600
 			and type(saved.owned) == "table" and #saved.owned == 1 and saved.owned[1] == "headband",
 		type(saved) == "table" and tostring(saved.balance) or tostring(saved))
-	sim:check("recovery: the session balance still equals the stored one", player:GetAttribute("SimpleSoccerMoney") == 500)
+	sim:check("recovery: the session balance still equals the stored one", player:GetAttribute("SimpleSoccerMoney") == 600)
 
 	-- 3. Cosmetics that left the shop are refunded once and removed.
 	store:UpdateAsync("player:5002", function()
