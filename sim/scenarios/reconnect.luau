@@ -191,6 +191,15 @@ function Scenario.run(sim)
 		sim.server.teleports == nil and offered(far)
 			and sim:findGui(far, "HubStatus").Text == "No se pudo cambiar de servidor. Inténtalo de nuevo.",
 		tostring(sim:findGui(far, "HubStatus") and sim:findGui(far, "HubStatus").Text))
+	-- The server reports the trips that failed; here they were meant to, so exactly that warning is taken out.
+	local reported = 0
+	for index = #sim.server.warnings, 1, -1 do
+		if string.find(sim.server.warnings[index].message, "Teleport failed after 3 attempts", 1, true) then
+			table.remove(sim.server.warnings, index)
+			reported += 1
+		end
+	end
+	sim:check("across servers: the failed trip is reported by the server", reported == 1, tostring(reported))
 	press(far, "ResumeButton")
 	local trip = sim.server.teleports and sim.server.teleports[1]
 	sim:check("across servers: the player is sent to the server holding the seat", trip ~= nil

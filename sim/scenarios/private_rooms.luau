@@ -103,6 +103,15 @@ function Scenario.run(sim)
 	sim:check("reserved: who was not admitted is sent back to a public server", turned ~= nil
 		and turned.accessCode == "" and turned.jobId == "")
 	sim:check("reserved: who was not admitted opens no room", #rooms:List() == 0)
+	-- The server reports the refusal; here it was meant to happen, so exactly that warning is taken out.
+	local reported = 0
+	for index = #server.warnings, 1, -1 do
+		if string.find(server.warnings[index].message, "private arrival refused: not-admitted", 1, true) then
+			table.remove(server.warnings, index)
+			reported += 1
+		end
+	end
+	sim:check("reserved: the refused arrival is reported by the server", reported == 1, tostring(reported))
 	press(eva, "PlayButton")
 	press(eva, "CreateButton")
 	sim:check("reserved: who was not admitted cannot make one either", #rooms:List() == 0)
