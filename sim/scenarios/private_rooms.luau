@@ -125,6 +125,7 @@ function Scenario.run(sim)
 		and rooms:RoomOf(host.serverPlayer) == view.id and sim:findGui(host, "WaitingPanel").Visible == true,
 		view and view.id or "no room")
 	local hint = sim:findGui(host, "WaitingPanel"):FindFirstChild("Message")
+	sim:check("reserved: the room is titled as private", text(host, "RoomTitle") == "SALA PRIVADA", text(host, "RoomTitle"))
 	sim:check("reserved: the waiting room shows the code", hint ~= nil and string.find(hint.Text, code) ~= nil,
 		hint and hint.Text)
 

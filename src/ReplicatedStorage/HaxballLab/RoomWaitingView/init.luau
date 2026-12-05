@@ -14,6 +14,16 @@ local SIDES = {
 }
 local SEATS = 4
 
+-- string.upper leaves accented letters as they are.
+local ACCENTS = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ü"] = "Ü", ["ñ"] = "Ñ" }
+local function shout(name)
+	local upper = string.upper(name)
+	for lower, capital in pairs(ACCENTS) do
+		upper = string.gsub(upper, lower, capital)
+	end
+	return upper
+end
+
 local function buildSeat(column, index, color, palette)
 	local seat = create("Frame", column, {
 		Name = "Seat" .. index,
@@ -134,7 +144,7 @@ function RoomWaitingView:render(view, message)
 	Kit.fit(self.panel, self.panel.Parent, 0.9)
 	local palette = self.palette
 	self.running = not view.waiting
-	self.title.Text = string.upper(view.name)
+	self.title.Text = shout(view.name)
 	local host = view.hostName and ("ANFITRIÓN · " .. view.hostName .. "  ·  ") or ""
 	self.subtitle.Text = (view.waiting and "" or "PARTIDA EN CURSO  ·  ") .. host
 		.. string.format("%d/%d JUGADORES", view.playerCount, view.maxPlayers)

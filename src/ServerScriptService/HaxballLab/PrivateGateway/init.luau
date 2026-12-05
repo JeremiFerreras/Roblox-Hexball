@@ -70,7 +70,7 @@ function PrivateGateway:_seatInRoom(player, info)
 	if existing then
 		view = self.rooms:Join(player, existing.id, "player")
 	else
-		view = self.rooms:Create(player, "")
+		view = self.rooms:Create(player, "Sala privada")
 	end
 	if view then
 		info.roomId = view.id
