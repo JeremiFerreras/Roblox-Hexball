@@ -593,6 +593,29 @@ roomManager = RoomManager.new({
 })
 RoomManager.Current = roomManager
 
+local privateRooms = require(script.Parent:WaitForChild("PrivateGateway")).new({
+    gate = TeleportGate,
+    service = require(script.Parent:WaitForChild("PrivateRoomService")).new({
+        store = TeleportGate.store("SimpleSoccerPrivate"),
+        reserve = TeleportGate.reserve,
+        send = TeleportGate.send,
+        isFriend = function(player, ownerId)
+            return player:IsFriendsWith(ownerId)
+        end,
+    }),
+    rooms = roomManager,
+    remote = controlRemote,
+    busy = function(player)
+        return roomManager:RoomOf(player) ~= nil or manager:SessionOf(player) ~= nil
+    end,
+    setRoom = function(userId, roomId)
+        local player = Players:GetPlayerByUserId(userId)
+        if player then
+            player:SetAttribute("SimpleSoccerRoomId", roomId)
+        end
+    end,
+})
+
 -- Room requests from a menu client. Every answer is one "roomResult" with ok/reason and the room view.
 local function handleRoomRequest(player, kind, a, b)
     local now = os.clock()
@@ -758,11 +781,14 @@ Players.PlayerRemoving:Connect(function(player)
     roomWatchers[player] = nil
     roomActionAt[player] = nil
     local userId = player.UserId
+    local accessCode = privateRooms:AccessCode()
     local kept = roomManager:Disconnect(player) and roomManager:KeptSeat(userId)
+    privateRooms:PlayerRemoving(player)
     manager:ForgetPlayer(player)
     if kept then
         -- Lets another server offer the way back, if that is where the player lands.
         task.spawn(function()
+            kept.accessCode = accessCode
             rejoin:publish(userId, kept)
         end)
     end
@@ -788,6 +814,13 @@ end)
 
 -- join: the optional fourth argument names a room; without it the default match is used.
 controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, roomId)
+    if kind == "privateStatus" or kind == "privateCreate" or kind == "privateJoin" or kind == "privateExit" then
+        privateRooms:Handle(player, kind, nonce, preference)
+        return
+    end
+    if not privateRooms:Allows(player) then
+        return
+    end
     if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"
         or kind == "roomTeam" or kind == "roomWatch" or kind == "roomReservation" or kind == "roomResume" then
         handleRoomRequest(player, kind, nonce, preference)
