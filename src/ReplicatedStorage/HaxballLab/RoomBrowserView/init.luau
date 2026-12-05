@@ -183,8 +183,10 @@ function RoomBrowserView.new(options)
 	})
 	self.list = list
 
-	self.empty = text(list, "Empty", "NO HAY SALAS ABIERTAS · CREA LA PRIMERA", 0.5, 0.5, 0.9, 0.2, palette.muted, 18,
+	-- The list lays its children out in a column, so the empty-state message lives beside it, centred on it.
+	self.empty = text(panel, "Empty", "NO HAY SALAS ABIERTAS · CREA LA PRIMERA", 0.5, 0.47, 0.8, 0.2, palette.muted, 18,
 		Enum.Font.GothamMedium)
+	self.empty.ZIndex = 4
 
 	self.message = text(panel, "Message", "", 0.5, 0.82, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
 
