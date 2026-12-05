@@ -281,7 +281,7 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or " "
+	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or (row.lockText and ("PRIVADA · " .. row.lockText)) or " "
 	if row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
@@ -363,7 +363,9 @@ function RoomBrowserView:render(model)
 	-- On a narrow screen the counter moves under the title instead of crowding it.
 	self.counter.Position = UDim2.fromScale(self.narrow and 0.5 or 0.84, self.narrow and 0.138 or 0.075)
 	self.counter.Size = UDim2.fromScale(0.24, self.narrow and 0.036 or 0.06)
-	self.counter.Text = string.format("%d/%d SALAS", #rows, model.MAX_ROOMS)
+	local privates = model:privateCount()
+	self.counter.Text = string.format("%d/%d SALAS", model:liveCount(), model.MAX_ROOMS)
+		.. (privates > 0 and string.format(" · %d PRIV.", privates) or "")
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)
 	local private = model.private

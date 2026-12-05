@@ -13,7 +13,8 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 - Diseño acordado: Sala 1 y Sala 2 las crea el servidor y nunca se apagan (partida siempre en marcha, sin anfitrión). Sala 3 y 4 se abren solas cuando todas las salas abiertas llegan a 6 jugadores y se cierran cuando quedan vacías. Si termina una partida de Sala 1 o 2, el servidor abre otra al instante.
 - Los jugadores ya no crean salas públicas (el botón desaparece; se muestra «Crear o unirse a una privada»). La lista muestra todas las salas juntas, sin categorías.
 - Código: `createManaged` (PublicRoomRegistry), `EnsureManaged` (RoomManager), escenario `managed_rooms`.
-- **Pendiente (siguiente bloque):** salas privadas dentro de la lista con candado (contraseña / solo amigos). Cada privada vive en su propio servidor, así que necesita un índice entre servidores (MemoryStore) que solo se puede probar en juego publicado.
+- **Privadas en la lista (private list 1/N a 4/N):** al crear una privada aparece en la lista de todos los servidores con candado («CONTRASEÑA», «SOLO AMIGOS» o «AMIGOS + CONTRASEÑA»; las de solo amigos se ven aunque no seas amigo, pero el servidor rechaza la entrada). Con contraseña, al pulsar abre la pantalla de código con el código ya escrito; sin contraseña (solo amigos) el servidor comprueba la amistad y te lleva. Ya dentro, estás en la espera de esa sala; cuando el anfitrión empieza la partida, la línea desaparece de la lista (la sala privada sigue jugándose). Si un servidor privado se cae, su línea expira sola en unos 45 s.
+- Técnica: índice compartido `SimpleSoccerPrivateIndex` (MemoryStore, mapa ordenado); cada servidor público lo lee cada 8 s, y el servidor privado vuelve a publicar su línea cada 15 s. Solo se puede probar de verdad en el juego publicado (Studio no comparte MemoryStore entre servidores teletransportados).
 
 ### 5-dic-2026 — Pasada de GUI y orientación en móvil
 | Commit | Cambio | Dónde |
@@ -78,6 +79,10 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 18 | Entrar al juego con 1 cliente | Hay «Sala 1» y «Sala 2» ya creadas por el servidor, sin botón de crear sala pública | ➖ |
 | 18b | Llenar Sala 1 y 2 hasta 6 jugadores cada una (con bots de prueba o varios clientes) | Aparece «Sala 3»; con ella también llena, «Sala 4» | ➖ |
 | 18c | Vaciar Sala 3 y 4 | Desaparecen unos 20 s después; Sala 1 y 2 siguen | ➖ |
+| 18e | Con 2 cuentas: A crea una privada con contraseña; B abre la lista de salas | A aparece con candado «CONTRASEÑA» en ≤ 10 s | ➖ |
+| 18f | B pulsa JUGAR en esa fila, escribe la contraseña | B viaja a la espera de esa sala; contraseña mala → «Contraseña incorrecta» | ➖ |
+| 18g | A empieza la partida | La fila desaparece de la lista de B en ≤ 10 s | ➖ |
+| 18h | Privada «solo amigos»: un no-amigo la ve con candado y pulsa | Mensaje «solo para amigos»; un amigo entra | ➖ |
 | 18d | Terminar una partida de Sala 1 | El servidor abre otra «Sala 1» enseguida | ➖ |
 | 19 | Dos partidas a la vez | Marcadores, relojes y bots independientes; nadie recibe estado de la otra sala | ➖ |
 | 20 | Una sala no admite un noveno jugador | Mensaje claro | ➖ |

@@ -195,4 +195,18 @@ check("with server-kept rooms the public create button is off and says why",
 check("server-kept rooms are flagged in their rows", kept:rows()[1].managed == true and kept:rows()[2].managed == true)
 check("without server-kept rooms nothing is flagged", Model.new(7):serverManaged() == false)
 
+local withPrivate = Model.new(7)
+withPrivate:applyList({
+	room("s1", "active", 2, { managed = true, slot = 1 }),
+	room("private:ABC234", "waiting", 1, { isPrivate = true, code = "ABC234", lock = "both", ownerName = "Ana", members = {} }),
+	room("private:XYZ789", "waiting", 3, { isPrivate = true, code = "XYZ789", lock = "friends", ownerName = "Beto", members = {} }),
+})
+local prow = withPrivate:rows()[2]
+check("a listed private room shows its lock and asks for a password only when it has one",
+	prow.isPrivate and prow.lockText == "AMIGOS + CONTRASEÑA" and prow.needsPassword == true and prow.code == "ABC234"
+	and withPrivate:rows()[3].needsPassword == false and withPrivate:rows()[3].lockText == "SOLO AMIGOS")
+check("private rows can be joined but not watched", prow.canPlay == true and prow.canWatch == false)
+check("private rooms of other servers do not count against the server's own rooms",
+	withPrivate:liveCount() == 1 and withPrivate:privateCount() == 2)
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))

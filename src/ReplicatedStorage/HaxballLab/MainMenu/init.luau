@@ -601,6 +601,20 @@ function MainMenu:_buildRooms()
 			net:create()
 		end,
 		onPlay = function(roomId)
+			local room = model:room(roomId)
+			if room and room.isPrivate then
+				-- A private room is another server: with a password the page asks for it, otherwise
+				-- (friends only) the server checks the friendship and takes me there.
+				if room.lock == "password" or room.lock == "both" then
+					model.message = nil
+					self.private:prefill(room.code)
+					self.privateOpen = true
+					self:_renderRooms()
+				else
+					net:privateJoin(room.code)
+				end
+				return
+			end
 			net:join(roomId, "player")
 		end,
 		onWatch = function(roomId)

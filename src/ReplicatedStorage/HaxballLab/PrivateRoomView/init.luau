@@ -127,6 +127,12 @@ function PrivateRoomView:_layout()
 	end
 end
 
+-- Opens the "enter with a code" fields already filled with a listed room's code.
+function PrivateRoomView:prefill(code)
+	self.code.Text = type(code) == "string" and code or ""
+	self.joinPassword.Text = ""
+end
+
 function PrivateRoomView:setVisible(visible)
 	self.page.Visible = visible == true
 end

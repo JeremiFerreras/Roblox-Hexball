@@ -352,9 +352,22 @@ function RoomBrowserModel:myRoom()
 	}
 end
 
+-- Rooms of this server (the shared private ones, listed from other servers, are not counted).
 function RoomBrowserModel:liveCount()
-	return #self.rooms
+	local count = 0
+	for _, room in ipairs(self.rooms) do
+		if not room.isPrivate then
+			count += 1
+		end
+	end
+	return count
 end
+
+function RoomBrowserModel:privateCount()
+	return #self.rooms - self:liveCount()
+end
+
+local LOCK_TEXT = { password = "CONTRASEÑA", friends = "SOLO AMIGOS", both = "AMIGOS + CONTRASEÑA" }
 
 -- True while the server keeps its own public rooms (Sala 1, Sala 2, ...): then players only join them
 -- or make a private room, so the public "create" button has no use.
@@ -378,7 +391,7 @@ function RoomBrowserModel:canCreate()
 	if self.myRoomId then
 		return false, RoomBrowserModel.Reasons["already-in-room"]
 	end
-	if #self.rooms >= RoomBrowserModel.MAX_ROOMS then
+	if self:liveCount() >= RoomBrowserModel.MAX_ROOMS then
 		return false, RoomBrowserModel.Reasons["room-limit"]
 	end
 	return true, nil
@@ -424,6 +437,11 @@ function RoomBrowserModel:rows()
 			theme = room.theme,
 			isMine = isMine,
 			managed = room.managed == true,
+			isPrivate = room.isPrivate == true,
+			code = room.code,
+			lock = room.lock,
+			lockText = room.isPrivate and (LOCK_TEXT[room.lock] or LOCK_TEXT.friends) or nil,
+			needsPassword = room.isPrivate == true and (room.lock == "password" or room.lock == "both"),
 			canPlay = not busy and not isMine and self.myRoomId == nil and open > 0,
 			-- Only a running match has something real to watch.
 			canWatch = not busy and room.status == "active",
