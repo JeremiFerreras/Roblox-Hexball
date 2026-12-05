@@ -1,7 +1,6 @@
 # Fase 6 — Salas privadas
 
-> 🟡 **Implementada y en verde en el simulador (5-dic-2026).** Falta mirar las capturas, probar en un juego
-> publicado y filtrar texto libre si algún día se permite.
+> ✅ **CERRADA en código y simulador (5-dic-2026).** Falta probarla en un juego publicado.
 
 Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Commits `phase6 …`.
 
@@ -28,12 +27,10 @@ Las salas privadas nunca salen en el navegador público: cada servidor tiene su 
 `PrivateRoomView` (pantalla).
 
 ## Verificación
-CI verde en `cbdee07`: escenario `private_rooms` 31/31, `run-private-room-tests` 24/24, 20 escenarios en total.
-Build y pruebas GUI en verde en `934f84e` (después solo cambiaron escenarios del simulador).
-`MemoryStore`, teletransporte y amistad están emulados.
+CI verde en `74390c5`: `private_rooms` 32/32, `run-private-room-tests` 24/24, 21 escenarios. Capturas de escritorio
+y móvil revisadas; se corrigió el título «SALA PúBLICA». `MemoryStore`, teletransporte y amistad están emulados.
 
 ## Pendiente
-- Mirar las capturas de `private_rooms` (escritorio y móvil).
 - Probar en un juego publicado con dos o más cuentas: teletransporte, servidor reservado, amistad real.
 - El límite de intentos es por servidor: cambiar de servidor lo reinicia.
 - La contraseña se ve mientras se escribe.

@@ -1,6 +1,6 @@
 # Productos de Robux de los cosméticos (borrador)
 
-Solo documentación: nada de esto está conectado al juego. Los precios en monedas y Robux fueron aprobados por el dueño del proyecto (4 dic 2026).
+Pases conectados al juego desde el 5-dic-2026. Los precios en monedas y Robux fueron aprobados por el dueño del proyecto (4 dic 2026).
 Los ids son **pases de juego** y los dio el dueño del proyecto. Su captura del panel (precios en Robux) coincide con
 esta tabla en 21 de 22 filas; la excepción está explicada abajo.
 
@@ -41,9 +41,5 @@ esta tabla en 21 de 22 filas; la excepción está explicada abajo.
 - `ShopCatalog.Passes` guarda el id de pase y el precio en Robux de cada cosmético, con `passFor` y `cosmeticForPass`.
   Nadie los usa todavía. Se asumió que `2109678510` es "Orejas de gato" tras la corrección hecha en el panel.
 
-## Pendiente (toca archivos compartidos y solo se prueba en Studio publicado)
-1. Servidor (`LabServer`): al terminar la compra de un pase (`PromptGamePassPurchaseFinished`) entregar el cosmético con
-   una transacción de id `pass:<id>` (idempotente), y al cargar la billetera revisar con `UserOwnsGamePassAsync` los
-   pases que ya tenga el jugador. Un pase entrega solo su cosmético: sin monedas ni ventaja de juego.
-2. Cliente (`ShopPanel`): botón con el precio en Robux en cada tarjeta, y quitar el COMING SOON de la pestaña GAME PASS.
-3. El simulador no emula `MarketplaceService`; habría que añadirlo para probar el flujo sin Studio.
+## Conexión (5-dic-2026)
+Conectado: ver `docs/FASE_7.md`. Falta probarlo con compras reales en el juego publicado.

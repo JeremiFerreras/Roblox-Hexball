@@ -1,8 +1,6 @@
 # Fase 5 — Espectador, reconexión y resiliencia
 
-> ✅ **CONCLUIDA en simulador (4-dic-2026).** Entradas tardías, espectadores y desconexiones probados sin romper
-> el partido. El regreso desde otro servidor se añadió el 5-dic-2026. Queda verificar en Roblox Studio y en un
-> juego publicado.
+> ✅ **CERRADA en código y simulador (5-dic-2026).** Falta verificar en Roblox Studio y en un juego publicado.
 
 Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Commits `phase5 …`.
 
@@ -33,9 +31,7 @@ Decisión del propietario (4-dic-2026): la plaza se guarda **60 segundos**.
 - `RejoinDirectory` decide; `TeleportGate` es el único módulo que toca `TeleportService` y `MemoryStoreService`.
 
 ## Verificación
-CI verde en `cbdee07` (5-dic-2026): 20 escenarios (`reconnect` 39/39) y pruebas unitarias. Capturas de
-espectador y reconexión revisadas sobre `c148052`; las del espectador en móvil y del regreso entre servidores
-faltan por mirar.
+CI verde en `74390c5`: 21 escenarios. Capturas de espectador (escritorio y móvil) y reconexión revisadas.
 
 ## Límites y pendiente
 - El regreso entre servidores solo está probado con `MemoryStore` y teletransporte emulados. Roblox no
