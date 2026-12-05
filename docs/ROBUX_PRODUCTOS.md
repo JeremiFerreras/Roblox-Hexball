@@ -1,8 +1,8 @@
 # Productos de Robux de los cosméticos (borrador)
 
-Solo documentación: nada de esto está conectado al juego. Los precios son una **propuesta pendiente de aprobación**.
-Los ids los dio el dueño del proyecto; no se ha comprobado en Roblox qué tipo de producto es cada uno
-(pase de juego o producto de desarrollador) ni que su precio coincida.
+Solo documentación: nada de esto está conectado al juego. Los precios en monedas y Robux fueron aprobados por el dueño del proyecto (4 dic 2026).
+Los ids son **pases de juego** y los dio el dueño del proyecto. Su captura del panel (precios en Robux) coincide con
+esta tabla en 21 de 22 filas; la excepción está explicada abajo.
 
 | Objeto | id interno | Monedas | Robux | id de Roblox | Aviso |
 |---|---|---|---|---|---|
@@ -29,9 +29,14 @@ Los ids los dio el dueño del proyecto; no se ha comprobado en Roblox qué tipo 
 | Copa dorada | `trophy` | 7,800 | 139 | `2111257515` |  |
 | Corona del rey | `crown` | 9,999 | 149 | `2109558472` |  |
 
-## Puntos por aclarar antes de conectar nada
-1. **"Sombrero de copa" aparece dos veces** (`2109678510` y `2111089507`) y **no aparece "Orejas de gato"**. Lo más probable es que
-   uno de los dos sea el de las orejas de gato, pero no se sabe cuál; no se adivina.
-2. **Tipo de producto:** un pase de juego se compra una vez y se concede por `UserOwnsGamePassAsync`; un producto de
-   desarrollador se procesa con un recibo (`ProcessReceipt`) y exige guardar el recibo para no entregar dos veces.
-3. **Precios de Robux:** deben ser los mismos que en el panel del creador; el precio real lo manda Roblox, no el juego.
+## Comparación con el panel de Roblox (captura del 4 dic 2026)
+- Coinciden precio e id en 21 filas.
+- **Diferencia:** el pase `2109678510` está nombrado "Sombrero de copa" y cuesta **139 R$**. El sombrero de copa
+  correcto (`2111089507`) cuesta 115 R$, como aquí. Y **no hay ningún pase "Orejas de gato" (45 R$)**.
+- Lo más probable es que `2109678510` sea el pase de las orejas de gato, con nombre y precio mal puestos
+  (139 es el precio de la Copa dorada). Es una suposición: hay que confirmarlo en el panel.
+
+## Pendiente
+1. Confirmar `2109678510` y, si es el de las orejas de gato, ponerle nombre "Orejas de gato" y precio 45 R$ en el panel.
+2. Conectar los pases al juego (`MarketplaceService:UserOwnsGamePassAsync` y `PromptGamePassPurchase`, con el servidor
+   como autoridad y la entrega guardada para no duplicarla). Solo se prueba en Studio con el juego publicado.
