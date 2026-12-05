@@ -187,4 +187,12 @@ mine:applyList({ room("held", "active", 7, { reservedCount = 1 }) })
 check("a seat kept for someone who dropped is not offered", mine:rows()[1].canPlay == false
 	and mine:rows()[1].occupancy == "7/8")
 
+local kept = Model.new(7)
+kept:applyList({ room("s1", "active", 2, { managed = true, slot = 1 }), room("s2", "active", 0, { managed = true, slot = 2 }) })
+local keptAllowed, keptWhy = kept:canCreate()
+check("with server-kept rooms the public create button is off and says why",
+	kept:serverManaged() == true and keptAllowed == false and keptWhy == Model.Reasons["managed-only"])
+check("server-kept rooms are flagged in their rows", kept:rows()[1].managed == true and kept:rows()[2].managed == true)
+check("without server-kept rooms nothing is flagged", Model.new(7):serverManaged() == false)
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))

@@ -281,7 +281,7 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or " "
+	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or " "
 	if row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
@@ -367,8 +367,13 @@ function RoomBrowserView:render(model)
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)
 	local private = model.private
+	-- With server-kept rooms the public "create" button goes away and the private button takes its place.
+	local managed = model:serverManaged() and not private
+	self.createButton.Visible = not managed
+	self.privateButton.Position = UDim2.fromScale(managed and 0.66 or 0.43, 0.92)
+	self.privateButton.Size = UDim2.fromScale(managed and 0.62 or 0.28, 0.1)
 	self.title.Text = private and "SALA PRIVADA" or "SALAS PÚBLICAS"
-	self.privateButton.Text = private and "SALIR AL HUB" or "PRIVADA"
+	self.privateButton.Text = private and "SALIR AL HUB" or (managed and "CREAR O UNIRSE A UNA PRIVADA" or "PRIVADA")
 	self.setPrivateEnabled(model.pending == nil)
 	local code = private and private.code and ("CÓDIGO " .. private.code .. " · COMPÁRTELO PARA INVITAR")
 	self.message.Text = model.message or (not allowed and why) or code or ""

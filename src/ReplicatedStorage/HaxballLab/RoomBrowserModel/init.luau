@@ -356,10 +356,24 @@ function RoomBrowserModel:liveCount()
 	return #self.rooms
 end
 
+-- True while the server keeps its own public rooms (Sala 1, Sala 2, ...): then players only join them
+-- or make a private room, so the public "create" button has no use.
+function RoomBrowserModel:serverManaged()
+	for _, room in ipairs(self.rooms) do
+		if room.managed then
+			return true
+		end
+	end
+	return false
+end
+
 -- Whether the "create room" button should be enabled, and why not otherwise.
 function RoomBrowserModel:canCreate()
 	if self.pending then
 		return false, nil
+	end
+	if self:serverManaged() then
+		return false, RoomBrowserModel.Reasons["managed-only"]
 	end
 	if self.myRoomId then
 		return false, RoomBrowserModel.Reasons["already-in-room"]

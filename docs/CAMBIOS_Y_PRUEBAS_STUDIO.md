@@ -9,6 +9,12 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 5-dic-2026 — Salas administradas por el servidor (rooms 1/N a 5/N)
+- Diseño acordado: Sala 1 y Sala 2 las crea el servidor y nunca se apagan (partida siempre en marcha, sin anfitrión). Sala 3 y 4 se abren solas cuando todas las salas abiertas llegan a 6 jugadores y se cierran cuando quedan vacías. Si termina una partida de Sala 1 o 2, el servidor abre otra al instante.
+- Los jugadores ya no crean salas públicas (el botón desaparece; se muestra «Crear o unirse a una privada»). La lista muestra todas las salas juntas, sin categorías.
+- Código: `createManaged` (PublicRoomRegistry), `EnsureManaged` (RoomManager), escenario `managed_rooms`.
+- **Pendiente (siguiente bloque):** salas privadas dentro de la lista con candado (contraseña / solo amigos). Cada privada vive en su propio servidor, así que necesita un índice entre servidores (MemoryStore) que solo se puede probar en juego publicado.
+
 ### 5-dic-2026 — Pasada de GUI y orientación en móvil
 | Commit | Cambio | Dónde |
 |---|---|---|
@@ -69,7 +75,10 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 ### 3.3 Salas y sesiones (fases 2 a 4)
 | # | Prueba | Resultado esperado | Estado |
 |---|---|---|---|
-| 18 | Crear 4 salas públicas con clientes distintos | La quinta se rechaza con un mensaje | ➖ |
+| 18 | Entrar al juego con 1 cliente | Hay «Sala 1» y «Sala 2» ya creadas por el servidor, sin botón de crear sala pública | ➖ |
+| 18b | Llenar Sala 1 y 2 hasta 6 jugadores cada una (con bots de prueba o varios clientes) | Aparece «Sala 3»; con ella también llena, «Sala 4» | ➖ |
+| 18c | Vaciar Sala 3 y 4 | Desaparecen unos 20 s después; Sala 1 y 2 siguen | ➖ |
+| 18d | Terminar una partida de Sala 1 | El servidor abre otra «Sala 1» enseguida | ➖ |
 | 19 | Dos partidas a la vez | Marcadores, relojes y bots independientes; nadie recibe estado de la otra sala | ➖ |
 | 20 | Una sala no admite un noveno jugador | Mensaje claro | ➖ |
 | 21 | Solo el anfitrión empieza; anfitrión se va antes de empezar | La propiedad pasa a otro o la sala vacía se cierra | ➖ |
