@@ -3,6 +3,8 @@
 -- reserved access code is never sent to a client and the password is never stored as typed.
 --
 -- options: store { set(key, value, ttl), get(key), remove(key) }  (any of them may error)
+--          index (optional) { set(key, value, ttl), remove(key), list() -> { value, ... } }: the shared
+--                list of private rooms still waiting to start, which every public server shows
 --          reserve() -> accessCode, privateServerId (nil when it fails)
 --          send(player, destination) -> ok
 --          isFriend(player, ownerId) -> boolean
@@ -22,6 +24,7 @@ local CREATE_COOLDOWN = 10
 local PENDING_TTL = 600 -- until the reserved server starts refreshing it
 local LIVE_TTL = 180
 local ADMISSION_TTL = 3 * 3600
+local INDEX_TTL = 45 -- a listing vanishes by itself when its server stops refreshing it
 local HASH_ROUNDS = 200
 
 function PrivateRoomService.new(options)
@@ -29,6 +32,7 @@ function PrivateRoomService.new(options)
 		"store, reserve, send and isFriend required")
 	return setmetatable({
 		store = options.store,
+		index = options.index,
 		reserve = options.reserve,
 		send = options.send,
 		isFriend = options.isFriend,
@@ -150,6 +154,8 @@ function PrivateRoomService:create(player, request)
 		pcall(self.store.remove, "server:" .. privateServerId)
 		return false, "teleport-failed"
 	end
+	-- From now on the room is on the shared list, locked, until its match starts.
+	self:_list(record, player.DisplayName or player.Name, 1)
 	return true, { code = code }
 end
 
@@ -230,6 +236,66 @@ function PrivateRoomService:arrive(privateServerId, userId)
 		return nil, "not-admitted"
 	end
 	return { code = record.code, ownerId = record.ownerId, accessCode = record.accessCode }
+end
+
+-- Puts (or refreshes) the room's line on the shared list. The code is not a secret: the lock is the
+-- password and the friendship check, which join() repeats for everyone.
+function PrivateRoomService:_list(record, ownerName, players)
+	if not self.index then
+		return false
+	end
+	local lock = (record.friendsOnly and record.passwordHash and "both")
+		or (record.passwordHash and "password") or "friends"
+	return (pcall(self.index.set, record.code, {
+		code = record.code,
+		ownerId = record.ownerId,
+		ownerName = type(ownerName) == "string" and ownerName or "Jugador",
+		lock = lock,
+		players = players,
+	}, INDEX_TTL))
+end
+
+-- On the reserved server: keeps the room on the shared list while it waits for its match to start and
+-- takes it off once it has started (or is gone). waiting=false removes it.
+function PrivateRoomService:publish(privateServerId, ownerName, players, waiting)
+	if not self.index then
+		return false
+	end
+	local ok, server = read(self, "server:" .. privateServerId)
+	if not ok or type(server) ~= "table" then
+		return false
+	end
+	if not waiting then
+		return (pcall(self.index.remove, server.code))
+	end
+	local okRecord, record = read(self, "code:" .. server.code)
+	if not okRecord or type(record) ~= "table" then
+		return false
+	end
+	return self:_list(record, ownerName, players)
+end
+
+-- The rooms waiting to start, as clean lines for a client's list (never more than 20).
+function PrivateRoomService:listing()
+	if not self.index then
+		return {}
+	end
+	local ok, items = pcall(self.index.list)
+	local lines = {}
+	if not ok or type(items) ~= "table" then
+		return lines
+	end
+	for _, item in ipairs(items) do
+		if type(item) == "table" and type(item.code) == "string" and #lines < 20 then
+			table.insert(lines, {
+				code = item.code,
+				ownerName = type(item.ownerName) == "string" and item.ownerName or "Jugador",
+				lock = (item.lock == "password" or item.lock == "both") and item.lock or "friends",
+				players = tonumber(item.players) or 1,
+			})
+		end
+	end
+	return lines
 end
 
 -- The live reserved server keeps its code valid; once it stops, the code expires by itself.
