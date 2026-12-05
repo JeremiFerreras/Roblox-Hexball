@@ -848,8 +848,10 @@ end
 function MainMenu:_applyOrientation()
 	local size = self.gui.AbsoluteSize
 	local portrait = size ~= nil and size.Y > size.X
-	if portrait == self.portrait then return end
+	local short = size ~= nil and size.Y > 0 and size.Y < 480
+	if portrait == self.portrait and short == self.short then return end
 	self.portrait = portrait
+	self.short = short
 	if portrait then
 		self.panel.Position = UDim2.fromScale(0.5, 0.36)
 		self.panel.Size = UDim2.fromScale(0.9, 0.28)
@@ -863,11 +865,12 @@ function MainMenu:_applyOrientation()
 	else
 		self.panel.Position = UDim2.fromScale(0.19, 0.34)
 		self.panel.Size = UDim2.fromScale(0.36, 0.4)
-		self.playButton.Position = UDim2.fromScale(0.19, 0.86)
+		-- A short landscape screen (phone): the buttons follow the panel instead of hanging at the bottom.
+		self.playButton.Position = UDim2.fromScale(0.19, short and 0.76 or 0.86)
 		self.playButton.Size = UDim2.fromScale(0.27, 0.09)
 		self.hubStatus.Position = UDim2.fromScale(0.5, 0.965)
 		if self.resumeButton then
-			self.resumeButton.Position = UDim2.fromScale(0.19, 0.73)
+			self.resumeButton.Position = UDim2.fromScale(0.19, short and 0.64 or 0.73)
 			self.resumeButton.Size = UDim2.fromScale(0.27, 0.09)
 		end
 	end
