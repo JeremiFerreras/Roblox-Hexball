@@ -36,7 +36,14 @@ esta tabla en 21 de 22 filas; la excepción está explicada abajo.
 - Lo más probable es que `2109678510` sea el pase de las orejas de gato, con nombre y precio mal puestos
   (139 es el precio de la Copa dorada). Es una suposición: hay que confirmarlo en el panel.
 
-## Pendiente
-1. Confirmar `2109678510` y, si es el de las orejas de gato, ponerle nombre "Orejas de gato" y precio 45 R$ en el panel.
-2. Conectar los pases al juego (`MarketplaceService:UserOwnsGamePassAsync` y `PromptGamePassPurchase`, con el servidor
-   como autoridad y la entrega guardada para no duplicarla). Solo se prueba en Studio con el juego publicado.
+## Estado tras los commits 10 y 11 (CI verde en `6434a81`)
+- Los precios en monedas (400 a 9,999) ya están en `ShopCatalog`.
+- `ShopCatalog.Passes` guarda el id de pase y el precio en Robux de cada cosmético, con `passFor` y `cosmeticForPass`.
+  Nadie los usa todavía. Se asumió que `2109678510` es "Orejas de gato" tras la corrección hecha en el panel.
+
+## Pendiente (toca archivos compartidos y solo se prueba en Studio publicado)
+1. Servidor (`LabServer`): al terminar la compra de un pase (`PromptGamePassPurchaseFinished`) entregar el cosmético con
+   una transacción de id `pass:<id>` (idempotente), y al cargar la billetera revisar con `UserOwnsGamePassAsync` los
+   pases que ya tenga el jugador. Un pase entrega solo su cosmético: sin monedas ni ventaja de juego.
+2. Cliente (`ShopPanel`): botón con el precio en Robux en cada tarjeta, y quitar el COMING SOON de la pestaña GAME PASS.
+3. El simulador no emula `MarketplaceService`; habría que añadirlo para probar el flujo sin Studio.

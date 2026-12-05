@@ -23,8 +23,12 @@ reembolso de retirados, recompensas por partido, `/mn`.
 | 5 | Escenario `wallet_recovery`: lectura que falla una vez, dos escrituras fallidas con compra en medio (saldo exacto, sin pérdida ni duplicado) y reembolso único de cosméticos retirados | No (archivo nuevo en `sim/`) |
 | 6 | El DataStore emulado del simulador devuelve copias, como el real | No (solo `sim/runtime`) |
 
+| 8-9 | `docs/ROBUX_PRODUCTOS.md`: tabla de precios e ids de pases, revisada contra el panel | No |
+| 10 | Precios en monedas aprobados (400 a 9,999) y pruebas ajustadas | Sí: datos del catálogo |
+| 11 | `ShopCatalog.Passes` (id de pase y Robux por cosmético) con pruebas; sin uso todavía | No se llama desde ningún sitio |
+
 ## Estado de CI
-Simulación en verde en `66e8eca`: 19 de 19 escenarios; `wallet_shop` 17/17 y `wallet_recovery` 13/13.
+Último verde: simulación, pruebas y build en `6434a81`. Antes, simulación en verde en `66e8eca`: 19 de 19 escenarios; `wallet_shop` 17/17 y `wallet_recovery` 13/13.
 Dos fallos intermedios fueron del simulador, no del juego: el remoto `Shop` no existía en el cliente simulado
 (`144b51a`) y el DataStore emulado compartía tablas, por lo que el bucle de reembolso se saltaba un cosmético
 (`107f583`). Los dos se corrigieron en `sim/`.
