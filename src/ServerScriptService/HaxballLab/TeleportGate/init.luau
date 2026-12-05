@@ -42,6 +42,30 @@ function TeleportGate.store(name)
 	}
 end
 
+-- The shared list of waiting private rooms: a sorted map so every server can read all of it at once.
+function TeleportGate.index(name)
+	local map
+	local function open()
+		map = map or MemoryStoreService:GetSortedMap(name)
+		return map
+	end
+	return {
+		set = function(key, value, ttl)
+			open():SetAsync(key, value, ttl)
+		end,
+		remove = function(key)
+			open():RemoveAsync(key)
+		end,
+		list = function()
+			local values = {}
+			for _, item in ipairs(open():GetRangeAsync(Enum.SortDirection.Ascending, 50)) do
+				table.insert(values, item.value)
+			end
+			return values
+		end,
+	}
+end
+
 -- Returns accessCode, privateServerId, or nil.
 function TeleportGate.reserve()
 	local ok, accessCode, privateServerId = attempt("ReserveServer", function()

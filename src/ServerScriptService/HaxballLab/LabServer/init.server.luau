@@ -672,16 +672,43 @@ local function setRoomAttribute(userId, roomId)
     end
 end
 
+-- This server's rooms plus the private rooms still waiting to start (other servers' rooms, shown locked).
+local privateRooms
+local function roomListFor()
+    local list = roomManager:List()
+    for _, line in ipairs(privateRooms and privateRooms:Listing() or {}) do
+        table.insert(list, {
+            id = "private:" .. line.code,
+            name = "Privada de " .. line.ownerName,
+            isPrivate = true,
+            code = line.code,
+            lock = line.lock,
+            status = "waiting",
+            playerCount = line.players,
+            maxPlayers = 8,
+            spectatorCount = 0,
+            ownerName = line.ownerName,
+            members = {},
+        })
+    end
+    return list
+end
+
 local function pushRoomList(player)
-    controlRemote:FireClient(player, "roomList", roomManager:List())
+    controlRemote:FireClient(player, "roomList", roomListFor())
 end
 
 roomManager = RoomManager.new({
     registryModule = PublicRoomRegistry,
     sessions = manager,
     -- The server keeps Sala 1 and Sala 2 open for good and adds Sala 3 and 4 only while they are needed.
-    managed = { permanent = 2, maxSlots = 4, crowdAt = 6, spawnCooldown = 30 },
+    -- (a reserved private server holds only its own room, so it keeps none)
+    managed = (not TeleportGate.isReserved()) and { permanent = 2, maxSlots = 4, crowdAt = 6, spawnCooldown = 30 } or nil,
     onChanged = function(kind, view)
+        if kind == "started" and privateRooms then
+            -- On a reserved server the one room has begun: it leaves the shared list.
+            privateRooms:RoomStarted()
+        end
         if kind == "removed" or kind == "finished" then
             for _, member in ipairs(view.members) do
                 setRoomAttribute(member.userId, nil)
@@ -705,10 +732,20 @@ roomManager = RoomManager.new({
 RoomManager.Current = roomManager
 roomManager:EnsureManaged()
 
-local privateRooms = require(script.Parent:WaitForChild("PrivateGateway")).new({
+privateRooms = require(script.Parent:WaitForChild("PrivateGateway")).new({
+    onListing = function()
+        for subscriber in pairs(roomSubscribers) do
+            if subscriber.Parent then
+                pushRoomList(subscriber)
+            else
+                roomSubscribers[subscriber] = nil
+            end
+        end
+    end,
     gate = TeleportGate,
     service = require(script.Parent:WaitForChild("PrivateRoomService")).new({
         store = TeleportGate.store("SimpleSoccerPrivate"),
+        index = TeleportGate.index("SimpleSoccerPrivateIndex"),
         reserve = TeleportGate.reserve,
         send = TeleportGate.send,
         isFriend = function(player, ownerId)

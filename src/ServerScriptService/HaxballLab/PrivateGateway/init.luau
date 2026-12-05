@@ -7,6 +7,8 @@
 --          setRoom(userId, roomId)
 local ARRIVAL_TRIES = 3
 local REFRESH_SECONDS = 60
+local PUBLISH_SECONDS = 15 -- a reserved server re-posts its line on the shared list
+local LISTING_SECONDS = 8 -- a public server re-reads the shared list
 local ORDER_COOLDOWN = 0.35
 
 local PrivateGateway = {}
@@ -25,6 +27,11 @@ function PrivateGateway.new(options)
 		orderedAt = {},
 		accessCode = nil, -- this server's, once someone admitted has arrived
 		sinceRefresh = 0,
+		sincePublish = 0,
+		sinceListing = LISTING_SECONDS, -- read at the first step
+		listed = {}, -- the shared list as last read, for the public server's room list
+		onListing = options.onListing, -- called with the new list when it changed
+		started = false, -- the room of a reserved server has begun its match
 	}, PrivateGateway)
 end
 
@@ -174,9 +181,62 @@ function PrivateGateway:Handle(player, kind, a, b)
 	end)
 end
 
-function PrivateGateway:Step(dt)
+-- Lines for the room browser: the private rooms waiting to start. Only public servers show them.
+function PrivateGateway:Listing()
+	return self:IsReserved() and {} or self.listed
+end
+
+-- The room of this reserved server started its match: it leaves the shared list for good.
+function PrivateGateway:RoomStarted()
 	if not self:IsReserved() then
 		return
+	end
+	self.started = true
+	task.spawn(function()
+		self.service:publish(self.gate.privateServerId(), nil, 0, false)
+	end)
+end
+
+local function sameListing(a, b)
+	if #a ~= #b then
+		return false
+	end
+	for index, line in ipairs(a) do
+		local other = b[index]
+		if line.code ~= other.code or line.players ~= other.players or line.lock ~= other.lock then
+			return false
+		end
+	end
+	return true
+end
+
+function PrivateGateway:Step(dt)
+	if not self:IsReserved() then
+		self.sinceListing += dt
+		if self.sinceListing >= LISTING_SECONDS then
+			self.sinceListing = 0
+			task.spawn(function()
+				local fresh = self.service:listing()
+				if not sameListing(self.listed, fresh) then
+					self.listed = fresh
+					if self.onListing then
+						self.onListing(fresh)
+					end
+				end
+			end)
+		end
+		return
+	end
+	self.sincePublish += dt
+	if self.sincePublish >= PUBLISH_SECONDS and not self.started then
+		self.sincePublish = 0
+		local view = self.rooms:List()[1]
+		if view and view.status == "waiting" then
+			local owner = view.ownerName
+			task.spawn(function()
+				self.service:publish(self.gate.privateServerId(), owner, view.playerCount, true)
+			end)
+		end
 	end
 	self.sinceRefresh += dt
 	if self.sinceRefresh >= REFRESH_SECONDS then

@@ -476,6 +476,44 @@ function Services.install(system, types, enum, scheduler, layout)
 			return map
 		end,
 	}
+	-- Sorted maps (the shared list of private rooms): same expiry, plus an ordered range read.
+	methods.MemoryStoreService.GetSortedMap = function(self, name)
+		assert(type(name) == "string" and name ~= "", "MemoryStore map name must be a non-empty string")
+		local world = record(self).world
+		world.memorySorted = world.memorySorted or {}
+		local map = world.memorySorted[name]
+		if map then return map end
+		map = { _values = {} }
+		function map:SetAsync(key, value, expiration)
+			assert(type(key) == "string" and value ~= nil, "SetAsync needs a key and a value")
+			assert(type(expiration) == "number" and expiration > 0, "SetAsync needs an expiration")
+			self._values[key] = { value = copied(value), expires = scheduler.now + expiration }
+			return true
+		end
+		function map:GetAsync(key)
+			local entry = self._values[key]
+			if not entry or scheduler.now >= entry.expires then return nil end
+			return copied(entry.value)
+		end
+		function map:RemoveAsync(key)
+			self._values[key] = nil
+		end
+		function map:GetRangeAsync(direction, count)
+			local keys = {}
+			for key, entry in pairs(self._values) do
+				if scheduler.now < entry.expires then table.insert(keys, key) end
+			end
+			table.sort(keys)
+			local items = {}
+			for _, key in ipairs(keys) do
+				if #items >= count then break end
+				table.insert(items, { key = key, value = copied(self._values[key].value) })
+			end
+			return items
+		end
+		world.memorySorted[name] = map
+		return map
+	end
 	-- Teleports are recorded instead of performed: `world.teleports`. `world.teleportFails` counts
 	-- how many of the next calls throw.
 	methods.TeleportService = {
