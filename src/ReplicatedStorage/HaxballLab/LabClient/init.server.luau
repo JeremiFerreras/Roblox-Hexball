@@ -1105,6 +1105,20 @@ clockStroke.Color = Color3.fromRGB(199, 235, 187)
 clockStroke.Transparency = 0.45
 clockStroke.Thickness = 1.5
 clockStroke.Parent = clockPill
+-- Short landscape screens (phones): the clock sits beside the scoreboard instead of under it,
+-- where it would cover the top of the pitch.
+local function updateClockPlacement()
+    local size = matchHud.AbsoluteSize
+    if size.Y > 0 and size.Y < 480 and size.X >= 640 then
+        clockPill.AnchorPoint = Vector2.new(0, 0.5)
+        clockPill.Position = UDim2.new(1, 10, 0.5, 0)
+    else
+        clockPill.AnchorPoint = Vector2.new(0.5, 0)
+        clockPill.Position = UDim2.new(0.5, 0, 1, 8)
+    end
+end
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateClockPlacement)
+updateClockPlacement()
 local clockLabel = Instance.new("TextLabel")
 clockLabel.Name = "Time"
 clockLabel.Size = UDim2.fromScale(1, 1)
