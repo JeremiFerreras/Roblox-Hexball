@@ -1,7 +1,8 @@
 # Fase 5 — Espectador, reconexión y resiliencia
 
 > ✅ **CONCLUIDA en simulador (4-dic-2026).** Entradas tardías, espectadores y desconexiones probados sin romper
-> el partido. Queda la verificación en Roblox Studio y el límite entre servidores descrito abajo.
+> el partido. El regreso desde otro servidor se añadió el 5-dic-2026. Queda verificar en Roblox Studio y en un
+> juego publicado.
 
 Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Commits `phase5 …`.
 
@@ -25,15 +26,20 @@ Decisión del propietario (4-dic-2026): la plaza se guarda **60 segundos**.
 - Salir a propósito libera la plaza guardada; quien ya volvió no se cuenta dos veces en el aforo.
 - La lista no ofrece como libre una plaza guardada.
 
+## Regreso desde otro servidor (commit 16)
+- Al desconectarse con plaza guardada, el servidor deja una nota en `MemoryStore` (caduca con la reserva).
+- Si el jugador cae en otro servidor, el HUB ofrece volver y lo teletransporta (3 intentos; si falla se avisa y
+  se puede repetir). La plaza se valida otra vez en el servidor de destino.
+- `RejoinDirectory` decide; `TeleportGate` es el único módulo que toca `TeleportService` y `MemoryStoreService`.
+
 ## Verificación
-CI verde en `d25a38f`: 17 escenarios (`reconnect` 33/33), build y pruebas GUI. El commit 14 amplía `reconnect`:
-entrada tardía junto a una plaza guardada, espectador en móvil, desconexión de un espectador, cambio de equipo al
-volver y sala en espera. Capturas de espectador y reconexión revisadas sobre `c148052`; la del espectador en móvil
-es nueva y falta mirarla.
+CI verde en `cbdee07` (5-dic-2026): 20 escenarios (`reconnect` 39/39) y pruebas unitarias. Capturas de
+espectador y reconexión revisadas sobre `c148052`; las del espectador en móvil y del regreso entre servidores
+faltan por mirar.
 
 ## Límites y pendiente
-- **Roblox no garantiza que quien reconecta caiga en el mismo servidor.** La reserva solo sirve si vuelve a ese
-  servidor. Llevarlo de vuelta necesitaría `TeleportService` y almacenamiento entre servidores: no está hecho.
+- El regreso entre servidores solo está probado con `MemoryStore` y teletransporte emulados. Roblox no
+  teletransporta desde Studio: hace falta un juego publicado.
 - Sin probar en Roblox Studio con varios clientes.
 - Límite propio de espectadores por sala: decisión abierta del plan, no se ha fijado.
 - Reconexión en la partida por defecto (sin botón en la interfaz): no aplica.
