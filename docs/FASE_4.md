@@ -1,5 +1,9 @@
 # Fase 4 — Navegador de salas y sala de espera
 
+> ✅ **CERRADA en simulador (4-dic-2026).** Criterio de salida cumplido ahí: del HUB a una sala real solo con
+> botones. CI verde en `d25a38f` (17 escenarios, build y pruebas GUI) y capturas revisadas. La prueba en Roblox
+> Studio con clientes reales sigue pendiente.
+
 Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Commits `phase4 …` (bases y fase). Cimientos: `FASE_4_BASES.md`.
 
 ## Qué hace

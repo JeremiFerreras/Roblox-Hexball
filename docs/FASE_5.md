@@ -1,5 +1,8 @@
 # Fase 5 — Espectador, reconexión y resiliencia
 
+> ✅ **CONCLUIDA en simulador (4-dic-2026).** Entradas tardías, espectadores y desconexiones probados sin romper
+> el partido. Queda la verificación en Roblox Studio y el límite entre servidores descrito abajo.
+
 Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`. Commits `phase5 …`.
 
 ## Espectador (commits 2-5)
@@ -17,14 +20,20 @@ Decisión del propietario (4-dic-2026): la plaza se guarda **60 segundos**.
   partido y vigencia, y devuelve la misma plaza.
 - Entrar o crear otra sala libera la reserva.
 
+## Correcciones tras el repaso (commits 11-13)
+- Volver por la lista y elegir el otro equipo se respeta (antes forzaba la plaza anterior).
+- Salir a propósito libera la plaza guardada; quien ya volvió no se cuenta dos veces en el aforo.
+- La lista no ofrece como libre una plaza guardada.
+
 ## Verificación
-Simulación en verde en `c148052` (17 escenarios; nuevo `reconnect`, `room_browser` ampliado). Build y pruebas GUI en
-verde en `d8be8bb`, último cambio de `src/`. Commit 9: la prueba de `match_cycle` miraba el 0-0 después de dejar
-jugar a los primeros en volver a entrar.
+CI verde en `d25a38f`: 17 escenarios (`reconnect` 33/33), build y pruebas GUI. El commit 14 amplía `reconnect`:
+entrada tardía junto a una plaza guardada, espectador en móvil, desconexión de un espectador, cambio de equipo al
+volver y sala en espera. Capturas de espectador y reconexión revisadas sobre `c148052`; la del espectador en móvil
+es nueva y falta mirarla.
 
 ## Límites y pendiente
 - **Roblox no garantiza que quien reconecta caiga en el mismo servidor.** La reserva solo sirve si vuelve a ese
   servidor. Llevarlo de vuelta necesitaría `TeleportService` y almacenamiento entre servidores: no está hecho.
-- Sin probar en Roblox Studio con varios clientes, y sin revisar capturas de las pantallas nuevas.
+- Sin probar en Roblox Studio con varios clientes.
 - Límite propio de espectadores por sala: decisión abierta del plan, no se ha fijado.
 - Reconexión en la partida por defecto (sin botón en la interfaz): no aplica.
