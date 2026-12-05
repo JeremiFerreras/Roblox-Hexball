@@ -1,5 +1,5 @@
--- Shop window: a cream rectangle with a SHOP header, a coloured strip and three sections
--- (Cosméticos / Poderes / Game Pass). Poderes says "coming soon"; Game Pass checks Robux purchases.
+-- Shop window: a cream rectangle with a SHOP header, a coloured strip and two sections
+-- (Cosméticos / Game Pass). There are no powers in the game (owner decision, 5 Dec 2026); Game Pass checks Robux purchases.
 --
 -- Cosméticos: a compact list on the left (rows grow on hover and show a green price button on their
 -- right) and a larger playback on the right that replays a team move on the sealed showcase physics
@@ -35,11 +35,7 @@ Panel.Colors = Color
 
 local TABS = {
 	{ id = "cosmetics", label = "COSMÉTICOS" },
-	{ id = "powers", label = "PODERES" },
 	{ id = "passes", label = "GAME PASS" },
-}
-local SOON = {
-	powers = { icon = "⚡", title = "PODERES" },
 }
 
 local WINDOW_W, WINDOW_H = 780, 480
@@ -303,39 +299,6 @@ function Panel:_buildTabs(window)
 		end)
 		self.tabButtons[tab.id] = { button = button, scale = scale }
 	end
-end
-
-local function buildSoonPage(self, body, id)
-	local info = SOON[id]
-	local page = create("Frame", body, {
-		Name = "Page_" .. id,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color.creamDeep,
-		BorderSizePixel = 0,
-		Visible = false,
-	})
-	round(page, 14)
-	stroke(page, Color.edge, 1.4)
-	local holder = create("Frame", page, {
-		Name = "Soon",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 190),
-		BackgroundTransparency = 1,
-	})
-	local pulse = create("UIScale", holder, { Scale = 1 })
-	local icon = label(holder, "Icon", info.icon, 54, Color.ink, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
-	icon.Position = UDim2.fromOffset(0, 0)
-	icon.Size = UDim2.new(1, 0, 0, 70)
-	local title = label(holder, "SoonTitle", "COMING SOON", 38, Color.ink, Enum.Font.GothamBlack,
-		Enum.TextXAlignment.Center)
-	title.Position = UDim2.fromOffset(0, 78)
-	title.Size = UDim2.new(1, 0, 0, 48)
-	local sub = label(holder, "SoonSection", info.title, 16, Color.muted, Enum.Font.GothamBold,
-		Enum.TextXAlignment.Center)
-	sub.Position = UDim2.fromOffset(0, 130)
-	sub.Size = UDim2.new(1, 0, 0, 24)
-	self.pages[id] = { frame = page, pulse = pulse }
 end
 
 -- Robux purchases are never granted here: the server asks Roblox who owns each pass.
@@ -713,7 +676,6 @@ function Panel:_build()
 		ClipsDescendants = true,
 	})
 	self:_buildCosmeticsPage(self.body)
-	buildSoonPage(self, self.body, "powers")
 	self:_buildPassesPage(self.body)
 
 	self.toast = create("TextLabel", self.window, {
