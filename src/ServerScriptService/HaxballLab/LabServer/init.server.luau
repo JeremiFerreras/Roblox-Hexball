@@ -762,6 +762,7 @@ local function onPlayerAdded(player)
     player.Chatted:Connect(function(message)
         handleAdminChatCommand(player, message)
     end)
+    privateRooms:PlayerAdded(player)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -818,7 +819,7 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, ro
         privateRooms:Handle(player, kind, nonce, preference)
         return
     end
-    if not privateRooms:Allows(player) then
+    if kind ~= "ping" and kind ~= "ready" and not privateRooms:Allows(player) then
         return
     end
     if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"
@@ -865,6 +866,7 @@ end
 RunService.Heartbeat:Connect(function(dt)
     manager:Step(dt)
     roomManager:Step(dt)
+    privateRooms:Step(dt)
     sincePreview += dt
     if sincePreview >= ROOM_PREVIEW_INTERVAL then
         sincePreview %= ROOM_PREVIEW_INTERVAL

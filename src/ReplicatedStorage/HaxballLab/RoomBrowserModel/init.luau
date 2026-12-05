@@ -34,6 +34,19 @@ RoomBrowserModel.Reasons = {
 	["not-a-member"] = "Ya no estás en esa sala.",
 	["reservation-expired"] = "Tu plaza ya no está reservada.",
 	["teleport-failed"] = "No se pudo cambiar de servidor. Inténtalo de nuevo.",
+	["private-needs-lock"] = "Activa «solo amigos», pon una contraseña o ambas.",
+	["bad-password"] = "La contraseña debe tener entre 4 y 24 caracteres.",
+	["bad-request"] = "Petición no válida.",
+	["too-fast"] = "Espera unos segundos antes de crear otra sala.",
+	["store-error"] = "El servicio de salas privadas no responde. Inténtalo de nuevo.",
+	["reserve-failed"] = "No se pudo preparar la sala. Inténtalo de nuevo.",
+	["too-many-attempts"] = "Demasiados intentos. Espera un minuto.",
+	["no-private-room"] = "No hay ninguna sala privada con ese código.",
+	["friend-check-failed"] = "No se pudo comprobar la amistad. Inténtalo de nuevo.",
+	["friends-only"] = "Esa sala es solo para amigos de quien la creó.",
+	["wrong-password"] = "Contraseña incorrecta.",
+	["need-code"] = "Escribe el código de la sala.",
+	["already-private"] = "Ya estás en una sala privada.",
 }
 local GENERIC_ERROR = "No se pudo completar la acción."
 
@@ -63,6 +76,7 @@ function RoomBrowserModel.new(userId)
 		myRoomId = nil,
 		message = nil,
 		pending = nil, -- action name while a request waits for its answer
+		private = nil, -- unknown until the server says; false on a public server, { code } on a private one
 		listeners = {},
 	}, RoomBrowserModel)
 end
@@ -148,6 +162,28 @@ function RoomBrowserModel:setPending(action)
 	self:_changed()
 end
 
+-- The server's answer to "what kind of server is this": { private, code?, roomId? }.
+function RoomBrowserModel:applyPrivate(status)
+	if type(status) ~= "table" then
+		return
+	end
+	if status.private == true then
+		self.private = { code = type(status.code) == "string" and status.code or nil }
+		if type(status.roomId) == "string" then
+			self.myRoomId = status.roomId
+		end
+	else
+		self.private = false
+	end
+	self:_changed()
+end
+
+-- A request that cannot be sent as typed.
+function RoomBrowserModel:reject(reason)
+	self.message = RoomBrowserModel.messageFor(reason)
+	self:_changed()
+end
+
 function RoomBrowserModel:applyResult(result)
 	if type(result) ~= "table" then
 		return
@@ -155,7 +191,12 @@ function RoomBrowserModel:applyResult(result)
 	self.pending = nil
 	if result.ok then
 		self.message = nil
-		if result.action == "create" or result.action == "join" then
+		if result.action == "privateCreate" or result.action == "privateJoin" then
+			self.message = "VIAJANDO A LA SALA PRIVADA..."
+		elseif result.action == "privateExit" then
+			self.message = "VOLVIENDO AL HUB..."
+			self.myRoomId, self.entry = nil, nil
+		elseif result.action == "create" or result.action == "join" then
 			self.reservation = nil
 			self.myRoomId = result.room and result.room.id or self.myRoomId
 			-- Joining a match that is already running goes straight to choosing a side, or to the pitch
@@ -290,6 +331,7 @@ function RoomBrowserModel:myRoom()
 	return {
 		id = room.id,
 		name = room.name or "Sala pública",
+		privateCode = self.private and self.private.code or nil,
 		waiting = waiting,
 		isHost = isHost,
 		hostName = room.ownerName,

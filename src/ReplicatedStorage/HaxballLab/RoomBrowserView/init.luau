@@ -6,7 +6,7 @@
 -- options:
 --   parent     Frame/ScreenGui to put the page in (the menu's page area)
 --   palette    MainMenu.Palette (passed in so both screens always share one palette)
---   onPlay(roomId), onWatch(roomId), onCreate(), onBack()
+--   onPlay(roomId), onWatch(roomId), onCreate(), onBack(), onPrivate()
 -- The page starts hidden (Visible = false); the menu shows it behind "Jugar".
 local TweenService = game:GetService("TweenService")
 
@@ -157,7 +157,7 @@ function RoomBrowserView.new(options)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
 
-	text(panel, "Title", "SALAS PÚBLICAS", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
+	self.title = text(panel, "Title", "SALAS PÚBLICAS", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
 	self.counter = text(panel, "Counter", "0/4 SALAS", 0.84, 0.075, 0.24, 0.06, palette.muted, 15, Enum.Font.GothamMedium)
 
 	local list = create("ScrollingFrame", panel, {
@@ -188,8 +188,15 @@ function RoomBrowserView.new(options)
 
 	self.message = text(panel, "Message", "", 0.5, 0.82, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
 
-	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.7, 0.92, 0.36, 0.1, palette, "primary", 18)
-	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.2, 0.92, 0.24, 0.1, palette, "quiet", 16)
+	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.78, 0.92, 0.36, 0.1, palette, "primary", 18)
+	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.15, 0.92, 0.22, 0.1, palette, "quiet", 16)
+	local private, setPrivate = button(panel, "PrivateButton", "PRIVADA", 0.43, 0.92, 0.28, 0.1, palette, "quiet", 16)
+	self.privateButton, self.setPrivateEnabled = private, setPrivate
+	private.Activated:Connect(function()
+		if private:GetAttribute("Enabled") and options.onPrivate then
+			options.onPrivate()
+		end
+	end)
 	self.createButton, self.setCreateEnabled = create_, setCreateEnabled
 	create_.Activated:Connect(function()
 		if create_:GetAttribute("Enabled") and options.onCreate then
@@ -357,7 +364,12 @@ function RoomBrowserView:render(model)
 	self.counter.Text = string.format("%d/%d SALAS", #rows, model.MAX_ROOMS)
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)
-	self.message.Text = model.message or (not allowed and why) or ""
+	local private = model.private
+	self.title.Text = private and "SALA PRIVADA" or "SALAS PÚBLICAS"
+	self.privateButton.Text = private and "SALIR AL HUB" or "PRIVADA"
+	self.setPrivateEnabled(model.pending == nil)
+	local code = private and private.code and ("CÓDIGO " .. private.code .. " · COMPÁRTELO PARA INVITAR")
+	self.message.Text = model.message or (not allowed and why) or code or ""
 end
 
 function RoomBrowserView:destroy()

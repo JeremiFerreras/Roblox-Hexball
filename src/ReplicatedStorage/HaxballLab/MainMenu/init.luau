@@ -614,6 +614,30 @@ function MainMenu:_buildRooms()
 		onBack = function()
 			self:showHome()
 		end,
+		onPrivate = function()
+			if model.private then
+				net:privateExit()
+			else
+				model.message = nil
+				self.privateOpen = true
+				self:_renderRooms()
+			end
+		end,
+	})
+	self.private = self.options.PrivateRoomView.new({
+		parent = page,
+		palette = Palette,
+		onCreate = function(friendsOnly, password)
+			net:privateCreate(friendsOnly, password)
+		end,
+		onJoin = function(code, password)
+			net:privateJoin(code, password)
+		end,
+		onBack = function()
+			model.message = nil
+			self.privateOpen = false
+			self:_renderRooms()
+		end,
 	})
 	self.preview = self.options.RoomPreviewView.new({
 		parent = page,
@@ -668,9 +692,16 @@ function MainMenu:_renderRooms()
 	self.roomsDirty = false
 	local mine = model:myRoom()
 	local watching = mine == nil and model.watching ~= nil
+	if mine or watching or model.private then
+		self.privateOpen = false
+	end
+	local private = self.privateOpen == true
 	self.preview:setVisible(watching)
-	self.browser:setVisible(mine == nil and not watching)
-	if mine == nil and not watching then
+	self.private:setVisible(private)
+	self.browser:setVisible(mine == nil and not watching and not private)
+	if private then
+		self.private:render(model)
+	elseif mine == nil and not watching then
 		self.browser:render(model)
 	end
 	self.waiting:render(mine, model.message)
@@ -721,6 +752,15 @@ function MainMenu:_updateRooms(dt)
 	end
 	if self.wantReservation and net:requestReservation() then
 		self.wantReservation = false
+	end
+	-- What kind of server this is; asked until answered (a private server checks the arrival first).
+	if model.private == nil and now >= (self.nextPrivateAsk or 0) and net:requestPrivateStatus() then
+		self.nextPrivateAsk = now + 2
+	end
+	-- Arriving at a private server opens its room straight away, once.
+	if model.private and not model.privateShown and (self.page == "home" or self.page == "browser") then
+		model.privateShown = true
+		self:showBrowser()
 	end
 	if self.resumeButton then
 		local offer = model:resumeOffer(now)
@@ -790,6 +830,7 @@ end
 
 -- Slides the rooms page out to the given side and hides it once another page is showing.
 function MainMenu:_hideRooms(x)
+	self.privateOpen = false
 	local page = self.roomsPage
 	if not page or not page.Visible then
 		return

@@ -22,7 +22,8 @@ end
 function RoomBrowserNet:_send(action, ...)
 	local now = self.clock()
 	-- Asking for the list or a preview is spaced on its own, so it never swallows a button press.
-	local bucket = (action == "list" or action == "watch" or action == "reservation") and action or "order"
+	local bucket = (action == "list" or action == "watch" or action == "reservation" or action == "privateStatus")
+		and action or "order"
 	if now - (self.lastSent[bucket] or -100) < RoomBrowserNet.MIN_INTERVAL then
 		return false, "too-fast"
 	end
@@ -78,6 +79,44 @@ function RoomBrowserNet:resume()
 	return self:_send("resume", "roomResume")
 end
 
+-- Private rooms. The checks here only spare a trip: the server repeats every one.
+function RoomBrowserNet:requestPrivateStatus()
+	return self:_send("privateStatus", "privateStatus")
+end
+
+function RoomBrowserNet:privateCreate(friendsOnly, password)
+	if type(password) ~= "string" or password == "" then
+		password = nil
+	end
+	local reason = nil
+	if not friendsOnly and not password then
+		reason = "private-needs-lock"
+	elseif password and (#password < 4 or #password > 24) then
+		reason = "bad-password"
+	end
+	if reason then
+		self.model:reject(reason)
+		return false, reason
+	end
+	return self:_send("privateCreate", "privateCreate", { friendsOnly = friendsOnly == true, password = password })
+end
+
+function RoomBrowserNet:privateJoin(code, password)
+	if type(code) ~= "string" or not string.find(code, "%S") then
+		self.model:reject("need-code")
+		return false, "need-code"
+	end
+	if type(password) ~= "string" or password == "" then
+		password = nil
+	end
+	return self:_send("privateJoin", "privateJoin", string.sub(code, 1, 32), password and string.sub(password, 1, 64))
+end
+
+-- Leaves a private server for the public Hub.
+function RoomBrowserNet:privateExit()
+	return self:_send("privateExit", "privateExit")
+end
+
 -- Starts looking at a running room, or stops with nil.
 function RoomBrowserNet:watch(roomId)
 	if roomId ~= nil and type(roomId) ~= "string" then
@@ -108,6 +147,9 @@ function RoomBrowserNet:handle(kind, payload)
 		return true
 	elseif kind == "roomReservation" then
 		self.model:applyReservation(payload, self.clock())
+		return true
+	elseif kind == "privateStatus" then
+		self.model:applyPrivate(payload)
 		return true
 	elseif kind == "roomResult" then
 		self.model:applyResult(payload)
