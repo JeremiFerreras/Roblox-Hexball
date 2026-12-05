@@ -10,6 +10,12 @@ function Scenario.run(sim)
 		return
 	end
 
+	-- This scenario counts sessions from a bare server: the server-kept rooms have their own scenario.
+	local Rooms = sim.server.require(folder:WaitForChild("RoomManager"))
+	if Rooms.Current then
+		Rooms.Current:DisableManaged()
+	end
+
 	-- Room A is the default match used by the Hub flow: two humans join through the real menu.
 	local a1, a2 = sim:addPlayer("A1"), sim:addPlayer("A2")
 	local menuOnly = sim:addPlayer("Menu")
