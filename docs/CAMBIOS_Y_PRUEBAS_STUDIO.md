@@ -1,0 +1,118 @@
+# Simple Soccer Game: cambios recientes y pruebas en Roblox Studio real
+
+Documento vivo. Cada vez que se cambie algo, se añade una entrada en **Registro de cambios** y, si hace falta,
+se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-Update-branch)`.
+
+> Lo que dice el simulador no sustituye a Studio. El simulador ejecuta los scripts reales sobre servicios
+> emulados y dibuja una aproximación de la interfaz; no renderiza Parts, avatares R15, cámara ni red reales.
+> Todo lo de abajo marcado como "Studio" está **sin comprobar** hasta que alguien lo marque.
+
+## 1. Registro de cambios
+
+### 5-dic-2026 — Pasada de GUI y orientación en móvil
+| Commit | Cambio | Dónde |
+|---|---|---|
+| `bf594b8` | El móvil juega **solo en horizontal** (`LandscapeSensor`) también en el menú; antes el menú dejaba girar | `StarterGui` (ScreenOrientation = LandscapeSensor) y `LabClient` |
+| `45e335a` | En pantallas bajas (móvil apaisado) el **reloj del partido** va al lado del marcador y no encima de la cancha | `LabClient` |
+| `dfa171e` | En pantallas bajas los botones del Hub (Volver a tu partida, Jugar) **siguen al panel** en vez de quedar pegados abajo | `MainMenu` |
+| `0e52e69` | La sala de espera respira en móvil: el texto de ayuda ya no toca los botones | `RoomWaitingView` |
+
+### 5-dic-2026 — Fase 7 (economía y tienda)
+- Precios en monedas 400 a 9,999 (22 cosméticos) y pases de Robux (25 a 149 R$) en `ShopCatalog`.
+- La tienda vende cada cosmético también con Robux y comprueba compras anteriores; el servidor entrega solo si el pase es del jugador.
+- Se quitó la pestaña PODERES: el juego no tiene poderes.
+- Ver `docs/FASE_7.md` y `docs/ROBUX_PRODUCTOS.md`.
+
+### Fases 1 a 6
+Ver `docs/FASE_2.md` a `docs/FASE_6.md`. Estado: terminadas en código y simulador.
+
+## 2. Cómo preparar Studio
+1. Abre el place construido desde la rama (artefacto `Build Roblox Studio place`, o `tools/place.py` desde `src/`).
+2. **Game Settings → Security → Enable Studio Access to API Services** (necesario para DataStore).
+3. Para varios clientes: pestaña **Test → Clients and Servers → Local Server**, 2 a 4 jugadores. Para probar 28 jugadores usa servidores publicados.
+4. Para móvil: **Test → Device**, elige un teléfono (por ejemplo iPhone 14 apaisado, y uno de 360 px de ancho) y prueba también con un tablet.
+5. Lo que **no** funciona en Studio y exige juego publicado: teletransporte a servidores reservados (salas privadas), pases de juego reales (compra de Robux), DataStore de producción, `FriendService` real.
+
+## 3. Pruebas en Studio
+
+Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
+
+### 3.1 Orientación y GUI en móvil (esta pasada)
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 1 | Abrir el juego en un teléfono (Test → Device) sosteniéndolo vertical | La pantalla queda horizontal; no hay layout vertical estirado | ➖ |
+| 2 | Girar el teléfono estando en el menú, en el navegador de salas, en la sala de espera y en el partido | Solo cambia entre las dos horizontales; nunca vertical | ➖ |
+| 3 | Menú del Hub en 844×390 | Panel de marca arriba a la izquierda; Jugar justo debajo, sin hueco enorme; tienda/ajustes no se cortan | ➖ |
+| 4 | Con la oferta "Volver a tu partida" visible | Aparece encima de Jugar, sin solaparse | ➖ |
+| 5 | Partido en 844×390 | Reloj a la derecha del marcador; no tapa jugadores ni balón al inicio de cancha | ➖ |
+| 6 | Partido en un teléfono estrecho (por ejemplo 640×360) | Marcador y reloj legibles; si no cabe al lado, el reloj vuelve debajo | ➖ |
+| 7 | Sala de espera en móvil | Los 8 puestos, "IR AL ROJO/AZUL", el texto de ayuda y SALIR/EMPEZAR no se pisan | ➖ |
+| 8 | Sala privada en móvil | Dos columnas (Crear y Entrar con código) caben sin scroll | ➖ |
+| 9 | Tienda en móvil | La ventana se escala y cabe; la lista y el botón "COMPRAR CON ROBUX" son pulsables | ➖ |
+| 10 | Zonas seguras (notch, barra inferior) | Nada importante queda bajo el notch; joystick y TIRO a distancia cómoda del borde | ➖ |
+| 11 | Escritorio: ventana grande y ventana estrecha | El reloj vuelve bajo el marcador; el menú no cambia respecto a antes | ➖ |
+
+### 3.2 HUB y avatares (fases 0 y 1)
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 12 | Entrar al juego | El HUB 3D se renderiza completo (curvas, anillos, arcos, centro) antes del menú | ➖ |
+| 13 | Avatar | Es R15 y usa el paquete de animación elegido por el usuario | ➖ |
+| 14 | Moverse por el HUB | Sin colisiones raras con la decoración; cámara y luz correctas | ➖ |
+| 15 | Entrar y salir de una partida | El avatar se oculta e inmoviliza al entrar y reaparece al volver | ➖ |
+| 16 | Morir/reaparecer (respawn) en el HUB | El menú y el HUD siguen presentes | ➖ |
+| 17 | Servidor publicado con 28 jugadores | Cada uno tiene su plaza de aparición; el 29 no entra | ➖ |
+
+### 3.3 Salas y sesiones (fases 2 a 4)
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 18 | Crear 4 salas públicas con clientes distintos | La quinta se rechaza con un mensaje | ➖ |
+| 19 | Dos partidas a la vez | Marcadores, relojes y bots independientes; nadie recibe estado de la otra sala | ➖ |
+| 20 | Una sala no admite un noveno jugador | Mensaje claro | ➖ |
+| 21 | Solo el anfitrión empieza; anfitrión se va antes de empezar | La propiedad pasa a otro o la sala vacía se cierra | ➖ |
+| 22 | Anfitrión se va con la partida en marcha | La partida sigue | ➖ |
+| 23 | Navegador de salas | Lista en vivo, vista previa real, ojo para observar | ➖ |
+
+### 3.4 Espectador y reconexión (fase 5)
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 24 | Observar una partida activa | Ve marcador, reloj, jugadores y balón en vivo; no puede mover ni chutar | ➖ |
+| 25 | Un jugador cierra el juego en pleno partido | Un bot cubre su plaza y la partida sigue | ➖ |
+| 26 | Vuelve antes de 60 s (mismo servidor y otro servidor) | Ve "Volver a tu partida" y recupera plaza | ➖ |
+| 27 | Vuelve pasados 60 s o con la plaza ocupada | No recupera la plaza; entra a otra libre o como espectador | ➖ |
+| 28 | Fin de partida con espectadores | Reciben el resultado y salen limpiamente | ➖ |
+
+### 3.5 Salas privadas (fase 6) — solo en juego publicado
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 29 | Crear sala privada con contraseña | No aparece en el navegador público; el código se muestra al crear | ➖ |
+| 30 | Entrar con código y contraseña buenos / malos | Bien: entra; mal: rechazo claro desde el servidor | ➖ |
+| 31 | "Solo amigos" con un amigo y con un no amigo | El amigo entra, el otro no | ➖ |
+| 32 | Nombre de sala con texto que Roblox filtra | Se muestra filtrado a los demás | ➖ |
+| 33 | Fallo de teletransporte (cortar red) | Mensaje de error; el usuario no queda bloqueado | ➖ |
+
+### 3.6 Tienda, monedas y Robux (fase 7) — Robux solo en juego publicado
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 34 | Comprar un cosmético con monedas | Se descuenta su precio exacto, se equipa, se ve en el disco y en la vista previa | ➖ |
+| 35 | Comprar dos veces seguidas / pulsar rápido | Un solo cobro | ➖ |
+| 36 | Comprar sin saldo | Rechazo, saldo intacto | ➖ |
+| 37 | Salir y volver | Saldo y cosmético guardados | ➖ |
+| 38 | Cerrar el juego durante una compra | No se pierde ni se duplica nada | ➖ |
+| 39 | Compra con Robux de un cosmético barato (25 R$) | Se entrega solo ese cosmético, sin monedas extra | ➖ |
+| 40 | Cancelar la ventana de compra de Robux | No se entrega nada | ➖ |
+| 41 | Comprar con Robux algo que ya tienes | No cobra o no duplica | ➖ |
+| 42 | "Revisar compras" en otra sesión (otro servidor) | Los pases del jugador se reconocen y entregan una vez | ➖ |
+| 43 | Los 22 ids de pase | Cada cosmético apunta a su pase; el de Orejas de gato es el `2109678510` | ➖ |
+| 44 | Pestañas de la tienda | Solo Cosméticos y Game Pass; no hay PODERES | ➖ |
+| 45 | DataStore real caído (simular desactivando API Services) | El juego sigue; saldo en sesión; aviso en el log, sin errores rojos | ➖ |
+
+### 3.7 Rendimiento y mando (fase 8)
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 46 | Partido 4v4 en móvil de gama media | Fluido, cerca de 60 FPS, sin saltos en jugadores ni balón | ➖ |
+| 47 | Dos partidas a la vez más HUB lleno | Sin picos de red ni de CPU del servidor | ➖ |
+| 48 | Mando (Xbox/PlayStation) | Navegar menús, hover en Jugar, mover y chutar | ➖ |
+| 49 | Latencia alta (Studio: Network → Incoming Replication Lag) | La predicción corrige sin tirones | ➖ |
+
+## 4. Cómo reportar un fallo
+Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
