@@ -46,6 +46,7 @@ RoomBrowserModel.Reasons = {
 	["friends-only"] = "Esa sala es solo para amigos de quien la creó.",
 	["wrong-password"] = "Contraseña incorrecta.",
 	["need-code"] = "Escribe el código de la sala.",
+	["managed-only"] = "Las salas públicas las administra el servidor. Crea una sala privada si quieres la tuya.",
 	["already-private"] = "Ya estás en una sala privada.",
 }
 local GENERIC_ERROR = "No se pudo completar la acción."
@@ -408,6 +409,7 @@ function RoomBrowserModel:rows()
 			rosterText = rosterText(room, roster),
 			theme = room.theme,
 			isMine = isMine,
+			managed = room.managed == true,
 			canPlay = not busy and not isMine and self.myRoomId == nil and open > 0,
 			-- Only a running match has something real to watch.
 			canWatch = not busy and room.status == "active",

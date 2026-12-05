@@ -8,6 +8,7 @@ function Scenario.run(sim)
 	local server = sim.server
 	local folder = server.service("ServerScriptService"):WaitForChild("SimpleSoccerServerCore")
 	local rooms = server.require(folder:WaitForChild("RoomManager")).Current
+	rooms:DisableManaged() -- these checks start from an empty server; managed_rooms covers the server-kept rooms
 	local memory = server.service("MemoryStoreService"):GetHashMap("SimpleSoccerPrivate")
 
 	local function enter(name, config)

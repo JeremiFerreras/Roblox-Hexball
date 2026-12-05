@@ -6,6 +6,7 @@ function Scenario.run(sim)
 	local Manager = sim.server.require(folder:WaitForChild("MatchSessionManager"))
 	local Rooms = sim.server.require(folder:WaitForChild("RoomManager"))
 	local sessions, rooms = Manager.Current, Rooms.Current
+	rooms:DisableManaged() -- these checks start from an empty server; managed_rooms covers the server-kept rooms
 	sim:check("rooms: the server publishes its room manager", sessions ~= nil and rooms ~= nil)
 	if not rooms then
 		return

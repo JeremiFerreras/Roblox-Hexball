@@ -679,6 +679,8 @@ end
 roomManager = RoomManager.new({
     registryModule = PublicRoomRegistry,
     sessions = manager,
+    -- The server keeps Sala 1 and Sala 2 open for good and adds Sala 3 and 4 only while they are needed.
+    managed = { permanent = 2, maxSlots = 4, crowdAt = 6, spawnCooldown = 30 },
     onChanged = function(kind, view)
         if kind == "removed" or kind == "finished" then
             for _, member in ipairs(view.members) do
@@ -701,6 +703,7 @@ roomManager = RoomManager.new({
     end,
 })
 RoomManager.Current = roomManager
+roomManager:EnsureManaged()
 
 local privateRooms = require(script.Parent:WaitForChild("PrivateGateway")).new({
     gate = TeleportGate,
@@ -743,6 +746,9 @@ local function handleRoomRequest(player, kind, a, b)
     if kind == "roomList" then
         roomSubscribers[player] = true
         pushRoomList(player)
+    elseif kind == "roomCreate" and roomManager:IsManaged() then
+        -- The server keeps the public rooms; a player who wants their own makes a private one.
+        reply("create", false, "managed-only")
     elseif kind == "roomCreate" then
         -- Room names are shown to other players, so text typed by a client is never used here (it would
         -- need Roblox's text filter first). The name comes from the already moderated display name.

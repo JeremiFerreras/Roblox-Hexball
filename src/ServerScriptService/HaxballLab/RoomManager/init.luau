@@ -407,6 +407,21 @@ function RoomManager:EnsureManaged()
 	end
 end
 
+-- Whether the server keeps its own rooms (players then only join them or make private ones).
+function RoomManager:IsManaged()
+	return self.managed ~= nil
+end
+
+-- Turns the server-kept rooms off and closes the ones open (tests that want an empty server).
+function RoomManager:DisableManaged()
+	self.managed = nil
+	for _, room in ipairs(self.registry:listPublic()) do
+		if room.managed then
+			self.registry:finish(room.id, { reason = "managed-off" })
+		end
+	end
+end
+
 function RoomManager:Destroy()
 	self.registry:destroy()
 end

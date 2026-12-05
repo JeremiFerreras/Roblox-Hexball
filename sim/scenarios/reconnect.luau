@@ -7,6 +7,7 @@ function Scenario.run(sim)
 	local folder = sim.server.service("ServerScriptService"):WaitForChild("SimpleSoccerServerCore")
 	local sessions = sim.server.require(folder:WaitForChild("MatchSessionManager")).Current
 	local rooms = sim.server.require(folder:WaitForChild("RoomManager")).Current
+	rooms:DisableManaged() -- these checks start from an empty server; managed_rooms covers the server-kept rooms
 
 	local function enter(name, config)
 		local client = sim:addPlayer(name, config)
