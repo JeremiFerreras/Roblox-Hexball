@@ -7,6 +7,18 @@ local function owned(player)
 	return type(text) == "string" and text or ""
 end
 
+-- The server creates the Shop remote when it starts and Roblox replicates it. The simulator builds each
+-- client from the saved place, so the scenario adds the same remote to the client it talks to.
+local function mirrorShopRemote(sim, client)
+	local remotes = client.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame"):WaitForChild("Remotes")
+	if remotes:FindFirstChild("Shop") then
+		return
+	end
+	local copy = sim.system.create(client, "RemoteEvent", "Shop")
+	copy.Parent = remotes
+	client.paths[sim.system.fullName(copy)] = copy
+end
+
 function Scenario.run(sim)
 	local lab = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame")
 	local shop = lab:WaitForChild("Remotes"):WaitForChild("Shop")
@@ -14,6 +26,7 @@ function Scenario.run(sim)
 
 	local admin = sim:addPlayer("zeozatoyt")
 	local player = admin.serverPlayer
+	mirrorShopRemote(sim, admin)
 	sim:check("wallet: the wallet loads for a signed-in player",
 		sim:waitUntil(10, function() return player:GetAttribute("SimpleSoccerMoneyReady") == true end))
 	sim:check("wallet: a new wallet starts at zero with nothing owned",
@@ -71,6 +84,7 @@ function Scenario.run(sim)
 	sim:removePlayer(admin)
 	sim:run(0.3)
 	local again = sim:addPlayer("zeozatoyt", { userId = admin.userId })
+	mirrorShopRemote(sim, again)
 	sim:check("wallet: coming back shows the same balance and cosmetic",
 		sim:waitUntil(10, function() return again.serverPlayer:GetAttribute("SimpleSoccerMoneyReady") == true end)
 			and again.serverPlayer:GetAttribute("SimpleSoccerMoney") == 1000 and owned(again.serverPlayer) == "headband")
