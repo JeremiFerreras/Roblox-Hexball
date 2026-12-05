@@ -438,6 +438,13 @@ local LabRegression = require(script.Parent:WaitForChild("LabRegression"))
 local MatchSession = require(script.Parent:WaitForChild("MatchSession"))
 local MatchSessionManager = require(script.Parent:WaitForChild("MatchSessionManager"))
 local RoomManager = require(script.Parent:WaitForChild("RoomManager"))
+-- Everything that crosses servers goes through TeleportGate; the rest of the server sees plain calls.
+local TeleportGate = require(script.Parent:WaitForChild("TeleportGate"))
+local rejoin = require(script.Parent:WaitForChild("RejoinDirectory")).new({
+    store = TeleportGate.store("SimpleSoccerRejoin"),
+    teleport = TeleportGate.send,
+    jobId = TeleportGate.jobId,
+})
 local PublicRoomRegistry = require(script.Parent:WaitForChild("PublicRoomRegistry"))
 local debugState = script.Parent:WaitForChild("DebugState")
 
@@ -647,14 +654,36 @@ local function handleRoomRequest(player, kind, a, b)
         -- Looking is not joining: no seat, no membership, no match traffic. nil stops it.
         roomWatchers[player] = type(a) == "string" and a or nil
     elseif kind == "roomReservation" then
-        controlRemote:FireClient(player, "roomReservation", roomManager:Reservation(player) or false)
-    elseif kind == "roomResume" then
-        local view, reason = roomManager:Resume(player)
-        if view then
-            setRoomAttribute(player.UserId, view.id)
-            player:SetAttribute("SimpleSoccerRoomTheme", view.theme)
+        local here = roomManager:Reservation(player)
+        if here then
+            controlRemote:FireClient(player, "roomReservation", here)
+        else
+            task.spawn(function()
+                local away = rejoin:offer(player.UserId)
+                if player.Parent then
+                    controlRemote:FireClient(player, "roomReservation", away or false)
+                end
+            end)
         end
-        reply("resume", view ~= nil, view or reason)
+    elseif kind == "roomResume" then
+        if roomManager:Reservation(player) then
+            local view, reason = roomManager:Resume(player)
+            if view then
+                setRoomAttribute(player.UserId, view.id)
+                player:SetAttribute("SimpleSoccerRoomTheme", view.theme)
+                task.spawn(function()
+                    rejoin:clear(player.UserId)
+                end)
+            end
+            reply("resume", view ~= nil, view or reason)
+        else
+            task.spawn(function()
+                local ok, reason = rejoin:go(player)
+                if player.Parent then
+                    reply("resume", ok, ok and { remote = true } or reason)
+                end
+            end)
+        end
     elseif kind == "roomTeam" then
         local view, reason = roomManager:SetTeam(player, a)
         reply("team", view ~= nil, view or reason)
@@ -728,8 +757,15 @@ Players.PlayerRemoving:Connect(function(player)
     roomSubscribers[player] = nil
     roomWatchers[player] = nil
     roomActionAt[player] = nil
-    roomManager:Disconnect(player)
+    local userId = player.UserId
+    local kept = roomManager:Disconnect(player) and roomManager:KeptSeat(userId)
     manager:ForgetPlayer(player)
+    if kept then
+        -- Lets another server offer the way back, if that is where the player lands.
+        task.spawn(function()
+            rejoin:publish(userId, kept)
+        end)
+    end
 end)
 
 -- Client -> server traffic is routed by who the sender is, never by anything the sender claims:

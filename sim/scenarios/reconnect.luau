@@ -55,6 +55,10 @@ function Scenario.run(sim)
 	sim:check("disconnect: a bot covers the side that lost a player", view.roster ~= nil and (view.roster.blueBots or 0) >= 1,
 		string.format("blue bots %s", tostring(view.roster and view.roster.blueBots)))
 	sim:check("disconnect: the seat is kept", view.reservedCount == 1 and session:HasReservation(betoId))
+	local notes = sim.server.service("MemoryStoreService"):GetHashMap("SimpleSoccerRejoin")
+	local note = notes:GetAsync("rejoin:" .. betoId)
+	sim:check("across servers: a note says where the seat is", note ~= nil and note.jobId == "simulation-server"
+		and note.accessCode == nil)
 
 	local back = enter("Beto", { userId = betoId })
 	sim:screenshot(back, "01-volver-a-tu-partido")
@@ -172,6 +176,26 @@ function Scenario.run(sim)
 	local returned = enter("Eli", { userId = eliId })
 	sim:check("waiting: dropping from a waiting room keeps no seat", eliRoom ~= nil
 		and rooms:Registry():get(eliRoom) == nil and not offered(returned))
+
+	-- Landing on another server: the note left by the first one offers the trip back.
+	local farId = 5555
+	notes:SetAsync("rejoin:" .. farId, { jobId = "other-server", name = "Sala lejana",
+		expires = 1767225600 + math.floor(sim.scheduler.now) + 55 }, 55)
+	local far = enter("Fay", { userId = farId })
+	sim:screenshot(far, "04-volver-desde-otro-servidor")
+	sim:check("across servers: another server offers the way back", offered(far))
+	sim.server.teleportFails = 3
+	press(far, "ResumeButton")
+	sim:run(5)
+	sim:check("across servers: a failed teleport says so and can be tried again",
+		sim.server.teleports == nil and offered(far)
+			and sim:findGui(far, "HubStatus").Text == "No se pudo cambiar de servidor. Inténtalo de nuevo.",
+		tostring(sim:findGui(far, "HubStatus") and sim:findGui(far, "HubStatus").Text))
+	press(far, "ResumeButton")
+	local trip = sim.server.teleports and sim.server.teleports[1]
+	sim:check("across servers: the player is sent to the server holding the seat", trip ~= nil
+		and trip.userId == farId and trip.jobId == "other-server" and trip.accessCode == "",
+		tostring(trip and trip.jobId))
 end
 
 return Scenario

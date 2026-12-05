@@ -265,6 +265,16 @@ function RoomManager:Reservation(player)
 	return { roomId = entry.roomId, name = room.name, team = entry.team, seconds = math.ceil(left) }
 end
 
+-- The seat being kept for a user who is not here: { name, seconds }, or nil.
+function RoomManager:KeptSeat(userId)
+	local entry = self.reservations[userId]
+	local room = entry and self.registry:get(entry.roomId)
+	if not room then
+		return nil
+	end
+	return { name = room.name, seconds = math.ceil(entry.expires - self.now()) }
+end
+
 -- Registers a returning player in their room again; the seat itself is taken by the normal join that
 -- follows. Identity is the server's player, and the match must still be the one that was left.
 function RoomManager:Resume(player)

@@ -33,6 +33,7 @@ RoomBrowserModel.Reasons = {
 	["invalid-team"] = "Petición no válida.",
 	["not-a-member"] = "Ya no estás en esa sala.",
 	["reservation-expired"] = "Tu plaza ya no está reservada.",
+	["teleport-failed"] = "No se pudo cambiar de servidor. Inténtalo de nuevo.",
 }
 local GENERIC_ERROR = "No se pudo completar la acción."
 
@@ -167,6 +168,10 @@ function RoomBrowserModel:applyResult(result)
 					self.entry = { roomId = result.room.id }
 				end
 			end
+		elseif result.action == "resume" and result.room and result.room.remote then
+			-- The server is moving me to where my seat is.
+			self.travelling = true
+			self.resumeError = nil
 		elseif result.action == "resume" and result.room then
 			self.reservation = nil
 			self.myRoomId = result.room.id
@@ -182,7 +187,12 @@ function RoomBrowserModel:applyResult(result)
 		end
 	else
 		if result.action == "resume" then
-			self.reservation = nil
+			self.travelling = nil
+			self.resumeError = RoomBrowserModel.messageFor(result.reason)
+			-- A failed trip can be tried again; anything else means the seat is gone.
+			if result.reason ~= "teleport-failed" then
+				self.reservation = nil
+			end
 		end
 		self.message = RoomBrowserModel.messageFor(result.reason)
 	end
@@ -219,6 +229,7 @@ end
 
 -- The server's answer to "is a seat being kept for me": its offer, or false.
 function RoomBrowserModel:applyReservation(info, now)
+	self.travelling = nil
 	if type(info) == "table" and type(info.roomId) == "string" and type(info.seconds) == "number" then
 		self.reservation = { roomId = info.roomId, name = info.name, team = info.team, expiresAt = now + info.seconds }
 	else
@@ -233,7 +244,8 @@ function RoomBrowserModel:resumeOffer(now)
 	if not offer or self.myRoomId or now >= offer.expiresAt then
 		return nil
 	end
-	return { name = offer.name or "Sala pública", seconds = math.ceil(offer.expiresAt - now) }
+	return { name = offer.name or "Sala pública", seconds = math.ceil(offer.expiresAt - now),
+		travelling = self.travelling == true }
 end
 
 -- The pending "open the pitch to watch" request, delivered once: the room id.

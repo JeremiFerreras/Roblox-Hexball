@@ -726,11 +726,16 @@ function MainMenu:_updateRooms(dt)
 		local offer = model:resumeOffer(now)
 		self.resumeButton.Visible = offer ~= nil
 		if offer then
-			local caption = string.format("VOLVER A TU PARTIDO · %d s", offer.seconds)
+			local caption = offer.travelling and "VOLVIENDO A TU PARTIDO..."
+				or string.format("VOLVER A TU PARTIDO · %d s", offer.seconds)
 			if self.resumeButton.Text ~= caption then
 				self.resumeButton.Text = caption
 			end
 		end
+	end
+	if model.resumeError and self.hubStatus then
+		self.hubStatus.Text = model.resumeError
+		model.resumeError = nil
 	end
 	if self.wantRoomList and net:requestList() then
 		self.wantRoomList = false

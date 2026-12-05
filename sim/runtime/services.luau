@@ -366,6 +366,16 @@ function Services.install(system, types, enum, scheduler, layout)
 		end,
 	}
 	methods.Player = {
+		-- Friendships are set by a scenario: world.friends["<userId>:<otherUserId>"] = true.
+		IsFriendsWith = function(self, userId)
+			local friends = record(self).world.friends
+			return friends ~= nil and friends[self.UserId .. ":" .. userId] == true
+		end,
+		Kick = function(self, message)
+			local world = record(self).world
+			world.kicks = world.kicks or {}
+			table.insert(world.kicks, { userId = self.UserId, message = message })
+		end,
 		LoadCharacterWithAvatarRulesAsync = function(self, rules)
 			assert(type(rules) == "table" and type(rules.AvatarRules) == "table"
 				and type(rules.AvatarRules.AvatarAnimationRules) == "table",
@@ -427,6 +437,69 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 			world.dataStores[name] = store
 			return store
+		end,
+	}
+	-- Shared memory between servers: one world here, with the same expiry by virtual time.
+	local function copied(value)
+		if type(value) ~= "table" then
+			return value
+		end
+		local out = {}
+		for k, v in pairs(value) do
+			out[k] = copied(v)
+		end
+		return out
+	end
+	methods.MemoryStoreService = {
+		GetHashMap = function(self, name)
+			assert(type(name) == "string" and name ~= "", "MemoryStore map name must be a non-empty string")
+			local world = record(self).world
+			world.memoryMaps = world.memoryMaps or {}
+			local map = world.memoryMaps[name]
+			if map then return map end
+			map = { _values = {} }
+			function map:SetAsync(key, value, expiration)
+				assert(type(key) == "string" and value ~= nil, "SetAsync needs a key and a value")
+				assert(type(expiration) == "number" and expiration > 0, "SetAsync needs an expiration")
+				self._values[key] = { value = copied(value), expires = scheduler.now + expiration }
+				return true
+			end
+			function map:GetAsync(key)
+				local entry = self._values[key]
+				if not entry or scheduler.now >= entry.expires then return nil end
+				return copied(entry.value)
+			end
+			function map:RemoveAsync(key)
+				self._values[key] = nil
+			end
+			world.memoryMaps[name] = map
+			return map
+		end,
+	}
+	-- Teleports are recorded instead of performed: `world.teleports`. `world.teleportFails` counts
+	-- how many of the next calls throw.
+	methods.TeleportService = {
+		ReserveServer = function(self, placeId)
+			assert(type(placeId) == "number", "ReserveServer needs a place id")
+			local world = record(self).world
+			world.reserved = (world.reserved or 0) + 1
+			return "access-" .. world.reserved, "private-" .. world.reserved
+		end,
+		TeleportAsync = function(self, placeId, players, options)
+			assert(type(placeId) == "number" and type(players) == "table" and #players > 0, "TeleportAsync needs players")
+			local world = record(self).world
+			if (world.teleportFails or 0) > 0 then
+				world.teleportFails -= 1
+				error("teleport failed (simulated)")
+			end
+			world.teleports = world.teleports or {}
+			for _, player in ipairs(players) do
+				table.insert(world.teleports, {
+					userId = player.UserId, placeId = placeId,
+					accessCode = options and options.ReservedServerAccessCode or "",
+					jobId = options and options.ServerInstanceId or "",
+				})
+			end
 		end,
 	}
 	methods.Players = {
