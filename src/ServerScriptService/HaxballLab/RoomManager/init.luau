@@ -7,6 +7,9 @@
 --   now             clock function (default os.clock)
 --   emptyGrace      seconds an active room may have no players before it is finished (default 20)
 --   reserveSeconds  how long a disconnected player's seat is kept (default 60)
+--   managed         { permanent = 2, maxSlots = 4, crowdAt = 6, spawnCooldown = 30 } to let the server keep
+--                   its own rooms: Sala 1..permanent never close; the next slots open when every open
+--                   room holds `crowdAt` players or more, and close again once empty. nil: off.
 --   onChanged(kind, view)  called for every registry change (live room list for the browser)
 local RoomManager = {}
 RoomManager.__index = RoomManager
@@ -32,6 +35,13 @@ function RoomManager.new(options)
 		emptySince = {}, -- room id -> time the room became empty of players
 		info = {}, -- room id -> { roster = counts, theme = name } published by the room's session
 		sinceMaintenance = 0,
+		managed = options.managed and {
+			permanent = options.managed.permanent or 2,
+			maxSlots = options.managed.maxSlots or 4,
+			crowdAt = options.managed.crowdAt or 6,
+			spawnCooldown = options.managed.spawnCooldown or 30,
+		} or nil,
+		slotOpenedAt = {}, -- slot -> time the server last opened it
 	}, RoomManager)
 	self.registry = options.registryModule.new({
 		-- Late-bound so a test (or a different clock) can replace RoomManager.now after construction.
@@ -333,6 +343,7 @@ function RoomManager:Step(dt)
 	end
 	self.sinceMaintenance = 0
 	self.registry:prune()
+	self:EnsureManaged()
 	local now = self.now()
 	for userId, entry in pairs(table.clone(self.reservations)) do
 		local room = self.registry:get(entry.roomId)
@@ -341,8 +352,9 @@ function RoomManager:Step(dt)
 		end
 	end
 	for _, room in ipairs(self.registry:listPublic()) do
-		-- A room someone may still come back to is not empty yet.
-		if room.status == "active" and room.playerCount == 0 and self:ReservedCount(room.id) == 0 then
+		-- A room someone may still come back to is not empty yet; the server's own first rooms never close.
+		local permanent = room.managed and self.managed and room.slot <= self.managed.permanent
+		if room.status == "active" and not permanent and room.playerCount == 0 and self:ReservedCount(room.id) == 0 then
 			local since = self.emptySince[room.id]
 			if not since then
 				self.emptySince[room.id] = now
@@ -352,6 +364,45 @@ function RoomManager:Step(dt)
 			end
 		else
 			self.emptySince[room.id] = nil
+		end
+	end
+end
+
+-- Live server-kept room holding `slot`, as a registry view; nil when the slot is closed.
+function RoomManager:ManagedRoom(slot)
+	for _, room in ipairs(self.registry:listPublic()) do
+		if room.managed and room.slot == slot then
+			return room
+		end
+	end
+	return nil
+end
+
+-- Opens Sala 1..permanent whenever one is missing (the first start, or right after a match ends) and
+-- the next slot while every open room is crowded. Extra rooms are closed by Step once empty.
+function RoomManager:EnsureManaged()
+	local config = self.managed
+	if not config then
+		return
+	end
+	local now = self.now()
+	local allCrowded = true
+	for slot = 1, config.maxSlots do
+		local room = self:ManagedRoom(slot)
+		if not room then
+			local cooled = now - (self.slotOpenedAt[slot] or -math.huge) >= config.spawnCooldown
+			if slot <= config.permanent or (allCrowded and cooled) then
+				room = self.registry:createManaged(slot, "Sala " .. tostring(slot))
+				if room then
+					self.slotOpenedAt[slot] = now
+				end
+			end
+		end
+		if not room then
+			break
+		end
+		if room.playerCount + self:ReservedCount(room.id) < config.crowdAt then
+			allCrowded = false
 		end
 	end
 end

@@ -134,6 +134,8 @@ function Registry:_view(room)
 		id = room.id,
 		name = room.name,
 		isPublic = true,
+		managed = room.managed == true or nil,
+		slot = room.slot,
 		status = room.status,
 		ownerUserId = room.ownerUserId,
 		ownerName = ownerName,
@@ -225,6 +227,63 @@ function Registry:createPublic(ownerUserId, roomName, ownerDisplayName)
 
 	self.rooms[id] = room
 	self:_addMember(room, ownerUserId, "player", ownerDisplayName)
+	self:_changed("created", room)
+	return self:_view(room)
+end
+
+-- A room the server itself keeps (Sala 1, Sala 2, ...): nobody owns it and it starts playing at once,
+-- so players only ever join it. `slot` is its number; at most one live room holds a slot.
+function Registry:createManaged(slot, roomName)
+	self:prune()
+	if type(slot) ~= "number" or slot < 1 or slot % 1 ~= 0 then
+		return nil, "invalid"
+	end
+	for _, room in pairs(self.rooms) do
+		if room.managed and room.slot == slot and (room.status == "waiting" or room.status == "active") then
+			return nil, "slot-taken"
+		end
+	end
+	if self:_roomCount() >= self.maxPublicRooms then
+		return nil, "room-limit"
+	end
+	local id = self:_makeId()
+	if not id or self.rooms[id] then
+		return nil, "id-unavailable"
+	end
+	local now = self.now()
+	local room = {
+		id = id,
+		name = cleanName(roomName, "Sala " .. tostring(slot)),
+		status = "waiting",
+		managed = true,
+		slot = slot,
+		ownerUserId = nil,
+		createdAt = now,
+		startedAt = nil,
+		closedAt = nil,
+		nextOrdinal = 0,
+		members = {},
+		sessionClosed = false,
+	}
+	local created, failure = self:_callback(self.createSession, id, {
+		name = room.name,
+		maxPlayers = self.maxPlayersPerRoom,
+		managed = true,
+		slot = slot,
+	})
+	if not created then
+		return nil, "session-create-failed:" .. tostring(failure)
+	end
+	self.rooms[id] = room
+	local started, startFailure = self:_callback(self.startSession, id, self:_view(room))
+	if not started then
+		room.sessionClosed = true
+		self:_callback(self.closeSession, id, "start-failed", self:_view(room))
+		self.rooms[id] = nil
+		return nil, "session-start-failed:" .. tostring(startFailure)
+	end
+	room.status = "active"
+	room.startedAt = now
 	self:_changed("created", room)
 	return self:_view(room)
 end
