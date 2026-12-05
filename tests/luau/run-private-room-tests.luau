@@ -148,4 +148,68 @@ clock += 61
 ok, why = other:go(user(9))
 check("after the seat expires there is no trip", other:offer(9) == nil and not ok and why == "reservation-expired")
 
+-- The shared list of waiting private rooms.
+local lines, indexBroken = {}, false
+local listed = Service.new({
+	store = store,
+	index = {
+		set = function(key, value, ttl)
+			assert(not indexBroken, "index down")
+			lines[key] = { value = value, expires = clock + ttl }
+		end,
+		remove = function(key) lines[key] = nil end,
+		list = function()
+			assert(not indexBroken, "index down")
+			local all = {}
+			for _, line in pairs(lines) do
+				if clock < line.expires then table.insert(all, line.value) end
+			end
+			return all
+		end,
+	},
+	reserve = function()
+		reserved += 1
+		return "access-" .. reserved, "server-" .. reserved
+	end,
+	send = function() return true end,
+	isFriend = function() return false end,
+	now = function() return clock end,
+	random = function(n)
+		seed = (seed * 31 + 17) % 100003
+		return seed % n + 1
+	end,
+})
+check("nothing is listed before any room exists", #listed:listing() == 0)
+clock += 20
+ok = listed:create({ UserId = 31, DisplayName = "Dueño" }, { password = "secreto" })
+local shown = listed:listing()
+check("a new private room is listed with its owner and a password lock",
+	ok and #shown == 1 and shown[1].ownerName == "Dueño" and shown[1].lock == "password" and shown[1].players == 1)
+clock += 20
+ok = listed:create({ UserId = 32, DisplayName = "Amigo" }, { friendsOnly = true })
+local both = listed:create({ UserId = 33, DisplayName = "Mixto" }, { friendsOnly = true, password = "clave1" })
+local kinds = {}
+for _, line in ipairs(listed:listing()) do kinds[line.ownerName] = line.lock end
+check("friends-only and both locks are shown as such",
+	kinds["Amigo"] == "friends" and kinds["Mixto"] == "both" and kinds["Dueño"] == "password")
+local code
+for _, line in ipairs(shown) do code = line.code end
+check("a listed code is joinable only through the usual checks",
+	not listed:join({ UserId = 77 }, code, "mala") and select(2, listed:join({ UserId = 77 }, code, "mala")) == "wrong-password"
+	and listed:join({ UserId = 77 }, code, "secreto") == true)
+local serverOfCode = "server-" .. reserved
+local before = #listed:listing()
+check("the reserved server keeps its line fresh and shows the player count",
+	listed:publish(serverOfCode, "Mixto", 3, true) == true)
+local counts = {}
+for _, line in ipairs(listed:listing()) do counts[line.ownerName] = line.players end
+check("player count is updated on the list", counts["Mixto"] == 3 and #listed:listing() == before)
+listed:publish(serverOfCode, "Mixto", 3, false)
+check("a room whose match started leaves the list", #listed:listing() == before - 1)
+clock += 60
+check("lines of servers that stopped refreshing expire", #listed:listing() == 0)
+indexBroken = true
+check("a broken index shows an empty list instead of failing", #listed:listing() == 0)
+indexBroken = false
+
 print(string.format("PRIVATE_ROOM_TESTS_OK passed=%d", passed))
