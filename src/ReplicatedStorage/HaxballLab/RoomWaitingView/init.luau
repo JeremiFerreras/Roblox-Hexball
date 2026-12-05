@@ -83,8 +83,8 @@ function RoomWaitingView.new(options)
 		local column = create("Frame", panel, {
 			Name = side.team == "red" and "RedColumn" or "BlueColumn",
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(side.x, 0.47),
-			Size = UDim2.fromScale(0.44, 0.52),
+			Position = UDim2.fromScale(side.x, 0.45),
+			Size = UDim2.fromScale(0.44, 0.5),
 			BackgroundTransparency = 1,
 			ZIndex = 3,
 		})
@@ -104,7 +104,7 @@ function RoomWaitingView.new(options)
 		for index = 1, SEATS do
 			seats[index] = buildSeat(column, index, color, palette)
 		end
-		local switch, setSwitch = button(panel, side.button, "IR AL " .. side.title, side.x, 0.785, 0.36, 0.085,
+		local switch, setSwitch = button(panel, side.button, "IR AL " .. side.title, side.x, 0.755, 0.36, 0.085,
 			palette, "quiet", 15)
 		switch.Activated:Connect(function()
 			if switch:GetAttribute("Enabled") and options.onTeam then
@@ -114,14 +114,14 @@ function RoomWaitingView.new(options)
 		self.sides[side.team] = { title = side.title, count = count, seats = seats, switch = switch, set = setSwitch }
 	end
 
-	self.message = text(panel, "Message", "", 0.5, 0.855, 0.9, 0.04, palette.muted, 14, Enum.Font.GothamMedium)
-	local leave = button(panel, "LeaveButton", "SALIR", 0.2, 0.935, 0.24, 0.1, palette, "quiet", 16)
+	self.message = text(panel, "Message", "", 0.5, 0.835, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
+	local leave = button(panel, "LeaveButton", "SALIR", 0.2, 0.93, 0.24, 0.095, palette, "quiet", 16)
 	leave.Activated:Connect(function()
 		if leave:GetAttribute("Enabled") and options.onLeave then
 			options.onLeave()
 		end
 	end)
-	local start, setStart = button(panel, "StartButton", "EMPEZAR", 0.68, 0.935, 0.52, 0.1, palette, "primary", 18)
+	local start, setStart = button(panel, "StartButton", "EMPEZAR", 0.68, 0.93, 0.52, 0.095, palette, "primary", 18)
 	start.Activated:Connect(function()
 		if not start:GetAttribute("Enabled") then
 			return
