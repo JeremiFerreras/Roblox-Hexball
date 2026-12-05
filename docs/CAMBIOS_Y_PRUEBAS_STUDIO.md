@@ -16,6 +16,8 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 | `45e335a` | En pantallas bajas (móvil apaisado) el **reloj del partido** va al lado del marcador y no encima de la cancha | `LabClient` |
 | `dfa171e` | En pantallas bajas los botones del Hub (Volver a tu partida, Jugar) **siguen al panel** en vez de quedar pegados abajo | `MainMenu` |
 | `0e52e69` | La sala de espera respira en móvil: el texto de ayuda ya no toca los botones | `RoomWaitingView` |
+| nuevo | El mensaje "No hay salas abiertas" queda centrado en la lista (antes quedaba arriba a la izquierda) | `RoomBrowserView` |
+| nuevo | En la tienda, el nombre de una fila ya no se mete bajo el botón de precio al pasar el cursor | `ShopPanel` |
 
 ### 5-dic-2026 — Fase 7 (economía y tienda)
 - Precios en monedas 400 a 9,999 (22 cosméticos) y pases de Robux (25 a 149 R$) en `ShopCatalog`.
@@ -50,6 +52,8 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 8 | Sala privada en móvil | Dos columnas (Crear y Entrar con código) caben sin scroll | ➖ |
 | 9 | Tienda en móvil | La ventana se escala y cabe; la lista y el botón "COMPRAR CON ROBUX" son pulsables | ➖ |
 | 10 | Zonas seguras (notch, barra inferior) | Nada importante queda bajo el notch; joystick y TIRO a distancia cómoda del borde | ➖ |
+| 11a | Navegador de salas vacío | El mensaje está centrado en la lista | ➖ |
+| 11b | Tienda: pasar el cursor/tocar una fila con nombre largo (Diadema deportiva, Gorrito de Navidad) | El nombre se recorta con "…" antes del botón de precio; nunca se pisan | ➖ |
 | 11 | Escritorio: ventana grande y ventana estrecha | El reloj vuelve bajo el marcador; el menú no cambia respecto a antes | ➖ |
 
 ### 3.2 HUB y avatares (fases 0 y 1)
