@@ -18,6 +18,15 @@ reembolso de retirados, recompensas por partido, `/mn`.
 | Commit | Qué | Toca el juego |
 |---|---|---|
 | 1 | Este documento | No |
+| 2-3 | Escenario `wallet_shop` del simulador: compra, doble cobro, fondos insuficientes, ids desconocidos, equipar, guardado en el DataStore emulado y vuelta del mismo jugador | No (archivo nuevo en `sim/`) |
+
+## Estado de CI
+Simulación en verde en `8355836`: `wallet_shop` pasa 17 de 17 comprobaciones. El primer intento (`144b51a`) falló solo
+por una limitación del simulador (el remoto `Shop`, creado por el servidor al arrancar, no existía en el cliente
+simulado); el escenario ya lo añade al cliente. No fue un fallo del juego.
+
+## Límites de esta prueba
+Es simulación, no Studio ni un DataStore real. No cubre aún fallos de DataStore ni dos servidores a la vez.
 
 ## Pendiente de Fase 7 (sin cambios)
-Habilidades, compras con Robux, catálogo/precios finales, pruebas de duplicación y de fallos de DataStore.
+Habilidades (COMING SOON), compras con Robux, catálogo/precios finales, y pruebas de fallos de DataStore.
