@@ -87,6 +87,11 @@ function World.new(sim, kind, options)
 	service("Players")
 	service("RunService")
 	service("Workspace")
+	if kind == "client" then
+		local camera = system.create(world, "Camera", "Camera")
+		camera.Parent = service("Workspace")
+		system.setProperty(service("Workspace"), "CurrentCamera", camera)
+	end
 
 	-- Replicate the server-created Hub model into simulated client Workspaces.
 	if kind == "client" and sim.server then
@@ -158,7 +163,7 @@ function World.new(sim, kind, options)
 		tick = clock, time = function() return scheduler.now end,
 	}
 	for _, name in ipairs({ "Vector2", "Vector3", "Color3", "UDim", "UDim2", "NumberRange", "ColorSequence",
-		"ColorSequenceKeypoint", "NumberSequence", "NumberSequenceKeypoint", "Random" }) do
+		"ColorSequenceKeypoint", "NumberSequence", "NumberSequenceKeypoint", "Random", "CFrame" }) do
 		env[name] = types[name]
 	end
 	env.TweenInfo = sim.tweenInfo

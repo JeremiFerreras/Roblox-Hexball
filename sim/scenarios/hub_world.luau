@@ -1,4 +1,4 @@
-local Scenario = { title = "HUB 3D · curvas, simetría, R15 y movimiento" }
+local Scenario = { title = "HUB 3D · plaza de estadio, R15, cámara y movimiento" }
 
 function Scenario.run(sim)
 	local hub = sim.server.service("Workspace"):FindFirstChild("SimpleSoccerHub")
@@ -8,63 +8,64 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local parts, colliders = 0, 0
+	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true }
+	local parts, all = 0, {}
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
 			parts += 1
+			all[#all + 1] = item
 			sim:check("hub: geometry is anchored", item.Anchored == true, item.Name)
-			if item.CanCollide then
-				colliders += 1
-				sim:check("hub: only the hidden floor collides", item.Name == "HubFloorCollider", item.Name)
-			end
-			if item.Name ~= "HubFloorCollider" then
-				sim:check("hub: decorative parts are non-colliding", item.CanCollide == false, item.Name)
-				sim:check("hub: decoration does not capture touches", item.CanTouch == false, item.Name)
-			end
+			sim:check("hub: only the floor, walls, stands and planters collide",
+				item.CanCollide == (solidNames[item.Name] == true), item.Name)
+			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
 	end
-	sim:check("hub: fine smooth detail stays within part budget", parts >= 280 and parts <= 320,
-		"parts=" .. tostring(parts))
+	sim:check("hub: detail stays within part budget", parts >= 400 and parts <= 900, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
-	for _, item in ipairs(hub:GetDescendants()) do
+	for _, item in ipairs(all) do
 		if item:IsA("Part") and item.Shape == sim.enum.PartType.Ball then
 			local size = item.Size
 			sim:check("hub: every ball is asked to be round", size.X == size.Y and size.Y == size.Z, item.Name)
 		end
 	end
-	local function isDisc(item, diameter)
-		return item ~= nil and item.Shape == sim.enum.PartType.Cylinder and item.Orientation.Z == 90
-			and item.Size.Y == diameter and item.Size.Z == diameter and item.Size.X < diameter / 10
+	sim:check("hub: the whole plaza is always streamed",
+		hub.ModelStreamingMode == sim.enum.ModelStreamingMode.Persistent)
+	local floor = hub:FindFirstChild("HubFloor")
+	sim:check("hub: the floor that collides is the visible plaza",
+		floor ~= nil and floor.Transparency == 0 and floor.Size.X >= 100 and floor.Size.Z >= 100
+			and floor.Position.Y + floor.Size.Y / 2 == 2)
+	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary" }) do
+		sim:check("hub: plaza has its " .. name, hub:FindFirstChild(name) ~= nil)
 	end
-	sim:check("hub: the terrace is two wide flat discs",
-		isDisc(hub:FindFirstChild("OuterDeck"), 108) and isDisc(hub:FindFirstChild("InnerDeck"), 92))
-	sim:check("hub: the floor that collides matches the visible terrace",
-		isDisc(hub:FindFirstChild("HubFloorCollider"), 92))
-	local walkway = hub:FindFirstChild("InnerWalkwayCurve")
-	sim:check("hub: walkways are flat round stones", walkway ~= nil and isDisc(walkway:FindFirstChild("Arc001"), 3.2))
-	sim:check("hub: only one collision surface", colliders == 1, "colliders=" .. tostring(colliders))
+	local scoreboard = hub:FindFirstChild("Scoreboard")
+	local screen = scoreboard and scoreboard:FindFirstChild("Screen")
+	local title = screen and screen:FindFirstChild("Title")
+	sim:check("hub: the scoreboard names the game on the face turned to the plaza",
+		title ~= nil and title.Face == sim.enum.NormalId.Back and title:FindFirstChild("Name") ~= nil
+			and title:FindFirstChild("Name").Text == "SIMPLE SOCCER")
 
-	for _, name in ipairs({ "NorthArch", "SouthArch", "EastArch", "WestArch" }) do
-		local arch = hub:FindFirstChild(name)
-		sim:check("hub: curved entrance " .. name, arch ~= nil)
-		if arch then
-			sim:check("hub: each entrance has 29 overlapping segments", #arch:GetChildren() == 29,
-				"segments=" .. tostring(#arch:GetChildren()))
+	local sumX = 0
+	for _, marker in ipairs(markers) do
+		sumX += marker.Position.X
+		sim:check("hub: spawns are at the entrance, in front of the pitch",
+			marker.Position.Z > 34 and marker.Position.Z < 54 and math.abs(marker.Position.X) < 30,
+			string.format("%g %g", marker.Position.X, marker.Position.Z))
+	end
+	sim:check("hub: spawn rows are centred", math.abs(sumX) < 1e-6, tostring(sumX))
+	for first = 1, #markers do
+		for second = first + 1, #markers do
+			local gap = (markers[first].Position - markers[second].Position).Magnitude
+			sim:check("hub: no two spawns overlap", gap >= 3.9, tostring(gap))
 		end
 	end
 
-	local angles = {}
-	for _, marker in ipairs(markers) do
-		angles[#angles + 1] = math.atan2(marker.Position.Z, marker.Position.X)
-	end
-	table.sort(angles)
-	local expectedGap = math.pi * 2 / 28
-	if #angles == 28 then
-		for index = 1, #angles do
-			local nextAngle = angles[index + 1] or (angles[1] + math.pi * 2)
-			sim:check("hub: spawn points are symmetrically spaced",
-				math.abs((nextAngle - angles[index]) - expectedGap) < 1e-5,
-				string.format("gap %.6f", nextAngle - angles[index]))
+	-- The geometry as data, so the plaza can be drawn and looked at outside Studio.
+	for _, item in ipairs(all) do
+		if item.Transparency < 1 then
+			local p, s, o, c = item.Position, item.Size, item.Orientation, item.Color
+			print(string.format("HUBPART|%s|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f|%.2f,%.2f|%d,%d,%d|%.2f|%s", item.Shape.Name,
+				p.X, p.Y, p.Z, s.X, s.Y, s.Z, o.Y, o.Z, math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5),
+				math.floor(c.B * 255 + 0.5), item.Transparency, item.Material.Name))
 		end
 	end
 
@@ -81,8 +82,8 @@ function Scenario.run(sim)
 		sim:check("hub: avatar receives slot and walk speed",
 			root ~= nil and runner.serverPlayer:GetAttribute("SimpleSoccerHubSlot") ~= nil
 				and humanoid.WalkSpeed == 16)
-		sim:check("hub: avatar is positioned on the spawn ring",
-			root ~= nil and math.abs(math.sqrt(root.Position.X^2 + root.Position.Z^2) - 23.5) < 0.1)
+		sim:check("hub: avatar is positioned at the entrance",
+			root ~= nil and root.Position.Z > 34 and math.abs(root.Position.X) < 30 and root.Position.Y > 2)
 	end
 
 	if character then
@@ -115,6 +116,27 @@ function Scenario.run(sim)
 		sim:check("hub: orbit animates on rendered frames", distance > 0.05,
 			"movement=" .. tostring(distance))
 	end
+
+	local camera = runner.service("Workspace").CurrentCamera
+	sim:check("hub: a presentation camera frames the plaza",
+		camera ~= nil and camera.CameraType == sim.enum.CameraType.Scriptable and camera.CFrame ~= nil
+			and camera.CFrame.LookVector.Z < -0.8 and camera.CFrame.LookVector.Y < -0.2)
+	local localPlayer = runner.service("Players").LocalPlayer
+	local avatar = sim.system.create(runner, "Model", "LocalAvatar")
+	local walker = sim.system.create(runner, "Humanoid", "Humanoid")
+	walker.Parent = avatar
+	avatar.Parent = runner.service("Workspace")
+	sim.system.setProperty(localPlayer, "Character", avatar)
+	sim:run(0.3)
+	sim:check("hub: standing still keeps the presentation camera",
+		camera.CameraType == sim.enum.CameraType.Scriptable)
+	sim.system.setProperty(walker, "MoveDirection", sim.types.Vector3.new(0, 0, -1))
+	sim:run(0.3)
+	sim:check("hub: walking hands the camera to the avatar",
+		camera.CameraType == sim.enum.CameraType.Custom and camera.CameraSubject == walker)
+	sim.system.setProperty(walker, "MoveDirection", sim.types.Vector3.new(0, 0, 0))
+	sim:run(0.3)
+	sim:check("hub: the avatar camera stays after stopping", camera.CameraType == sim.enum.CameraType.Custom)
 
 	sim:metric("hub", "geometry_parts", parts, "parts")
 	sim:metric("hub", "spawn_points", #markers, "positions")

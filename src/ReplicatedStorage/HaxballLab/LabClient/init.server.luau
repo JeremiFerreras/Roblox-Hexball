@@ -1468,7 +1468,7 @@ else
     end)
     local HubPresentation = require(lab:WaitForChild("HubPresentation"))
     local motionOk, motion = pcall(function()
-        return HubPresentation.new(RunService, workspace)
+        return HubPresentation.new(RunService, workspace, player)
     end)
     if motionOk then
         hubPresentation = motion

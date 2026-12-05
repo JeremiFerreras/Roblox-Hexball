@@ -1,17 +1,37 @@
--- Smooth circular social HUB. Match play remains in the existing 2D stadium renderer.
+-- The 3D HUB: a stadium plaza around a show pitch. Match play remains in the existing 2D stadium renderer.
+-- Built from anchored primitive parts only, so it needs no uploaded assets.
+local Lighting = game:GetService("Lighting")
+
 local HubWorld = {}
 
 local SPAWN_COUNT = 28
-local SPAWN_RADIUS = 23.5
-local SPAWN_HEIGHT = 3.05
+local SPAWN_COLUMNS = 14
+local SPAWN_HEIGHT = 5.05
+local FLOOR_TOP = 2
+local PLAZA_HALF = 56
+local PITCH_HALF_X = 20
+local PITCH_HALF_Z = 28
 
+local rgb = Color3.fromRGB
 local C = {
-	grass = Color3.fromRGB(79, 119, 82),
-	deepGrass = Color3.fromRGB(54, 86, 66),
-	moss = Color3.fromRGB(104, 145, 101),
-	mint = Color3.fromRGB(168, 194, 150),
-	blue = Color3.fromRGB(111, 146, 164),
-	glow = Color3.fromRGB(190, 218, 170),
+	meadow = rgb(86, 142, 74),
+	hill = rgb(70, 118, 76),
+	paving = rgb(206, 199, 182),
+	pavingDark = rgb(150, 142, 128),
+	grassA = rgb(72, 156, 72),
+	grassB = rgb(92, 176, 82),
+	line = rgb(244, 246, 240),
+	night = rgb(32, 42, 54),
+	steel = rgb(104, 116, 128),
+	concrete = rgb(176, 178, 180),
+	red = rgb(214, 76, 66),
+	blue = rgb(62, 118, 212),
+	gold = rgb(247, 196, 72),
+	lamp = rgb(255, 246, 214),
+	trunk = rgb(112, 80, 56),
+	leaf = rgb(58, 128, 70),
+	leafLight = rgb(92, 160, 78),
+	planter = rgb(128, 92, 70),
 }
 
 local function folder(parent, name)
@@ -40,94 +60,294 @@ local function piece(shape, parent, name, position, size, color, material)
 	return part
 end
 
--- Spheres only: Roblox keeps a Ball part round, so every axis gets the same diameter.
-local function orb(parent, name, position, diameter, color, material)
-	return piece(Enum.PartType.Ball, parent, name, position, Vector3.new(diameter, diameter, diameter), color, material)
+local function block(parent, name, x, y, z, sx, sy, sz, color, material, yaw)
+	local part = piece(Enum.PartType.Block, parent, name, Vector3.new(x, y, z), Vector3.new(sx, sy, sz), color,
+		material)
+	if yaw then
+		part.Orientation = Vector3.new(0, yaw, 0)
+	end
+	return part
 end
 
--- A flat round slab: a cylinder (its axis is X) stood on end.
-local function disc(parent, name, position, diameter, thickness, color, material)
-	local part = piece(Enum.PartType.Cylinder, parent, name, position, Vector3.new(thickness, diameter, diameter),
+-- Spheres only: Roblox keeps a Ball part round, so every axis gets the same diameter.
+local function orb(parent, name, x, y, z, diameter, color, material)
+	return piece(Enum.PartType.Ball, parent, name, Vector3.new(x, y, z), Vector3.new(diameter, diameter, diameter),
 		color, material)
+end
+
+-- An upright cylinder (its axis is X, so it is stood on end).
+local function column(parent, name, x, y, z, diameter, height, color, material)
+	local part = piece(Enum.PartType.Cylinder, parent, name, Vector3.new(x, y, z),
+		Vector3.new(height, diameter, diameter), color, material)
 	part.Orientation = Vector3.new(0, 0, 90)
 	return part
 end
 
-local function buildCurve(parent, name, radius, count, diameter, height, colorA, colorB)
-	local curve = folder(parent, name)
-	for index = 1, count do
-		local angle = (index - 1) * math.pi * 2 / count
-		local color = index % 9 == 0 and C.blue or (index % 2 == 0 and colorA or colorB)
-		disc(curve, string.format("Arc%03d", index),
-			Vector3.new(math.cos(angle) * radius, height, math.sin(angle) * radius),
-			diameter, 0.28, color)
-	end
-	return curve
+local function solid(part)
+	part.CanCollide = true
+	part.CanQuery = true
+	return part
 end
 
-local function buildArch(parent, name, axis, offset)
-	local arch = folder(parent, name)
-	local segments = 28
-	for index = 0, segments do
-		local angle = math.pi * index / segments
-		local along = math.cos(angle) * 10.8
-		local height = 5.2 + math.sin(angle) * 7.7
-		local x, z
-		if axis == "x" then
-			x, z = along, offset
-		else
-			x, z = offset, along
+local function buildGround(hub)
+	local ground = folder(hub, "Ground")
+	block(ground, "Meadow", 0, 0, 0, 420, 2, 420, C.meadow, Enum.Material.Grass)
+	-- Round hills close the horizon; only their tops show.
+	for index = 1, 14 do
+		local angle = (index - 1) * math.pi * 2 / 14 + 0.2
+		local distance = 168 + (index % 3) * 14
+		local diameter = 78 + (index % 4) * 16
+		orb(ground, "Hill", math.cos(angle) * distance, -diameter * 0.27, math.sin(angle) * distance, diameter,
+			index % 2 == 0 and C.hill or C.leaf, Enum.Material.Grass)
+	end
+	solid(block(hub, "HubFloor", 0, FLOOR_TOP - 0.5, 0, PLAZA_HALF * 2, 1, PLAZA_HALF * 2, C.paving,
+		Enum.Material.Concrete))
+end
+
+-- Low visible walls with a tall unseen barrier above them, so nobody walks or jumps off the plaza.
+local function buildBoundary(hub)
+	local boundary = folder(hub, "Boundary")
+	for _, side in ipairs({ { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } }) do
+		local alongX = side[1] == 0
+		local x, z = side[1] * (PLAZA_HALF + 0.6), side[2] * (PLAZA_HALF + 0.6)
+		local sx = alongX and PLAZA_HALF * 2 + 2.4 or 1.2
+		local sz = alongX and 1.2 or PLAZA_HALF * 2
+		solid(block(boundary, "Wall", x, FLOOR_TOP + 0.8, z, sx, 1.6, sz, C.night))
+		block(boundary, "WallCap", x, FLOOR_TOP + 1.75, z, sx + (alongX and 0 or 0.3), 0.3, sz + (alongX and 0.3 or 0),
+			C.line)
+		local barrier = solid(block(boundary, "Barrier", x, FLOOR_TOP + 13, z, sx, 22, sz, C.night))
+		barrier.Transparency = 1
+		barrier.CastShadow = false
+	end
+end
+
+local function buildPitch(hub)
+	local pitch = folder(hub, "Pitch")
+	local border = 3
+	block(pitch, "Surround", 0, FLOOR_TOP + 0.03, 0, PITCH_HALF_X * 2 + border * 2, 0.06,
+		PITCH_HALF_Z * 2 + border * 2, C.pavingDark)
+	local stripes = 8
+	local depth = PITCH_HALF_Z * 2 / stripes
+	for index = 1, stripes do
+		block(pitch, "Stripe", 0, FLOOR_TOP + 0.08, -PITCH_HALF_Z + (index - 0.5) * depth, PITCH_HALF_X * 2, 0.12,
+			depth, index % 2 == 0 and C.grassA or C.grassB)
+	end
+	local function line(x, z, sx, sz, yaw)
+		block(pitch, "Line", x, FLOOR_TOP + 0.16, z, sx, 0.06, sz, C.line, nil, yaw)
+	end
+	local edgeX, edgeZ = PITCH_HALF_X - 1, PITCH_HALF_Z - 1
+	line(-edgeX, 0, 0.45, edgeZ * 2)
+	line(edgeX, 0, 0.45, edgeZ * 2)
+	line(0, -edgeZ, edgeX * 2 + 0.45, 0.45)
+	line(0, edgeZ, edgeX * 2 + 0.45, 0.45)
+	line(0, 0, edgeX * 2, 0.45)
+	for _, sign in ipairs({ -1, 1 }) do
+		line(-9, sign * (edgeZ - 4), 0.45, 8)
+		line(9, sign * (edgeZ - 4), 0.45, 8)
+		line(0, sign * (edgeZ - 8), 18.45, 0.45)
+	end
+	local segments, radius = 36, 7
+	for index = 1, segments do
+		local angle = (index - 0.5) * math.pi * 2 / segments
+		line(math.cos(angle) * radius, math.sin(angle) * radius, 0.45, radius * math.pi * 2 / segments + 0.12,
+			-math.deg(angle))
+	end
+	column(pitch, "CenterSpot", 0, FLOOR_TOP + 0.17, 0, 1.4, 0.08, C.line)
+end
+
+local function buildGoal(hub, name, sign, color)
+	local goal = folder(hub, name)
+	local mouth = sign * (PITCH_HALF_Z - 1)
+	local back = sign * (PITCH_HALF_Z + 2.6)
+	local middle = (mouth + back) / 2
+	for _, x in ipairs({ -6, 6 }) do
+		column(goal, "Post", x, FLOOR_TOP + 2.6, mouth, 0.55, 5.2, C.line)
+		column(goal, "BackPost", x, FLOOR_TOP + 2, back, 0.35, 4, color)
+		block(goal, "SideNet", x, FLOOR_TOP + 2.1, middle, 0.12, 4.1, math.abs(back - mouth), C.line).Transparency = 0.62
+		block(goal, "Rail", x, FLOOR_TOP + 4.2, middle, 0.25, 0.25, math.abs(back - mouth), color)
+	end
+	block(goal, "Crossbar", 0, FLOOR_TOP + 5.2, mouth, 12.55, 0.55, 0.55, C.line)
+	block(goal, "BackBar", 0, FLOOR_TOP + 4.2, back, 12.3, 0.25, 0.25, color)
+	block(goal, "BackNet", 0, FLOOR_TOP + 2.1, back, 12, 4.1, 0.12, C.line).Transparency = 0.62
+	block(goal, "TopNet", 0, FLOOR_TOP + 4.25, middle, 12, 0.1, math.abs(back - mouth), C.line).Transparency = 0.72
+end
+
+local function buildGrandstand(hub, name, sign, color)
+	local stand = folder(hub, name)
+	local length = 56
+	local steps = 4
+	for step = 1, steps do
+		local x = sign * (31 + step * 3.4)
+		local height = step * 1.5
+		solid(block(stand, "Step", x, FLOOR_TOP + height / 2, 0, 3.4, height, length, C.concrete, Enum.Material.Concrete))
+		for seat = 1, 14 do
+			local z = -length / 2 + (seat - 0.5) * length / 14
+			local tone = (seat + step) % 7 == 0 and C.line or color
+			block(stand, "Seat", x - sign * 0.2, FLOOR_TOP + height + 0.3, z, 1.8, 0.6, 3.1, tone)
+			block(stand, "SeatBack", x + sign * 0.85, FLOOR_TOP + height + 0.95, z, 0.4, 1.3, 3.1, tone)
 		end
-		local color = index % 7 == 0 and C.mint or C.moss
-		orb(arch, string.format("Arc%02d", index + 1),
-			Vector3.new(x, height, z), 1.85, color)
 	end
-	return arch
+	local rear = sign * (31 + steps * 3.4 + 2.1)
+	block(stand, "BackWall", rear, FLOOR_TOP + 5.2, 0, 0.8, 10.4, length + 1.6, C.night)
+	for _, z in ipairs({ -length / 2 - 0.4, -length / 6, length / 6, length / 2 + 0.4 }) do
+		column(stand, "RoofPost", rear - sign * 0.2, FLOOR_TOP + 7.2, z, 0.7, 14.4, C.steel, Enum.Material.Metal)
+	end
+	block(stand, "Roof", sign * 41.8, FLOOR_TOP + 14.6, 0, 12.5, 0.6, length + 3, C.night)
+	block(stand, "RoofTrim", sign * 35.5, FLOOR_TOP + 14.6, 0, 0.5, 0.9, length + 3.1, color, Enum.Material.Neon)
 end
 
+local function signText(gui, name, text, top, height, color, font)
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.new(0.04, 0, top, 0)
+	label.Size = UDim2.new(0.92, 0, height, 0)
+	label.Font = font
+	label.Text = text
+	label.TextColor3 = color
+	label.TextScaled = true
+	label.Parent = gui
+	return label
+end
+
+local function buildScoreboard(hub)
+	local board = folder(hub, "Scoreboard")
+	local z = -46
+	for _, x in ipairs({ -15, 15 }) do
+		column(board, "Leg", x, FLOOR_TOP + 5.5, z - 0.4, 1.6, 11, C.steel, Enum.Material.Metal)
+	end
+	local screen = block(board, "Screen", 0, FLOOR_TOP + 16, z, 40, 13, 1.4, C.night)
+	block(board, "TopTrim", 0, FLOOR_TOP + 22.8, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
+	block(board, "BottomTrim", 0, FLOOR_TOP + 9.2, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
+	block(board, "RedTrim", -20.4, FLOOR_TOP + 16, z, 0.8, 13, 1.8, C.red, Enum.Material.Neon)
+	block(board, "BlueTrim", 20.4, FLOOR_TOP + 16, z, 0.8, 13, 1.8, C.blue, Enum.Material.Neon)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Title"
+	gui.Face = Enum.NormalId.Back -- the face looking at the plaza (+Z)
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 24
+	gui.LightInfluence = 0
+	gui.Parent = screen
+	signText(gui, "Name", "SIMPLE SOCCER", 0.1, 0.5, C.line, Enum.Font.GothamBlack)
+	signText(gui, "Tagline", "FÚTBOL 2D  ·  PARTIDAS 4V4", 0.68, 0.2, C.gold, Enum.Font.GothamBold)
+end
+
+local function buildFloodlight(hub, x, z)
+	local tower = folder(hub, "Floodlight")
+	local yaw = math.deg(math.atan2(x, z))
+	column(tower, "Base", x, FLOOR_TOP + 0.6, z, 3.4, 1.2, C.night)
+	column(tower, "Pole", x, FLOOR_TOP + 14, z, 1.1, 28, C.steel, Enum.Material.Metal)
+	block(tower, "Head", x, FLOOR_TOP + 29.5, z, 9, 5, 1, C.night, nil, yaw)
+	local radians = math.rad(yaw)
+	local inwardX, inwardZ = -math.sin(radians), -math.cos(radians)
+	local acrossX, acrossZ = math.cos(radians), -math.sin(radians)
+	for row = -1, 1, 2 do
+		for slot = -1, 1 do
+			block(tower, "Lamp", x + inwardX * 0.65 + acrossX * slot * 2.7, FLOOR_TOP + 29.5 + row * 1.15,
+				z + inwardZ * 0.65 + acrossZ * slot * 2.7, 2.2, 1.7, 0.35, C.lamp, Enum.Material.Neon, yaw)
+		end
+	end
+end
+
+local function buildTree(parent, x, z, scale)
+	column(parent, "Trunk", x, 1 + 3 * scale, z, 1.5 * scale, 6 * scale, C.trunk, Enum.Material.Wood)
+	orb(parent, "Crown", x, 1 + 8 * scale, z, 7.5 * scale, C.leaf)
+	orb(parent, "CrownSide", x + 2.2 * scale, 1 + 6.8 * scale, z + 1.2 * scale, 5 * scale, C.leafLight)
+	orb(parent, "CrownTop", x - 1.1 * scale, 1 + 10.6 * scale, z - 0.6 * scale, 4.6 * scale, C.leafLight)
+end
+
+local function buildGarden(hub)
+	local garden = folder(hub, "Garden")
+	for index = 1, 34 do
+		local angle = (index - 1) * math.pi * 2 / 34 + 0.07
+		local distance = 80 + (index % 3) * 11
+		local x, z = math.cos(angle) * distance, math.sin(angle) * distance
+		-- The view from the plaza entrance stays open.
+		if not (z > 55 and math.abs(x) < 48) then
+			buildTree(garden, x, z, 1 + (index % 4) * 0.14)
+		end
+	end
+	for _, spot in ipairs({ { -28, -45 }, { 28, -45 }, { -46, -37 }, { 46, -37 }, { -46, 37 }, { 46, 37 } }) do
+		local x, z = spot[1], spot[2]
+		solid(block(garden, "Planter", x, FLOOR_TOP + 0.8, z, 6, 1.6, 6, C.planter, Enum.Material.Wood))
+		orb(garden, "Bush", x, FLOOR_TOP + 2.7, z, 4.6, C.leaf)
+		orb(garden, "BushFlower", x + 1.3, FLOOR_TOP + 4.4, z + 1, 1.3, x < 0 and C.red or C.blue)
+	end
+end
+
+local function buildBanners(hub)
+	local banners = folder(hub, "Banners")
+	for index, x in ipairs({ -40, -30, 30, 40 }) do
+		local color = x < 0 and C.red or C.blue
+		column(banners, "Pole", x, FLOOR_TOP + 7, -54, 0.4, 14, C.steel, Enum.Material.Metal)
+		block(banners, "Cloth", x + 2, FLOOR_TOP + 11.4, -54, 3.6, 4.6, 0.2, color)
+		block(banners, "Band", x + 2, FLOOR_TOP + 11.4, -53.86, 3.6, 0.8, 0.1, C.line)
+		orb(banners, "Finial", x, FLOOR_TOP + 14.3, -54, 0.8, index % 2 == 0 and C.gold or C.line)
+	end
+end
+
+-- A giant football turning over the centre spot, with small team balls around it.
 local function buildCenterpiece(parent)
 	local motion = folder(parent, "Motion")
-	local core = orb(motion, "CoreOrb", Vector3.new(0, 6.4, 0), 3.6, C.glow, Enum.Material.Neon)
-	core:SetAttribute("OrbitRadius", 0)
-	core:SetAttribute("BaseY", 6.4)
-	core:SetAttribute("OrbitPhase", 0)
-	core:SetAttribute("OrbitSpeed", 0)
-	core:SetAttribute("BobHeight", 0.55)
-	core:SetAttribute("BobSpeed", 1.05)
-	core:SetAttribute("Pulse", 0.045)
-
-	for index = 1, 12 do
-		local phase = (index - 1) * math.pi * 2 / 12
-		local radius = index % 2 == 0 and 8.1 or 7.1
-		local height = 6.1 + math.sin(phase) * 0.35
-		local color = index % 3 == 0 and C.blue or C.mint
-		local star = orb(motion, string.format("Orbit%02d", index),
-			Vector3.new(math.cos(phase) * radius, height, math.sin(phase) * radius),
-			1.05, color, Enum.Material.Neon)
-		star:SetAttribute("OrbitRadius", radius)
-		star:SetAttribute("BaseY", height)
-		star:SetAttribute("OrbitPhase", phase)
-		star:SetAttribute("OrbitSpeed", index % 2 == 0 and -0.34 or 0.34)
-		star:SetAttribute("BobHeight", 0.42)
-		star:SetAttribute("BobSpeed", 0.82 + (index % 3) * 0.12)
-		star:SetAttribute("Pulse", 0.07)
+	local height, radius = 12.5, 3.1
+	local function animate(part, orbitRadius, baseY, phase, speed, bob, bobSpeed, bobPhase, pulse)
+		part:SetAttribute("OrbitRadius", orbitRadius)
+		part:SetAttribute("BaseY", baseY)
+		part:SetAttribute("OrbitPhase", phase)
+		part:SetAttribute("OrbitSpeed", speed)
+		part:SetAttribute("BobHeight", bob)
+		part:SetAttribute("BobSpeed", bobSpeed)
+		part:SetAttribute("BobPhase", bobPhase)
+		part:SetAttribute("Pulse", pulse)
+	end
+	animate(orb(motion, "CoreOrb", 0, height, 0, radius * 2, C.line), 0, height, 0, 0, 0.6, 1.05, 0, 0)
+	-- The twelve dark patches sit on the corners of an icosahedron and turn together.
+	local golden = (1 + math.sqrt(5)) / 2
+	local length = math.sqrt(1 + golden * golden)
+	local patch = 0
+	for _, a in ipairs({ -1, 1 }) do
+		for _, b in ipairs({ -golden, golden }) do
+			for _, corner in ipairs({ { 0, a, b }, { a, b, 0 }, { b, 0, a } }) do
+				patch += 1
+				local depth = (radius - 0.58) / length
+				local x, y, z = corner[1] * depth, corner[2] * depth, corner[3] * depth
+				local flat = math.sqrt(x * x + z * z)
+				local phase = math.atan2(z, x)
+				animate(orb(motion, string.format("Patch%02d", patch), x, height + y, z, 1.7, C.night),
+					flat, height + y, phase, 0.35, 0.6, 1.05, 0, 0)
+			end
+		end
+	end
+	for index = 1, 8 do
+		local phase = (index - 1) * math.pi * 2 / 8
+		local orbit = 6.4
+		local y = height + math.sin(phase * 2) * 0.8
+		local color = index % 2 == 0 and C.blue or C.red
+		local star = orb(motion, string.format("Orbit%02d", index), math.cos(phase) * orbit, y, math.sin(phase) * orbit,
+			0.9, color, Enum.Material.Neon)
+		animate(star, orbit, y, phase, -0.45, 0.45, 1.3, phase, 0.08)
 	end
 	return motion
 end
 
+-- Two rows at the entrance, looking north (the default facing) at the pitch and the scoreboard.
 local function spawnPosition(slot)
-	local angle = (slot - 1) * math.pi * 2 / SPAWN_COUNT + math.pi / 2
-	return Vector3.new(
-		math.cos(angle) * SPAWN_RADIUS,
-		SPAWN_HEIGHT,
-		math.sin(angle) * SPAWN_RADIUS
-	)
+	local columnIndex = (slot - 1) % SPAWN_COLUMNS
+	local row = math.floor((slot - 1) / SPAWN_COLUMNS)
+	return Vector3.new((columnIndex - (SPAWN_COLUMNS - 1) / 2) * 4, SPAWN_HEIGHT, 39 + row * 7)
 end
 
 function HubWorld.getSpawnPosition(slot)
 	slot = math.floor(tonumber(slot) or 1)
 	slot = math.clamp(slot, 1, SPAWN_COUNT)
 	return spawnPosition(slot)
+end
+
+local function lightScene()
+	Lighting.ClockTime = 14.5
+	Lighting.Brightness = 2.4
+	Lighting.Ambient = rgb(74, 78, 88)
+	Lighting.OutdoorAmbient = rgb(138, 148, 160)
 end
 
 function HubWorld.build()
@@ -138,33 +358,24 @@ function HubWorld.build()
 
 	local hub = Instance.new("Model")
 	hub.Name = "SimpleSoccerHub"
-	hub.Parent = workspace
+	-- The whole plaza reaches every client at once, even with streaming enabled.
+	hub.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 
-	-- Two round terraces; only the hidden floor disc under the avatars collides.
-	disc(hub, "OuterDeck", Vector3.new(0, 0.2, 0), 108, 2.2, C.deepGrass, Enum.Material.Grass)
-	disc(hub, "InnerDeck", Vector3.new(0, 1.25, 0), 92, 1.35, C.grass)
-
-	local collider = Instance.new("Part")
-	collider.Name = "HubFloorCollider"
-	collider.Shape = Enum.PartType.Cylinder
-	collider.Size = Vector3.new(0.24, 92, 92)
-	collider.Position = Vector3.new(0, 1.84, 0)
-	collider.Orientation = Vector3.new(0, 0, 90)
-	collider.Transparency = 1
-	collider.Anchored = true
-	collider.CanCollide = true
-	collider.CanTouch = false
-	collider.CanQuery = true
-	collider.CastShadow = false
-	collider.Parent = hub
-
-	buildCurve(hub, "OuterWalkwayCurve", 46.5, 72, 4.0, 1.9, C.moss, C.deepGrass)
-	buildCurve(hub, "InnerWalkwayCurve", 33.5, 64, 3.2, 1.97, C.mint, C.moss)
-
-	buildArch(hub, "NorthArch", "x", -28)
-	buildArch(hub, "SouthArch", "x", 28)
-	buildArch(hub, "EastArch", "z", 28)
-	buildArch(hub, "WestArch", "z", -28)
+	buildGround(hub)
+	buildBoundary(hub)
+	buildPitch(hub)
+	buildGoal(hub, "NorthGoal", -1, C.gold)
+	buildGoal(hub, "SouthGoal", 1, C.gold)
+	buildGrandstand(hub, "RedStand", -1, C.red)
+	buildGrandstand(hub, "BlueStand", 1, C.blue)
+	buildScoreboard(hub)
+	for _, x in ipairs({ -52, 52 }) do
+		for _, z in ipairs({ -52, 52 }) do
+			buildFloodlight(hub, x, z)
+		end
+	end
+	buildBanners(hub)
+	buildGarden(hub)
 
 	local motion = buildCenterpiece(hub)
 	motion:SetAttribute("ClientAnimated", true)
@@ -172,21 +383,16 @@ function HubWorld.build()
 	local spawns = folder(hub, "SpawnPoints")
 	for slot = 1, SPAWN_COUNT do
 		local position = spawnPosition(slot)
-		local marker = Instance.new("Part")
-		marker.Name = string.format("Spawn%02d", slot)
-		marker.Shape = Enum.PartType.Ball
-		marker.Size = Vector3.new(0.16, 0.16, 0.16)
-		marker.Position = Vector3.new(position.X, 1.98, position.Z)
+		local marker = block(spawns, string.format("Spawn%02d", slot), position.X, FLOOR_TOP + 0.05, position.Z,
+			0.2, 0.1, 0.2, C.paving)
 		marker.Transparency = 1
-		marker.Anchored = true
-		marker.CanCollide = false
-		marker.CanTouch = false
-		marker.CanQuery = false
-		marker.Parent = spawns
+		marker.CastShadow = false
 	end
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
-	hub:SetAttribute("HubGeometryVersion", 2)
+	hub:SetAttribute("HubGeometryVersion", 3)
+	lightScene()
+	hub.Parent = workspace
 	return hub
 end
 

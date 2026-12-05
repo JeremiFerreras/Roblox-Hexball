@@ -76,6 +76,11 @@ jobs:
           read -r -a chosen <<< "${SCENARIOS:-}"
           python sim/run.py "${chosen[@]}"
 
+      - name: Print the Hub geometry
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: grep -h '^HUBPART' build/sim/hub_world.log || true
+
       - name: Validate the emulation against the Roblox API
         if: ${{ success() }}
         run: python sim/validate_api.py

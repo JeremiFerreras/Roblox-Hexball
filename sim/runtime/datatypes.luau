@@ -81,8 +81,29 @@ local V3
 local function vector3(x, y, z)
 	return make(V3, { X = x or 0, Y = y or 0, Z = z or 0 })
 end
-V3 = define("Vector3", {}, { __eq = function(a, b) return a.X == b.X and a.Y == b.Y and a.Z == b.Z end })
+V3 = define("Vector3", {}, {
+	__index = function(self, key)
+		if key == "Magnitude" then
+			return math.sqrt(self.X * self.X + self.Y * self.Y + self.Z * self.Z)
+		end
+		error(tostring(key) .. " is not a valid member of Vector3", 2)
+	end,
+	__add = function(a, b) return vector3(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end,
+	__sub = function(a, b) return vector3(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end,
+	__eq = function(a, b) return a.X == b.X and a.Y == b.Y and a.Z == b.Z end,
+})
 Types.Vector3 = { new = vector3, zero = vector3(0, 0, 0) }
+
+-- Only what the game uses to aim its camera.
+local CF = define("CFrame", {})
+Types.CFrame = {
+	lookAt = function(eye, target)
+		local look = target - eye
+		local length = look.Magnitude
+		assert(length > 0, "CFrame.lookAt: the eye is on the target")
+		return make(CF, { Position = eye, LookVector = vector3(look.X / length, look.Y / length, look.Z / length) })
+	end,
+}
 
 -- Color3 ------------------------------------------------------------------------
 local c3Methods = {}

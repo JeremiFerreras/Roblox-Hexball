@@ -21,7 +21,14 @@ function Classes.build(types, enum)
 	class("Folder", "Instance")
 	class("Configuration", "Instance")
 	class("DataModel", "Instance", { JobId = "simulation-server", PlaceId = 1000, PrivateServerId = "", PrivateServerOwnerId = 0 })
-	class("Workspace", "Instance")
+	class("Workspace", "Instance", { CurrentCamera = NONE })
+	class("Lighting", "Instance", {
+		ClockTime = 14, Brightness = 2, Ambient = Color3.new(0, 0, 0),
+		OutdoorAmbient = Color3.fromRGB(70, 70, 70),
+	})
+	class("Camera", "Instance", {
+		CameraType = enum.CameraType.Custom, CameraSubject = NONE, CFrame = NONE, FieldOfView = 70,
+	})
 	class("ReplicatedStorage", "Instance")
 	class("ReplicatedFirst", "Instance")
 	class("ServerScriptService", "Instance")
@@ -72,7 +79,7 @@ function Classes.build(types, enum)
 	}, { "Ended", "Loaded", "Stopped", "Played" })
 
 	-- Structural 3D classes; the simulator verifies the tree and movement, not rendering.
-	class("Model", "Instance")
+	class("Model", "Instance", { ModelStreamingMode = enum.ModelStreamingMode.Default })
 	class("BasePart", "Instance", {
 		Anchored = false, CanCollide = true, CanTouch = true, CanQuery = true, CastShadow = true,
 		Position = types.Vector3.new(0, 0, 0), Size = types.Vector3.new(4, 1, 2),
@@ -84,13 +91,17 @@ function Classes.build(types, enum)
 	class("Part", "BasePart", { Shape = enum.PartType.Block })
 	class("Humanoid", "Instance", {
 		AutoRotate = true, WalkSpeed = 16, Health = 100, MaxHealth = 100,
-		RigType = enum.HumanoidRigType.R15,
+		RigType = enum.HumanoidRigType.R15, MoveDirection = types.Vector3.new(0, 0, 0),
 	}, { "Died", "Running", "Jumping", "StateChanged" })
 
 	-- GUI -----------------------------------------------------------------------
 	class("GuiBase2d", "Instance", { AutoLocalize = true })
 	class("LayerCollector", "GuiBase2d", {
 		Enabled = true, ResetOnSpawn = true, ZIndexBehavior = enum.ZIndexBehavior.Sibling,
+	})
+	class("SurfaceGui", "LayerCollector", {
+		Face = enum.NormalId.Front, SizingMode = enum.SurfaceGuiSizingMode.FixedSize, PixelsPerStud = 50,
+		LightInfluence = 1,
 	})
 	class("ScreenGui", "LayerCollector", {
 		DisplayOrder = 0, IgnoreGuiInset = false, ScreenInsets = enum.ScreenInsets.CoreUISafeInsets,
