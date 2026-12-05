@@ -102,10 +102,13 @@ function Scenario.run(sim)
 		for index, client in ipairs(players) do
 			client.joined = false
 			sim:join(client, index % 2 == 1 and "red" or "blue", "play")
+			-- Looked at as soon as the match exists: the server's own bots play while the rest join.
+			if index == 1 then
+				sim:check("rules: the new match starts 0-0",
+					sim.match.state.score.red == 0 and sim.match.state.score.blue == 0,
+					string.format("%d-%d", sim.match.state.score.red, sim.match.state.score.blue))
+			end
 		end
-		sim:check("rules: the new match starts 0-0",
-			sim.match.state.score.red == 0 and sim.match.state.score.blue == 0,
-			string.format("%d-%d", sim.match.state.score.red, sim.match.state.score.blue))
 		for _, client in ipairs(players) do
 			client.bot = true
 		end

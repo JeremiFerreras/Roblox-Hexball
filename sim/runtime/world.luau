@@ -135,7 +135,7 @@ function World.new(sim, kind, options)
 					or system.record(inst).def.isa.UIBase or system.record(inst).def.isa.BasePart
 					or system.record(inst).def.isa.BaseRemoteEvent or className == "Model"
 					or className == "BindableFunction" or className == "Folder"
-					or className == "Configuration" then
+					or className == "Configuration" or className == "TeleportOptions" then
 					world.created = (world.created or 0) + 1
 				else
 					error("Unable to create an Instance of type \"" .. className .. "\"", 2)

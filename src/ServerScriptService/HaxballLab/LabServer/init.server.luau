@@ -608,12 +608,7 @@ local privateRooms = require(script.Parent:WaitForChild("PrivateGateway")).new({
     busy = function(player)
         return roomManager:RoomOf(player) ~= nil or manager:SessionOf(player) ~= nil
     end,
-    setRoom = function(userId, roomId)
-        local player = Players:GetPlayerByUserId(userId)
-        if player then
-            player:SetAttribute("SimpleSoccerRoomId", roomId)
-        end
-    end,
+    setRoom = setRoomAttribute,
 })
 
 -- Room requests from a menu client. Every answer is one "roomResult" with ok/reason and the room view.
