@@ -46,6 +46,7 @@ function Classes.build(types, enum)
 	class("DataStoreService", "Instance")
 	class("HttpService", "Instance")
 	class("MemoryStoreService", "Instance")
+	class("MarketplaceService", "Instance", {}, { "PromptGamePassPurchaseFinished" })
 	class("TeleportService", "Instance", {}, { "TeleportInitFailed" })
 	class("TeleportOptions", "Instance", { ReservedServerAccessCode = "", ServerInstanceId = "" })
 	class("Player", "Instance", { UserId = 0, DisplayName = "", Character = NONE },

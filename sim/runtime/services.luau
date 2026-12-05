@@ -502,6 +502,26 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 		end,
 	}
+	-- Passes: a scenario sets world.passes["<userId>:<passId>"] to "owned" or "trial"; world.passFails
+	-- counts how many of the next questions throw. Purchase windows asked for go to world.prompts.
+	methods.MarketplaceService = {
+		GetPassOwnershipAsync = function(self, player, passId)
+			assert(type(player) ~= "number" and type(passId) == "number", "GetPassOwnershipAsync needs a player and a pass id")
+			local world = record(self).world
+			if (world.passFails or 0) > 0 then
+				world.passFails -= 1
+				error("marketplace unavailable (simulated)")
+			end
+			local state = world.passes and world.passes[player.UserId .. ":" .. passId]
+			return { Owned = state == "owned", Active = state == "owned" or state == "trial" }
+		end,
+		PromptGamePassPurchase = function(self, player, passId)
+			assert(type(passId) == "number", "PromptGamePassPurchase needs a pass id")
+			local world = record(self).world
+			world.prompts = world.prompts or {}
+			table.insert(world.prompts, { userId = player.UserId, passId = passId })
+		end,
+	}
 	methods.Players = {
 		GetPlayers = function(self)
 			local out = {}

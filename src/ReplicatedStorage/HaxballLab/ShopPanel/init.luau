@@ -1,5 +1,5 @@
 -- Shop window: a cream rectangle with a SHOP header, a coloured strip and three sections
--- (Cosméticos / Poderes / Game Pass). Only Cosméticos is built; the other two say "coming soon".
+-- (Cosméticos / Poderes / Game Pass). Poderes says "coming soon"; Game Pass checks Robux purchases.
 --
 -- Cosméticos: a compact list on the left (rows grow on hover and show a green price button on their
 -- right) and a larger playback on the right that replays a team move on the sealed showcase physics
@@ -40,7 +40,6 @@ local TABS = {
 }
 local SOON = {
 	powers = { icon = "⚡", title = "PODERES" },
-	passes = { icon = "🎟", title = "GAME PASS Y ROBUX" },
 }
 
 local WINDOW_W, WINDOW_H = 780, 480
@@ -339,6 +338,54 @@ local function buildSoonPage(self, body, id)
 	self.pages[id] = { frame = page, pulse = pulse }
 end
 
+-- Robux purchases are never granted here: the server asks Roblox who owns each pass.
+function Panel:_buildPassesPage(body)
+	local page = create("Frame", body, {
+		Name = "Page_passes",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	round(page, 14)
+	stroke(page, Color.edge, 1.4)
+	local function line(name, text, y, height, size, color, font)
+		local item = label(page, name, text, size, color, font, Enum.TextXAlignment.Center)
+		item.Position = UDim2.fromOffset(30, y)
+		item.Size = UDim2.new(1, -60, 0, height)
+		item.TextWrapped = true
+		return item
+	end
+	line("PassTitle", "COSMÉTICOS CON ROBUX", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
+	line("PassText", "Cada cosmético se puede comprar con dinero del juego o con Robux desde la pestaña "
+		.. "COSMÉTICOS. Solo cambian la apariencia: no dan ninguna ventaja.", 96, 56, 16, Color.muted,
+		Enum.Font.GothamBold)
+	line("PassHelp", "¿Compraste uno y no aparece?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
+	local restore = create("TextButton", page, {
+		Name = "RestoreButton",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 212),
+		Size = UDim2.fromOffset(300, 48),
+		BackgroundColor3 = Color.green,
+		BorderSizePixel = 0,
+		Text = "REVISAR MIS COMPRAS",
+		TextColor3 = Color.white,
+		TextSize = 17,
+		Font = Enum.Font.GothamBlack,
+	})
+	round(restore, 12)
+	stroke(restore, Color.greenDark, 1.4)
+	restore.Activated:Connect(function()
+		if not self.remote then
+			self:_say("La tienda no está disponible ahora", false)
+			return
+		end
+		self:_say("Revisando tus compras...", true)
+		self.remote:FireServer("restore")
+	end)
+	self.pages.passes = { frame = page }
+end
+
 -- Left list ----------------------------------------------------------------------------------------------------------------
 
 function Panel:_buildRow(item)
@@ -524,10 +571,29 @@ function Panel:_buildCosmeticsPage(body)
 		Enum.TextXAlignment.Center)
 	self.previewPriceText.Size = UDim2.fromScale(1, 1)
 
+	-- The same cosmetic for Robux: Roblox shows its own purchase window with the real price.
+	self.robuxButton = create("TextButton", preview, {
+		Name = "RobuxButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 52),
+		Size = UDim2.fromOffset(230, 40),
+		BackgroundColor3 = Color.gold,
+		BorderSizePixel = 0,
+		Text = "",
+		TextColor3 = Color.ink,
+		TextSize = 15,
+		Font = Enum.Font.GothamBlack,
+		Visible = false,
+	})
+	round(self.robuxButton, 10)
+	self.robuxButton.Activated:Connect(function()
+		self:_buyWithRobux(self.previewId)
+	end)
+
 	local stage = create("Frame", preview, {
 		Name = "Stage",
-		Position = UDim2.fromOffset(10, 58),
-		Size = UDim2.new(1, -20, 1, -102),
+		Position = UDim2.fromOffset(10, 98),
+		Size = UDim2.new(1, -20, 1, -142),
 		BackgroundTransparency = 1,
 	})
 	self.pitch = create("Frame", stage, {
@@ -648,7 +714,7 @@ function Panel:_build()
 	})
 	self:_buildCosmeticsPage(self.body)
 	buildSoonPage(self, self.body, "powers")
-	buildSoonPage(self, self.body, "passes")
+	self:_buildPassesPage(self.body)
 
 	self.toast = create("TextLabel", self.window, {
 		Name = "Toast",
@@ -737,10 +803,16 @@ function Panel:_focusId()
 end
 
 function Panel:_refreshPreviewInfo()
-	local id = self:_focusId()
+	local id = self:_focusId() or self.previewId
 	local item = id and self.catalog.get(id)
 	if not item then
+		self.robuxButton.Visible = false
 		return
+	end
+	local pass = self.catalog.passFor(id)
+	self.robuxButton.Visible = pass ~= nil and self:_owned()[id] ~= true
+	if pass then
+		self.robuxButton.Text = "COMPRAR CON ROBUX · " .. pass.robux
 	end
 	self.previewName.Text = item.name
 	self.previewBlurb.Text = item.blurb
@@ -860,7 +932,22 @@ function Panel:_activate(id)
 	end
 end
 
+function Panel:_buyWithRobux(id)
+	local pass = id and self.catalog.passFor(id)
+	if not pass or self:_owned()[id] then
+		return
+	end
+	local ok = pcall(function()
+		game:GetService("MarketplaceService"):PromptGamePassPurchase(self.player, pass.id)
+	end)
+	if not ok then
+		self:_say("No se pudo abrir la compra", false)
+	end
+end
+
 local REASONS = {
+	unverified = "Sin confirmar: revisa tus compras más tarde",
+	["too-fast"] = "Espera unos segundos",
 	funds = "No tienes suficiente dinero",
 	owned = "Ya tienes este cosmético",
 	loading = "Tu perfil aún se está cargando",
@@ -875,7 +962,13 @@ function Panel:_onReply(kind, id, ok, reason)
 		self:_say(REASONS[reason] or "No se pudo completar", false)
 		return
 	end
-	if kind == "buy" and item then
+	if kind == "restore" then
+		local count = tonumber(reason) or 0
+		self:_say(count > 0 and ("Compras recuperadas: " .. count) or "Todo al día", true)
+	elseif kind == "pass" and item then
+		self:_say("¡Comprado! " .. item.name .. " equipado", true)
+		self.popPending = true
+	elseif kind == "buy" and item then
 		self:_say("¡Comprado! " .. item.name .. " equipado", true)
 		local row = self.rows[id]
 		if row then

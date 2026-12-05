@@ -57,6 +57,7 @@ tamaño) se lista en el informe sin fallar.
 | `room_lifecycle` | Fase 3: `RoomManager` sobre sesiones reales (crear, unirse, espectar, iniciar, sentarse, salir, límite de 4 salas, limpieza, fin de partida) |
 | `room_browser` | Fase 4: navegador, crear, sala de espera, cambiar de equipo, empezar, entrada tardía y móvil, solo con botones |
 | `reconnect` | Fase 5: desconexión en pleno partido, cobertura con bot, plaza guardada 60 s, vuelta desde el HUB y caducidad |
+| `robux_passes` | Fase 7: pases de Robux solo para cosméticos (propiedad comprobada en el servidor), desconexión en plena compra, fallos del Marketplace y del DataStore, gasto en otro servidor |
 | `private_rooms` | Fase 6: crear sala privada, entrar con código (solo amigos y contraseña) y servidor reservado (teletransporte y MemoryStore emulados) |
 | `match_cycle` | Dos partidos completos con reglas acortadas, intermedio y reinicio |
 | `full_4v4` | 8 jugadores, espectador, equipo lleno, relevo; video |
