@@ -47,6 +47,31 @@ check("every drawing has a catalogue entry", (function()
 	return true
 end)())
 
+-- Robux passes ----------------------------------------------------------------------------------------------------
+local passIds = {}
+for _, item in ipairs(items) do
+	local pass = Catalog.passFor(item.id)
+	check(item.id .. " has a game pass with an integer id and a Robux price", pass ~= nil and pass.id % 1 == 0
+		and pass.id > 0 and pass.robux % 1 == 0 and pass.robux > 0)
+	check(item.id .. " pass id is unique", pass ~= nil and passIds[pass.id] == nil)
+	passIds[pass.id] = item.id
+	check(item.id .. " pass routes back to its cosmetic", Catalog.cosmeticForPass(pass.id) == item.id)
+end
+for id in pairs(Catalog.Passes) do
+	check(id .. " pass belongs to a real cosmetic", Catalog.isValid(id))
+end
+check("the crown costs 149 Robux and is the dearest", Catalog.passFor("crown").robux == 149)
+local previousRobux = 0
+for _, item in ipairs(items) do
+	local robux = Catalog.passFor(item.id).robux
+	check(item.id .. " Robux price never drops along the catalogue order", robux >= previousRobux)
+	previousRobux = robux
+end
+check("the crown costs 9,999 coins and the cheapest costs 400", Catalog.get("crown").price == 9999
+	and Catalog.get("headband").price == 400)
+check("unknown passes and ids route to nothing", Catalog.cosmeticForPass(1) == nil and Catalog.cosmeticForPass("x") == nil
+	and Catalog.passFor("nope") == nil and Catalog.passFor(5) == nil)
+
 -- Purchase rules ------------------------------------------------------------------------------------------------
 local ok, price = Catalog.canBuy("santa", 5000, {})
 check("an affordable item can be bought at its price", ok == true and price == Catalog.get("santa").price)

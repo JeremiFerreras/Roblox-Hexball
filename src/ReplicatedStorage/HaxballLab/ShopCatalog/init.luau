@@ -39,6 +39,49 @@ Catalog.Retired = {
 	mustache = 900,
 }
 
+-- Game passes that sell the same cosmetics for Robux: cosmetic id -> { id = game pass id, robux = price shown in
+-- the creator panel }. The panel is the authority on the real price; this table only labels and routes. A pass
+-- grants exactly the cosmetic it is named after and nothing else (no coins, no gameplay).
+Catalog.Passes = {
+	headband = { id = 2109384600, robux = 25 },
+	sprout = { id = 2111201584, robux = 25 },
+	beanie = { id = 2108545485, robux = 29 },
+	cap = { id = 2107801580, robux = 29 },
+	party = { id = 2110979504, robux = 35 },
+	cone = { id = 2108875389, robux = 35 },
+	santa = { id = 2109522512, robux = 39 },
+	bunny = { id = 2110717544, robux = 45 },
+	cat = { id = 2109678510, robux = 45 },
+	halo = { id = 2109822410, robux = 55 },
+	chef = { id = 2109840399, robux = 59 },
+	ball = { id = 2111137499, robux = 65 },
+	devil = { id = 2107765644, robux = 69 },
+	cowboy = { id = 2107855531, robux = 75 },
+	mohawk = { id = 2110603597, robux = 85 },
+	wizard = { id = 2108383513, robux = 89 },
+	pirate = { id = 2111113559, robux = 99 },
+	viking = { id = 2109468451, robux = 105 },
+	tophat = { id = 2111089507, robux = 115 },
+	propeller = { id = 2107286070, robux = 125 },
+	trophy = { id = 2111257515, robux = 139 },
+	crown = { id = 2109558472, robux = 149 },
+}
+
+-- Game pass id (a number) -> the cosmetic it sells, or nil.
+local cosmeticByPass = {}
+for cosmeticId, pass in pairs(Catalog.Passes) do
+	cosmeticByPass[pass.id] = cosmeticId
+end
+
+function Catalog.cosmeticForPass(passId)
+	return type(passId) == "number" and cosmeticByPass[passId] or nil
+end
+
+-- { id, robux } of the pass for a cosmetic, or nil.
+function Catalog.passFor(cosmeticId)
+	return type(cosmeticId) == "string" and Catalog.Passes[cosmeticId] or nil
+end
+
 local byId = {}
 for index, item in ipairs(Catalog.Cosmetics) do
 	item.order = index
