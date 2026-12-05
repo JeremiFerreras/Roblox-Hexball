@@ -96,6 +96,8 @@ end
 -- Cosmetics removed from the shop are refunded once (assigned after queueStoredChange exists).
 local refundRetiredCosmetics
 
+local reloadFailedWallet -- assigned below, once the retired-cosmetic refund exists
+
 local function startWalletLoad(player)
     local userId = player.UserId
     if userId == 0 then
@@ -113,6 +115,12 @@ local function startWalletLoad(player)
         return
     end
     local existing = walletProfiles[userId]
+    -- Someone coming back may have played and spent on another server since: once nothing here is
+    -- waiting to be saved, the stored wallet is the truth and is read again.
+    if existing and existing.player ~= player and existing.persistent and existing.loaded
+        and not existing.saving and #existing.pendingRewards == 0 then
+        existing = nil
+    end
     if existing then
         existing.player = player
         if existing.loaded then
@@ -172,6 +180,7 @@ local function startWalletLoad(player)
         profile.loadFailed = true
         syncWalletAttributes(userId)
         warn("Simple Soccer wallet load failed for " .. tostring(userId) .. ": " .. tostring(lastFailure))
+        reloadFailedWallet(userId, profile)
     end)
 end
 
@@ -201,9 +210,16 @@ local function flushWalletQueue(userId, profile)
                             end
                         end
                         if not alreadyApplied then
+                            -- A purchase the stored wallet cannot honour (already owned, or the money
+                            -- was spent elsewhere) neither charges nor delivers.
+                            local refused = payout.amount < 0 and payout.item ~= nil
+                                and ((type(data.owned) == "table" and table.find(data.owned, payout.item) ~= nil)
+                                    or readWalletBalance(data.balance) < -payout.amount)
                             -- Purchases are negative amounts; the stored balance never drops below zero.
-                            data.balance = math.max(0, readWalletBalance(data.balance) + payout.amount)
-                            if payout.item and ShopCatalog.isValid(payout.item) then
+                            if not refused then
+                                data.balance = math.max(0, readWalletBalance(data.balance) + payout.amount)
+                            end
+                            if not refused and payout.item and ShopCatalog.isValid(payout.item) then
                                 if type(data.owned) ~= "table" then
                                     data.owned = {}
                                 end
@@ -257,6 +273,24 @@ local function flushWalletQueue(userId, profile)
                     queuedTotal += payout.amount
                 end
                 profile.balance = math.max(0, readWalletBalance(saved) + queuedTotal)
+                -- Same for cosmetics: what is stored, plus what is still on its way there.
+                if not profile.loadFailed then
+                    local owned = {}
+                    for _, id in ipairs(type(saved.owned) == "table" and saved.owned or {}) do
+                        if ShopCatalog.isValid(id) then
+                            owned[id] = true
+                        end
+                    end
+                    for _, payout in ipairs(remaining) do
+                        if payout.item then
+                            owned[payout.item] = true
+                        end
+                    end
+                    profile.owned = owned
+                    if profile.equipped and not owned[profile.equipped] then
+                        profile.equipped = nil
+                    end
+                end
                 attempts = 0
                 syncWalletAttributes(userId)
             else
@@ -344,6 +378,71 @@ refundRetiredCosmetics = function(userId, profile, saved)
     end
 end
 
+local WALLET_RETRY_SECONDS = 15
+reloadFailedWallet = function(userId, profile)
+    while profile.loadFailed and walletProfiles[userId] == profile and profile.player.Parent == Players do
+        task.wait(WALLET_RETRY_SECONDS)
+        local ok, saved = pcall(function()
+            return walletStore:GetAsync(walletKey(userId))
+        end)
+        if ok and walletProfiles[userId] == profile then
+            local balance = readWalletBalance(saved)
+            for _, payout in ipairs(profile.pendingRewards) do
+                balance += payout.amount
+            end
+            profile.balance = math.max(0, balance)
+            loadStoredCosmetics(profile, saved)
+            profile.loadFailed = false
+            refundRetiredCosmetics(userId, profile, saved)
+            syncWalletAttributes(userId)
+        end
+    end
+end
+
+local passGrants = require(script.Parent:WaitForChild("PassGrants")).new({
+    catalog = ShopCatalog,
+    check = function(player, passId)
+        return game:GetService("MarketplaceService"):GetPassOwnershipAsync(player, passId)
+    end,
+    wallet = {
+        ready = function(player)
+            local profile = walletProfiles[player.UserId]
+            return profile ~= nil and profile.player == player and profile.loaded and not profile.loadFailed
+        end,
+        owns = function(player, id)
+            local profile = walletProfiles[player.UserId]
+            return profile ~= nil and profile.owned[id] == true
+        end,
+        grant = function(player, id, passId, wear)
+            local userId = player.UserId
+            local profile = walletProfiles[userId]
+            if not profile then
+                return
+            end
+            profile.owned[id] = true
+            if wear then
+                profile.equipped = id
+            end
+            queueStoredChange(userId, profile, {
+                id = "pass:" .. passId .. ":" .. HttpService:GenerateGUID(false),
+                amount = 0,
+                item = id,
+                equip = wear and id or nil,
+            })
+            syncWalletAttributes(userId)
+        end,
+    },
+    reply = function(player, kind, id, ok, reason)
+        shopRemote:FireClient(player, kind, id, ok, reason)
+    end,
+})
+game:GetService("MarketplaceService").PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+    passGrants:PurchaseFinished(player, passId, purchased)
+end)
+Players.PlayerRemoving:Connect(function(player)
+    passGrants:PlayerRemoving(player)
+end)
+
 local function handleShopRequest(player, action, id)
     if type(action) ~= "string" or (id ~= nil and type(id) ~= "string") then
         return
@@ -356,8 +455,14 @@ local function handleShopRequest(player, action, id)
 
     local userId = player.UserId
     local profile = walletProfiles[userId]
-    if not profile or profile.player ~= player or not profile.loaded then
+    -- While the stored wallet could not be read, what the player owns is unknown: nothing is spent.
+    if not profile or profile.player ~= player or not profile.loaded or profile.loadFailed then
         shopRemote:FireClient(player, action, id, false, "loading")
+        return
+    end
+
+    if action == "restore" then
+        passGrants:Restore(player)
         return
     end
 
@@ -398,9 +503,13 @@ local function handleShopRequest(player, action, id)
 end
 shopRemote.OnServerEvent:Connect(handleShopRequest)
 
-Players.PlayerAdded:Connect(startWalletLoad)
+local function welcomeWallet(player)
+    startWalletLoad(player)
+    passGrants:PlayerAdded(player)
+end
+Players.PlayerAdded:Connect(welcomeWallet)
 for _, existingPlayer in ipairs(Players:GetPlayers()) do
-    startWalletLoad(existingPlayer)
+    welcomeWallet(existingPlayer)
 end
 
 -- Give queued purchases and rewards a chance to reach the DataStore before the server closes.

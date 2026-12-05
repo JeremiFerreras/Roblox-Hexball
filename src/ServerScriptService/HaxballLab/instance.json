@@ -135,6 +135,7 @@
     "ServerScriptService/HaxballLab/MatchSession",
     "ServerScriptService/HaxballLab/MatchSessionManager",
     "ServerScriptService/HaxballLab/RoomManager",
+    "ServerScriptService/HaxballLab/PassGrants",
     "ServerScriptService/HaxballLab/PrivateGateway",
     "ServerScriptService/HaxballLab/PrivateRoomService",
     "ServerScriptService/HaxballLab/TeleportGate",
@@ -142,6 +143,7 @@
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
