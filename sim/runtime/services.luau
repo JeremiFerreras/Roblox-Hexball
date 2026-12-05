@@ -401,18 +401,29 @@ function Services.install(system, types, enum, scheduler, layout)
 			local store = world.dataStores[name]
 			if store then return store end
 			store = { _name = name, _values = {} }
+			-- Roblox hands out copies: a caller changing a table it read must not change the stored value.
+			local function copyValue(value)
+				if type(value) ~= "table" then
+					return value
+				end
+				local out = {}
+				for k, v in pairs(value) do
+					out[k] = copyValue(v)
+				end
+				return out
+			end
 			function store:GetAsync(key)
 				assert(type(key) == "string", "DataStore key must be a string")
-				return self._values[key]
+				return copyValue(self._values[key])
 			end
 			function store:UpdateAsync(key, transform)
 				assert(type(key) == "string", "DataStore key must be a string")
 				assert(type(transform) == "function", "UpdateAsync needs a transform callback")
-				local nextValue = transform(self._values[key])
+				local nextValue = transform(copyValue(self._values[key]))
 				if nextValue ~= nil then
-					self._values[key] = nextValue
+					self._values[key] = copyValue(nextValue)
 				end
-				return nextValue
+				return copyValue(nextValue)
 			end
 			world.dataStores[name] = store
 			return store
