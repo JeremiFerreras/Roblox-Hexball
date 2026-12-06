@@ -641,7 +641,10 @@ function Renderer:render(frame, focus)
             local cosmetic = actor.cosmetic
             if token.cosmeticId ~= cosmetic and token.cosmeticHolder then
                 token.cosmeticId = cosmetic
-                Renderer.CosmeticArt.apply(self.ui, token.cosmeticHolder, cosmetic, 23)
+                -- Mounted renderers are compact menu/shop previews. Skip sub-pixel cosmetic
+                -- layers there; the full-screen match renderer keeps the complete artwork.
+                Renderer.CosmeticArt.apply(self.ui, token.cosmeticHolder, cosmetic, 23,
+                    self.mounted and 0.5 or nil)
             end
             local isYou = actor.isYou == true
             if token.isYou ~= isYou then
@@ -703,16 +706,28 @@ end
 
 -- Fading dots behind the ball. Created only for views that supply a trail.
 function Renderer:_renderTrail(trail, layout, camera)
-    if not trail then
+    self.trailTokens = self.trailTokens or {}
+    self.trailTokenState = self.trailTokenState or {}
+    if type(trail) ~= "table" then
+        -- A missing trail must not leave the previous frame's dots visible.
+        for _, token in ipairs(self.trailTokens) do
+            if token.Visible then
+                token.Visible = false
+            end
+        end
         return
     end
-    self.trailTokens = self.trailTokens or {}
     for index, dot in ipairs(trail) do
         local token = self.trailTokens[index]
         if not token then
             token = makeCircle(self.ui, self.root, "BallTrail" .. index, 18,
                 colorFrom(self.ui, self.scene.palette, "ball"))
             self.trailTokens[index] = token
+        end
+        local state = self.trailTokenState[index]
+        if not state then
+            state = {}
+            self.trailTokenState[index] = state
         end
         local visible = dot.visible == true
         if token.Visible ~= visible then
@@ -722,15 +737,22 @@ function Renderer:_renderTrail(trail, layout, camera)
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
             local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
             token.Position = self.ui.offset(x, y)
-            if token.diameter ~= diameter then
-                token.diameter = diameter
+            if state.diameter ~= diameter then
+                state.diameter = diameter
                 token.Size = self.ui.offset(diameter, diameter)
             end
             local transparency = 1 - 0.55 * dot.strength
-            if token.transparency ~= transparency then
-                token.transparency = transparency
+            if state.transparency ~= transparency then
+                state.transparency = transparency
                 token.BackgroundTransparency = transparency
             end
+        end
+    end
+    -- Trails can shrink between frames; hide unused pooled Frames rather than leaving ghosts.
+    for index = #trail + 1, #self.trailTokens do
+        local token = self.trailTokens[index]
+        if token.Visible then
+            token.Visible = false
         end
     end
 end
