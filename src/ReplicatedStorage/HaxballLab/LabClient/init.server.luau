@@ -220,7 +220,7 @@ local function maintainGamepadSelection()
         end
         return
     end
-    local camera = workspace.CurrentCamera
+    local camera = workspace:FindFirstChildOfClass("Camera")
     if not camera then
         return
     end
