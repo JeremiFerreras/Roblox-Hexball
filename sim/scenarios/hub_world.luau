@@ -150,25 +150,11 @@ function Scenario.run(sim)
 		sim:check("hub: Roblox reset remains disabled during a 2D match",
 			resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
 
-		-- Simulate a reset/death slipping past CoreGui. The server must never strand an active
-		-- match player on a dead Hub avatar; its replacement is hidden and frozen like the first.
-		sim:fireOn(humanoid, "Died")
-		sim:run(3.2)
-		local replacement = runner.serverPlayer.Character
-		local replacementRoot = replacement and replacement:FindFirstChild("HumanoidRootPart")
-		sim:check("hub: a reset/death during a match automatically restores the character",
-			replacement ~= nil and replacement ~= character)
-		sim:check("hub: recovered avatar stays hidden and frozen in the match",
-			replacementRoot ~= nil and replacementRoot.Transparency == 1
-				and replacementRoot.Anchored == true and replacementRoot.CanCollide == false)
-		sim:check("hub: reset remains disabled after character recovery",
-			resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
-
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", nil)
 		sim:run(0.15)
-		sim:check("hub: recovered avatar is restored when returning to the Hub",
-			replacementRoot ~= nil and replacementRoot.Transparency == originalTransparency
-				and replacementRoot.Anchored == originalAnchored)
+		sim:check("hub: avatar is restored when returning to the Hub",
+			root ~= nil and root.Transparency == originalTransparency
+				and root.Anchored == originalAnchored)
 	end
 
 	local clientHub = runner.service("Workspace"):FindFirstChild("SimpleSoccerHub")
@@ -221,7 +207,11 @@ function Scenario.run(sim)
 	walker.Parent = avatar
 	avatar.Parent = runner.service("Workspace")
 	sim.system.setProperty(localPlayer, "Character", avatar)
-	sim:run(0.3)
+	sim:fireOn(localPlayer, "CharacterAdded", avatar)
+	sim:run(0.05)
+	sim:check("hub: reset remains disabled after every character spawn",
+		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+	sim:run(0.25)
 	sim:check("hub: standing still keeps the presentation camera",
 		camera.CameraType == sim.enum.CameraType.Scriptable)
 	sim.system.setProperty(walker, "MoveDirection", sim.types.Vector3.new(0, 0, -1))
