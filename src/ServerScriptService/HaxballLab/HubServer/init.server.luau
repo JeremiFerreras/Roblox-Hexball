@@ -25,6 +25,40 @@ hub:SetAttribute("HubWorldReady", true)
 local gameFolder = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 gameFolder:SetAttribute("SimpleSoccerHubReady", true)
 
+-- Independent, server-owned practice ball. It never enters the 2D match simulation.
+local practiceBall = hub:FindFirstChild("PracticeBall")
+local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
+local kickCooldowns = {}
+if practiceBall and kickPrompt then
+	pcall(function()
+		practiceBall:SetNetworkOwner(nil)
+	end)
+	kickPrompt.Triggered:Connect(function(player)
+		if not player.Parent or player:GetAttribute("SimpleSoccerInMatch") == true then
+			return
+		end
+		local now = os.clock()
+		if now - (kickCooldowns[player] or 0) < 0.65 then
+			return
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root or (root.Position - practiceBall.Position).Magnitude > kickPrompt.MaxActivationDistance + 1 then
+			return
+		end
+		local direction = Vector3.new(practiceBall.Position.X - root.Position.X, 0,
+			practiceBall.Position.Z - root.Position.Z)
+		if direction.Magnitude < 0.05 then
+			direction = Vector3.new(0, 0, -1)
+		else
+			direction = direction.Unit
+		end
+		kickCooldowns[player] = now
+		practiceBall.AssemblyLinearVelocity = direction * 46 + Vector3.new(0, 15, 0)
+		practiceBall.AssemblyAngularVelocity = Vector3.new(8, 0, 5)
+	end)
+end
+
 local function claimSlot(player)
 	local existing = slotsByPlayer[player]
 	if existing then
@@ -205,6 +239,7 @@ Players.PlayerRemoving:Connect(function(player)
 	slotsByPlayer[player] = nil
 	loadingPlayers[player] = nil
 	loadAttempts[player] = nil
+	kickCooldowns[player] = nil
 end)
 
 for _, player in ipairs(Players:GetPlayers()) do
