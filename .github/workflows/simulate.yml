@@ -81,6 +81,17 @@ jobs:
         shell: bash
         run: grep -h -E '^HUB(PART|GUI)' build/sim/hub_world.log || true
 
+      - name: Record simulation provenance
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "## Simulation source"
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Trigger: \`${GITHUB_EVENT_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate the emulation against the Roblox API
         if: ${{ success() }}
         run: python sim/validate_api.py
