@@ -273,13 +273,15 @@ jobs:
           player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
           assert player_values.get("MaxPlayersInternal") == "28"
           assert player_values.get("PreferredPlayersInternal") == "28"
-          assert "LoadCharacterWithAvatarRulesAsync" in hub_server and "PlayerChoice" in hub_server
+          assert "player:LoadCharacterAsync()" in hub_server
+assert "LoadCharacterWithAvatarRulesAsync" not in hub_server
+assert "HumanoidRootPart" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
           assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
           assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
           menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("-- The home page's live demo")]
           assert "self:_buildHubHome()" in menu_constructor
           assert "self:_buildLobby()" not in menu_constructor and "self:_startShowcase()" not in menu_constructor
-          print("PASS: 28-player cap, R15 PlayerChoice, stadium plaza and smooth Hub motion")
+          print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
 
