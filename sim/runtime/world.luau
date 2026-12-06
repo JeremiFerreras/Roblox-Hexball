@@ -142,7 +142,8 @@ function World.new(sim, kind, options)
 					or className == "BindableFunction" or className == "Folder"
 					or className == "Configuration" or className == "TeleportOptions"
 					or className == "ColorCorrectionEffect" or className == "BloomEffect"
-					or className == "SunRaysEffect" or className == "Atmosphere" then
+					or className == "SunRaysEffect" or className == "Atmosphere"
+					or className == "ProximityPrompt" then
 					world.created = (world.created or 0) + 1
 				else
 					error("Unable to create an Instance of type \"" .. className .. "\"", 2)
