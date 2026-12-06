@@ -5,7 +5,6 @@ local Lighting = game:GetService("Lighting")
 local HubWorld = {}
 
 local SPAWN_COUNT = 28
-local SPAWN_COLUMNS = 14
 local SPAWN_HEIGHT = 5.05
 local FLOOR_TOP = 2
 local PLAZA_HALF = 56
@@ -384,11 +383,24 @@ local function buildCenterpiece(parent)
 	return motion
 end
 
--- Two rows at the entrance, looking north (the default facing) at the pitch and the scoreboard.
+-- Four small arrival clusters around the plaza, not one queue facing a menu.
+-- Seven players can gather at each corner without blocking the practice pitch or one another.
+local SPAWN_OFFSETS = {
+	{ -4, -4 }, { 0, -4 }, { 4, -4 },
+	{ -4, 0 }, { 0, 0 }, { 4, 0 }, { 0, 4 },
+}
+local SPAWN_CORNERS = {
+	{ -46, -46 }, { 46, -46 }, { -46, 46 }, { 46, 46 },
+}
 local function spawnPosition(slot)
-	local columnIndex = (slot - 1) % SPAWN_COLUMNS
-	local row = math.floor((slot - 1) / SPAWN_COLUMNS)
-	return Vector3.new((columnIndex - (SPAWN_COLUMNS - 1) / 2) * 4, SPAWN_HEIGHT, 39 + row * 7)
+	local group = math.floor((slot - 1) / #SPAWN_OFFSETS) + 1
+	local localIndex = (slot - 1) % #SPAWN_OFFSETS + 1
+	local corner = SPAWN_CORNERS[group]
+	local offset = SPAWN_OFFSETS[localIndex]
+	local signX = corner[1] < 0 and -1 or 1
+	local signZ = corner[2] < 0 and -1 or 1
+	return Vector3.new(corner[1] + offset[1] * signX, SPAWN_HEIGHT,
+		corner[2] + offset[2] * signZ)
 end
 
 function HubWorld.getSpawnPosition(slot)
