@@ -948,7 +948,8 @@ end
 -- The brand panel slides in toward wherever the current orientation put it.
 function MainMenu:_enterHubPanel()
 	local goal = self.panel.Position
-	self.panel.Position = goal - UDim2.fromScale(0.04, 0)
+	-- A short slide that never leaves the screen, so the title is never cut at the edge.
+	self.panel.Position = goal - UDim2.fromOffset(14, 0)
 	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end
 

@@ -189,6 +189,15 @@ function Scenario.run(sim)
             local cx, cy, cw, ch = sim.layout.rect(clock)
             local overlapsClock = not (x + w <= cx or cx + cw <= x or y + h <= cy or cy + ch <= y)
             sim:check("feed mobile: notification does not overlap the match clock", not overlapsClock)
+            local gear = sim:findGui(phone, "SettingsGear")
+            if gear then
+                local gx, gy, gw, gh = sim.layout.rect(gear)
+                local hitsClock = not (gx + gw <= cx or cx + cw <= gx or gy + gh <= cy or cy + ch <= gy)
+                sim:check("feed mobile: the settings gear does not cover the match clock", not hitsClock,
+                    string.format("gear %.0f,%.0f clock %.0f,%.0f", gx, gy, cx, cy))
+                sim:check("feed mobile: the settings gear stays on screen", gx >= 0 and gx + gw <= phone.viewport.X,
+                    string.format("gear x %.0f", gx))
+            end
         end
         sim:check("feed mobile: scale is reduced but remains legible",
             phoneFeed:FindFirstChildOfClass("UIScale").Scale >= 0.75

@@ -757,7 +757,18 @@ do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
-    settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, guiInset.Y + top))
+    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, guiInset.Y + top))
+    -- On a narrow (portrait) screen the scoreboard and timer fill the middle, so the gear goes to the right corner.
+    local function placeGear()
+        local width = matchHud.AbsoluteSize.X
+        if width > 0 and width < 520 then
+            gear.Position = UDim2.new(1, -52, 0, guiInset.Y + top)
+        else
+            gear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+        end
+    end
+    matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGear)
+    placeGear()
 end
 local lobbyGui = Instance.new("ScreenGui")
 lobbyGui.Name = "SimpleSoccerLobby"

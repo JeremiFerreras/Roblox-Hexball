@@ -9,6 +9,12 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 6-dic-2026 — Revisión visual del reporte 6 (lobby 7/N)
+- Revisadas las 65 capturas del simulador (inicio, salas, equipos, sala privada, tienda, partido, móviles).
+- Corregido: en un móvil vertical (360 px) el engranaje del partido tapaba el reloj; ahora va en la esquina derecha cuando la pantalla es estrecha (con prueba en `score_feed`).
+- Corregido: al volver al inicio el título se deslizaba desde fuera de la pantalla y se veía cortado («IMPLE SOCCER»); ahora el deslizamiento es de 14 px.
+- Sin arreglar, anotado: durante la pantalla de carga se transparenta el inicio (título doble); en vertical el partido sale muy pequeño (el juego en móvil es horizontal).
+
 ### 5-dic-2026 — Lobby nuevo y pantalla de inicio (lobby 1/N y 2/N)
 - El HUB de anillos y arcos se sustituye por una plaza de estadio: cancha rayada con porterías, gradas roja y azul, marcador «SIMPLE SOCCER», balón gigante giratorio, torres de luz, bancos, árboles y colinas. El suelo que colisiona es el que se ve; muros bajos y una barrera invisible evitan caerse. El modelo es `Persistent` para que llegue entero con streaming.
 - Los 28 puntos de aparición están en dos filas en la entrada, mirando a la cancha.
