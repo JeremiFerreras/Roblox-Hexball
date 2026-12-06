@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
+local GuiService = game:GetService("GuiService")
 
 local MainMenu = {}
 MainMenu.__index = MainMenu
@@ -252,6 +253,27 @@ function MainMenu:_buildHubHome()
 	online.TextStrokeTransparency = 0.3
 	self.playersOnline = online
 	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
+
+	-- Use Roblox's equipped avatar emotes instead of hard-coded animation asset IDs.
+	-- This keeps greetings compatible with each player's own avatar and animation choices.
+	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
+		idle = HomeColors.card,
+		hover = HomeColors.cardHover,
+		pressed = HomeColors.ink,
+	}, HomeColors.text, 16)
+	gestures.AnchorPoint = Vector2.new(0, 0.5)
+	gestures.Position = UDim2.new(0, 22, 0.94, 0)
+	create("UISizeConstraint", gestures, {
+		MinSize = Vector2.new(92, 34),
+		MaxSize = Vector2.new(148, 44),
+	})
+	outline(gestures, HomeColors.text, 0.78, 1)
+	gestures.Activated:Connect(function()
+		pcall(function()
+			GuiService:SetEmotesMenuOpen(true)
+		end)
+	end)
+
 	-- Only speaks when there is something to say (a result, an error).
 	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
 	self.hubStatus.AnchorPoint = Vector2.new(0.5, 1)
