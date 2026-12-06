@@ -305,12 +305,12 @@ function MainMenu:_layoutHubHeader(portrait)
 		end
 	end
 	local top = portrait and 66 or 22
-	pin(self.settingsButton, 12, top, 170, 42)
-	pin(self.shopButton, 194, top, 126, 42)
+	pin(self.settingsButton, 24, top, 170, 42)
+	pin(self.shopButton, 206, top, 126, 42)
 	if portrait then
-		pin(self.lobbyMoney, 12, top + 48, 110, 28)
+		pin(self.lobbyMoney, 24, top + 48, 110, 28)
 	else
-		pin(self.lobbyMoney, 332, top + 6, 100, 30)
+		pin(self.lobbyMoney, 344, top + 6, 100, 30)
 	end
 end
 

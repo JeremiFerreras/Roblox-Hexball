@@ -51,6 +51,25 @@ function Scenario.run(sim)
 			marker.Position.Z > 34 and marker.Position.Z < 54 and math.abs(marker.Position.X) < 30,
 			string.format("%g %g", marker.Position.X, marker.Position.Z))
 	end
+	-- Everything but the trees must have a twin on the other side of the pitch.
+	local twins, lonely = {}, 0
+	local function key(item, flip)
+		local p, s = item.Position, item.Size
+		return string.format("%s|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f", item.Shape.Name, flip and -p.X or p.X, p.Y, p.Z, s.X, s.Y, s.Z)
+	end
+	local plain = {}
+	for _, item in ipairs(all) do
+		if item.Shape ~= sim.enum.PartType.Ball and item.Material ~= sim.enum.Material.Wood and item.Transparency < 1 then
+			plain[#plain + 1] = item
+			twins[key(item, false)] = true
+		end
+	end
+	for _, item in ipairs(plain) do
+		if math.abs(item.Position.X) > 0.3 and not twins[key(item, true)] then
+			lonely += 1
+		end
+	end
+	sim:check("hub: the plaza mirrors left and right", lonely == 0, tostring(lonely) .. " parts without a twin")
 	sim:check("hub: spawn rows are centred", math.abs(sumX) < 1e-6, tostring(sumX))
 	for first = 1, #markers do
 		for second = first + 1, #markers do

@@ -303,8 +303,10 @@ local function buildBanners(hub)
 	for index, x in ipairs({ -40, -30, 30, 40 }) do
 		local color = x < 0 and C.red or C.blue
 		column(banners, "Pole", x, FLOOR_TOP + 7, -54, 0.4, 14, C.steel, Enum.Material.Metal)
-		block(banners, "Cloth", x + 2, FLOOR_TOP + 11.4, -54, 3.6, 4.6, 0.2, color)
-		block(banners, "Band", x + 2, FLOOR_TOP + 11.4, -53.86, 3.6, 0.8, 0.1, C.line)
+		-- Each cloth flies towards the middle, so the two sides mirror each other.
+		local fly = x < 0 and 2 or -2
+		block(banners, "Cloth", x + fly, FLOOR_TOP + 11.4, -54, 3.6, 4.6, 0.2, color)
+		block(banners, "Band", x + fly, FLOOR_TOP + 11.4, -53.86, 3.6, 0.8, 0.1, C.line)
 		orb(banners, "Finial", x, FLOOR_TOP + 14.3, -54, 0.8, index % 2 == 0 and C.gold or C.line)
 	end
 end
