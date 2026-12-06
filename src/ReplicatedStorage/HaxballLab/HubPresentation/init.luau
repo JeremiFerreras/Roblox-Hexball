@@ -19,6 +19,38 @@ local function walking(player)
 	return nil
 end
 
+function HubPresentation:_attachVisualEffects(camera)
+	if not camera or self.visualCamera == camera then
+		return
+	end
+	for _, effect in ipairs(self.visualEffects) do
+		if effect.Parent then
+			effect:Destroy()
+		end
+	end
+	table.clear(self.visualEffects)
+	self.visualCamera = camera
+
+	-- Roblox has no user-installed desktop shader pipeline. These native, per-camera effects
+	-- provide a restrained warm grade without changing GUI colours or the 2D match renderer.
+	local grade = Instance.new("ColorCorrectionEffect")
+	grade.Name = "SimpleSoccerHubColorGrade"
+	grade.Brightness = 0.01
+	grade.Contrast = 0.055
+	grade.Saturation = -0.08
+	grade.TintColor = Color3.fromRGB(255, 249, 237)
+	grade.Parent = camera
+	self.visualEffects[#self.visualEffects + 1] = grade
+
+	local bloom = Instance.new("BloomEffect")
+	bloom.Name = "SimpleSoccerHubBloom"
+	bloom.Intensity = 0.12
+	bloom.Size = 24
+	bloom.Threshold = 1.35
+	bloom.Parent = camera
+	self.visualEffects[#self.visualEffects + 1] = bloom
+end
+
 function HubPresentation.new(runService, world, player)
 	local hub = world:WaitForChild("SimpleSoccerHub", 15)
 	assert(hub, "Simple Soccer 3D HUB did not replicate")
@@ -26,7 +58,8 @@ function HubPresentation.new(runService, world, player)
 	assert(motion, "Simple Soccer HUB motion folder is missing")
 
 	local self = setmetatable({ active = true, elapsed = 0, entries = {}, connection = nil, world = world,
-		player = player, presenting = true }, HubPresentation)
+		player = player, presenting = true, visualCamera = nil, visualEffects = {} }, HubPresentation)
+	self:_attachVisualEffects(world.CurrentCamera)
 	for _, part in ipairs(motion:GetChildren()) do
 		if part:IsA("BasePart") then
 			self.entries[#self.entries + 1] = {
@@ -65,7 +98,11 @@ end
 
 function HubPresentation:_present()
 	local camera = self.world.CurrentCamera
-	if not camera or not self.presenting then
+	if not camera then
+		return
+	end
+	self:_attachVisualEffects(camera)
+	if not self.presenting then
 		return
 	end
 	local humanoid = walking(self.player)
@@ -95,6 +132,13 @@ function HubPresentation:Destroy()
 		self.connection:Disconnect()
 		self.connection = nil
 	end
+	for _, effect in ipairs(self.visualEffects) do
+		if effect.Parent then
+			effect:Destroy()
+		end
+	end
+	table.clear(self.visualEffects)
+	self.visualCamera = nil
 	table.clear(self.entries)
 end
 
