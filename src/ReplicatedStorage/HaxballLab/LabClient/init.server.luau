@@ -1745,9 +1745,11 @@ else
         task.wait(0.05)
     end
     if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
-        setBootStage("ERROR", "No se pudo cargar el avatar R15",
-            "El servidor no terminó de preparar tu personaje")
-        warn("Simple Soccer: R15 HUB character did not become ready within 35 seconds")
+        local characterError = player:GetAttribute("SimpleSoccerHubCharacterError")
+        local detail = type(characterError) == "string" and characterError ~= ""
+            and characterError or "El servidor no terminó de preparar tu personaje"
+        setBootStage("ERROR", "No se pudo cargar el avatar R15", detail)
+        warn("Simple Soccer: HUB character did not become ready within 35 seconds: " .. detail)
         return
     end
 
