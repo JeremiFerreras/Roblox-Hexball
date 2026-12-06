@@ -24,10 +24,20 @@ function Classes.build(types, enum)
 	class("Workspace", "Instance", { CurrentCamera = NONE })
 	class("Lighting", "Instance", {
 		ClockTime = 14, Brightness = 2, Ambient = Color3.new(0, 0, 0),
-		OutdoorAmbient = Color3.fromRGB(70, 70, 70),
+		OutdoorAmbient = Color3.fromRGB(70, 70, 70), GlobalShadows = true, ShadowSoftness = 0.2,
 	})
 	class("Camera", "Instance", {
 		CameraType = enum.CameraType.Custom, CameraSubject = NONE, CFrame = NONE, FieldOfView = 70,
+	})
+	class("PostEffect", "Instance", { Enabled = true })
+	class("ColorCorrectionEffect", "PostEffect", {
+		Brightness = 0, Contrast = 0, Saturation = 0, TintColor = Color3.new(1, 1, 1),
+	})
+	class("BloomEffect", "PostEffect", { Intensity = 1, Size = 24, Threshold = 2 })
+	class("SunRaysEffect", "PostEffect", { Intensity = 0.25, Spread = 1 })
+	class("Atmosphere", "Instance", {
+		Density = 0.3, Offset = 0, Color = Color3.fromRGB(199, 199, 199),
+		Decay = Color3.fromRGB(106, 112, 125), Glare = 0, Haze = 0,
 	})
 	class("ReplicatedStorage", "Instance")
 	class("ReplicatedFirst", "Instance")
