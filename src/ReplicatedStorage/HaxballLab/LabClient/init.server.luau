@@ -1682,6 +1682,19 @@ local shownDetail = nil
 local shownTheme = nil
 -- Ball drawn from a blend of the interpolated server ball and the predicted ball (see NetPrediction).
 local blendedBall = { x = 0, y = 0 }
+-- Reuse render payloads and actor records. The renderer consumes them synchronously and never
+-- retains them, so this removes per-frame garbage without changing the presented state.
+local playerActors = {}
+local playerActorRecords = {}
+local renderBall = {}
+local renderFrame = { players = playerActors, ball = renderBall }
+local debugLines = {}
+local debugLineRecords = {
+    { color = { 70, 255, 130 } },
+    { color = { 80, 220, 255 } },
+    { color = { 255, 110, 90 } },
+}
+local zeroFocus = { x = 0, y = 0 }
 -- Seconds the local player is predicted ahead are capped here (and by the 0.25 s ceiling below).
 local MAX_PREDICTION_LEAD = 0.25
 updateTeamThemeLabels = function()
@@ -2004,7 +2017,7 @@ RunService.RenderStepped:Connect(function(dt)
 		)
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
-	local playerActors = {}
+	table.clear(playerActors)
 	if latest.coreMode and latest.players and #latest.players > 0 then
 		for slot, disc in ipairs(latest.players) do
 			-- The server reserves ten physics discs, but only owned slots are real
@@ -2018,31 +2031,40 @@ RunService.RenderStepped:Connect(function(dt)
 				if predictedActor and slot == ownSlot then
 					px, py = predictedActor.x, predictedActor.y
 				end
-				playerActors[slot] = {
-					id = slot,
-					team = disc.team,
-					userId = disc.ownerUserId,
-					cosmetic = disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil,
-					isBot = disc.isBot == true,
-					x = px,
-					y = py,
-					radius = disc.radius or 15,
-					label = latest.matchPhase == "finished" and "" or string.format("%02d", slot),
-					-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
-					isYou = slot == ownSlot and latest.matchPhase ~= "finished",
-					visible = true,
-				}
+				local actor = playerActorRecords[slot]
+				if not actor then
+					actor = {}
+					playerActorRecords[slot] = actor
+				end
+				actor.id = slot
+				actor.team = disc.team
+				actor.userId = disc.ownerUserId
+				actor.cosmetic = disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil
+				actor.isBot = disc.isBot == true
+				actor.x = px
+				actor.y = py
+				actor.radius = disc.radius or 15
+				actor.label = latest.matchPhase == "finished" and "" or string.format("%02d", slot)
+				-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
+				actor.isYou = slot == ownSlot and latest.matchPhase ~= "finished"
+				actor.visible = true
+				playerActors[slot] = actor
 			end
 		end
 	else
-		playerActors[1] = {
-			id = 1, team = "red", x = poses.player.x, y = poses.player.y,
-			radius = latest.player.radius or 15, label = "01", visible = true,
-		}
-		playerActors[2] = {
-			id = 2, team = "blue", x = poses.player2.x, y = poses.player2.y,
-			radius = latest.player2.radius or 15, label = "02", visible = extraDiscMode == true,
-		}
+		local first = playerActorRecords[1]
+		if not first then first = {}; playerActorRecords[1] = first end
+		first.id, first.team = 1, "red"
+		first.x, first.y = poses.player.x, poses.player.y
+		first.radius, first.label, first.visible = latest.player.radius or 15, "01", true
+		playerActors[1] = first
+
+		local second = playerActorRecords[2]
+		if not second then second = {}; playerActorRecords[2] = second end
+		second.id, second.team = 2, "blue"
+		second.x, second.y = poses.player2.x, poses.player2.y
+		second.radius, second.label, second.visible = latest.player2.radius or 15, "02", extraDiscMode == true
+		playerActors[2] = second
 	end
 
 	-- The predicted ball is only drawn while the local player may be touching it; otherwise the
@@ -2059,34 +2081,27 @@ RunService.RenderStepped:Connect(function(dt)
 			ballPose = blendedBall
 		end
 	end
-	local debugLines
 	if showDiagnostics then
-		debugLines = {
-			{
-				a = poses.player,
-				b = ballPose,
-				color = latest.touchingBall and { 70, 255, 130 } or { 255, 220, 70 },
-				visible = not latest.pairMode,
-			},
-			{
-				a = poses.player,
-				b = poses.player2,
-				color = latest.touchingPlayers and { 70, 255, 130 } or { 80, 220, 255 },
-				visible = extraDiscMode,
-			},
-			{
-				a = poses.player2,
-				b = ballPose,
-				color = latest.touchingPlayer2Ball and { 70, 255, 130 } or { 255, 110, 90 },
-				visible = latest.crowdMode,
-			},
-		}
+		local first, second, third = debugLineRecords[1], debugLineRecords[2], debugLineRecords[3]
+		first.a, first.b = poses.player, ballPose
+		first.color = latest.touchingBall and debugLineRecords[1].color or { 255, 220, 70 }
+		first.visible = not latest.pairMode
+		second.a, second.b = poses.player, poses.player2
+		second.color = latest.touchingPlayers and debugLineRecords[1].color or debugLineRecords[2].color
+		second.visible = extraDiscMode
+		third.a, third.b = poses.player2, ballPose
+		third.color = latest.touchingPlayer2Ball and debugLineRecords[1].color or debugLineRecords[3].color
+		third.visible = latest.crowdMode
+		debugLines[1], debugLines[2], debugLines[3] = first, second, third
+		renderFrame.debugLines = debugLines
+	else
+		renderFrame.debugLines = nil
 	end
 
 	-- Follow our own disc; spectators (and a full lobby) follow the ball instead of slot 1.
 	local target = ownSlot and playerActors[ownSlot]
 	if latest.matchPhase == "finished" then
-		target = { x = 0, y = 0 }
+		target = zeroFocus
 	elseif not target then
 		target = latest.coreMode and ballPose or poses.player
 	end
@@ -2107,16 +2122,10 @@ RunService.RenderStepped:Connect(function(dt)
 		renderMvpBoard()
 	end
 	if stadiumRenderer then
-        local rendered = stadiumRenderer:render({
-            players = playerActors,
-            ball = {
-                x = ballPose.x,
-                y = ballPose.y,
-                radius = latest.ball.radius or 10,
-                visible = not lobbyActive and not latest.pairMode,
-            },
-            debugLines = debugLines,
-        }, cameraFocus)
+        renderBall.x, renderBall.y = ballPose.x, ballPose.y
+        renderBall.radius = latest.ball.radius or 10
+        renderBall.visible = not lobbyActive and not latest.pairMode
+        local rendered = stadiumRenderer:render(renderFrame, cameraFocus)
         if rendered and not firstRenderReady then
             firstRenderReady = true
             setBootStage("READY", "Cancha y primer estado preparados · 4 contra 4")
