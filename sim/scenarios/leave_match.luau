@@ -9,6 +9,10 @@ function Scenario.run(sim)
     a.bot, b.bot = true, true
     sim:run(1)
 
+    local coreSettings = sim.system.record(a.service("StarterGui")).world.coreSettings
+    sim:check("leave: Roblox reset button remains disabled", coreSettings ~= nil and coreSettings.ResetButtonCallback == false)
+    sim:check("leave: automatic character loading remains disabled", sim.server.service("Players").CharacterAutoLoads == false)
+
     local tab = sim:findGui(a, "LeaveMatchButton")
     sim:check("leave: compact L exit tab is visible during a match",
         tab ~= nil and tab.Visible and tab:FindFirstChild("KeyHint") ~= nil

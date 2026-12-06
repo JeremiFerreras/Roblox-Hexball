@@ -487,7 +487,7 @@ end
 
 -- Draws cosmetic `id` inside `holder`, a transparent frame that covers the disc exactly.
 -- Passing nil / an unknown id just clears it. `baseZ` is the ZIndex of the first frame.
-function Art.apply(ui, holder, id, baseZ, minPixelSize)
+function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
     Art.clear(holder)
     local layers = Art.layers(id)
     if not holder or #layers == 0 then
@@ -505,6 +505,8 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize)
         end)
         if ok and size and size.X > 0 and size.Y > 0 then
             measuredSize = size
+        elseif type(fallbackPixelSize) == "number" and fallbackPixelSize > 0 then
+            measuredSize = { X = fallbackPixelSize, Y = fallbackPixelSize }
         end
     end
 

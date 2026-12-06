@@ -9,6 +9,9 @@ end
 function Scenario.run(sim)
 	local a = sim:addPlayer("Ana")
 	sim:run(0.2)
+	local coreSettings = sim.system.record(a.service("StarterGui")).world.coreSettings
+	sim:check("safety: Roblox reset button is disabled", coreSettings ~= nil and coreSettings.ResetButtonCallback == false)
+	sim:check("safety: automatic character loading is disabled", sim.server.service("Players").CharacterAutoLoads == false)
 	sim:screenshot(a, "01-carga")
 	local ready = sim:waitUntil(20, function()
 		return a.menu ~= nil and sim:findGui(a, "SimpleSoccerBoot") == nil

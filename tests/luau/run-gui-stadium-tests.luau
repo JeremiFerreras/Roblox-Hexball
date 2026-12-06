@@ -1074,10 +1074,11 @@ check("an unknown cosmetic id draws nothing", countParts(cosmeticToken.cosmeticH
 local thumbnailsRenderable = true
 local thumbnailsKeepVisibleArt = true
 local thumbnailCosmeticCount = 0
+local thumbnailCulledParts = 0
 for id in pairs(CosmeticArt.Parts) do
     local thumbnail = fakeNode("Frame")
-    thumbnail.AbsoluteSize = { X = 13, Y = 13 }
-    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5)
+    thumbnail.AbsoluteSize = { X = 0, Y = 0 }
+    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5, 13)
     local drawn = 0
     for _, child in ipairs(thumbnail.Children) do
         if child.Name == "CosmeticPart" and not child.Destroyed then
@@ -1092,10 +1093,12 @@ for id in pairs(CosmeticArt.Parts) do
     if drawn == 0 then
         thumbnailsKeepVisibleArt = false
     end
+    thumbnailCulledParts += CosmeticArt.frameCount(id) - drawn
     thumbnailCosmeticCount += 1
 end
 check("shop thumbnails omit sub-pixel cosmetic layers while retaining visible artwork",
-    thumbnailsRenderable and thumbnailsKeepVisibleArt and thumbnailCosmeticCount == 22)
+    thumbnailsRenderable and thumbnailsKeepVisibleArt and thumbnailCosmeticCount == 22
+        and thumbnailCulledParts > 0)
 Renderer.CosmeticArt = nil
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))
