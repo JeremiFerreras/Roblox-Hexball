@@ -313,6 +313,12 @@ function Services.install(system, types, enum, scheduler, layout)
 		GetGuiInset = function(self)
 			return types.Vector2.new(0, record(self).world.inset), types.Vector2.new(0, 0)
 		end,
+		SetEmotesMenuOpen = function(self, isOpen)
+			record(self).world.emotesMenuOpen = isOpen == true
+		end,
+		GetEmotesMenuOpen = function(self)
+			return record(self).world.emotesMenuOpen == true
+		end,
 	}
 	methods.TextService = {
 		GetTextSize = function(_, value, textSize, font, maxBounds)
