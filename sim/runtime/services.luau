@@ -371,6 +371,21 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 		end,
 	}
+	local function loadPlayerCharacter(self)
+		local world = record(self).world
+		local character = system.create(world, "Model", self.Name .. "Character")
+		local root = system.create(world, "Part", "HumanoidRootPart")
+		root.Size = types.Vector3.new(2, 2, 1)
+		root.Anchored = false
+		root.Parent = character
+		local humanoid = system.create(world, "Humanoid", "Humanoid")
+		humanoid.Parent = character
+		character:SetAttribute("SimulationAvatarRig", "R15")
+		character.Parent = world.service("Workspace")
+		system.setProperty(self, "Character", character)
+		system.fire(self, "CharacterAdded", character)
+		return character
+	end
 	methods.Player = {
 		-- Friendships are set by a scenario: world.friends["<userId>:<otherUserId>"] = true.
 		IsFriendsWith = function(self, userId)
@@ -382,23 +397,13 @@ function Services.install(system, types, enum, scheduler, layout)
 			world.kicks = world.kicks or {}
 			table.insert(world.kicks, { userId = self.UserId, message = message })
 		end,
+		LoadCharacterAsync = loadPlayerCharacter,
+		-- Kept for older scenarios; the game server now uses the standard API.
 		LoadCharacterWithAvatarRulesAsync = function(self, rules)
 			assert(type(rules) == "table" and type(rules.AvatarRules) == "table"
 				and type(rules.AvatarRules.AvatarAnimationRules) == "table",
 				"LoadCharacterWithAvatarRulesAsync expects an AvatarRules tree")
-			local world = record(self).world
-			local character = system.create(world, "Model", self.Name .. "Character")
-			local root = system.create(world, "Part", "HumanoidRootPart")
-			root.Size = types.Vector3.new(2, 2, 1)
-			root.Anchored = false
-			root.Parent = character
-			local humanoid = system.create(world, "Humanoid", "Humanoid")
-			humanoid.Parent = character
-			character:SetAttribute("SimulationAvatarRig", "R15")
-			character.Parent = world.service("Workspace")
-			system.setProperty(self, "Character", character)
-			system.fire(self, "CharacterAdded", character)
-			return character
+			return loadPlayerCharacter(self)
 		end,
 	}
 	local guidSequence = 0
