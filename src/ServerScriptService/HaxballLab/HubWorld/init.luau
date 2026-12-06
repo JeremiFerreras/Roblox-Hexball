@@ -370,10 +370,26 @@ function HubWorld.getSpawnPosition(slot)
 end
 
 local function lightScene()
-	Lighting.ClockTime = 14.5
-	Lighting.Brightness = 2.4
-	Lighting.Ambient = rgb(74, 78, 88)
-	Lighting.OutdoorAmbient = rgb(138, 148, 160)
+	-- A late-afternoon neutral-green grade: readable, warm and deliberately unsaturated.
+	Lighting.ClockTime = 15.4
+	Lighting.Brightness = 2.2
+	Lighting.Ambient = rgb(82, 86, 78)
+	Lighting.OutdoorAmbient = rgb(148, 154, 138)
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.32
+
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	if not atmosphere then
+		atmosphere = Instance.new("Atmosphere")
+		atmosphere.Name = "SimpleSoccerHubAtmosphere"
+		atmosphere.Parent = Lighting
+	end
+	atmosphere.Density = 0.16
+	atmosphere.Offset = 0.12
+	atmosphere.Color = rgb(198, 211, 190)
+	atmosphere.Decay = rgb(105, 119, 101)
+	atmosphere.Glare = 0.06
+	atmosphere.Haze = 0.65
 end
 
 function HubWorld.build()
