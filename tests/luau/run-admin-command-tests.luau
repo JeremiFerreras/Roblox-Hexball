@@ -36,11 +36,16 @@ local fill = AdminCommandConfig.Parse("/v4")
 check("existing /v4 command still fills the opposing team", fill ~= nil
 	and fill.action == "fill" and fill.count == 4)
 local remove = AdminCommandConfig.Parse("/nobot")
-check("existing /nobot command still removes all bots",
+check("legacy /nobot command still removes all bots",
 	remove ~= nil and remove.action == "removeAll")
+local botRemove = AdminCommandConfig.Parse("  /BOT REMOVE  ")
+check("/bot remove parses as remove-all-bots",
+	botRemove ~= nil and botRemove.action == "removeAll")
 check("unknown commands remain ignored", AdminCommandConfig.Parse("/money 500") == nil)
-check("admin authorization remains case-insensitive",
+check("existing admin authorization remains case-insensitive",
 	AdminCommandConfig.IsAuthorized("ZEOZATOYT") == true)
+check("JM_110611YT is authorized case-insensitively",
+	AdminCommandConfig.IsAuthorized("jm_110611yt") == true)
 check("unknown usernames remain unauthorized",
 	AdminCommandConfig.IsAuthorized("not-an-admin") == false)
 

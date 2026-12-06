@@ -399,4 +399,30 @@ do
 			and #performance.passChain == 0)
 end
 
+-- The server can reuse the BotAI result map and each bot's compact input record.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local f = frame({
+		disc(1, "red", -300, 0, false),
+		disc(2, "red", -200, 40, false),
+		disc(3, "red", -100, -40, false),
+		disc(4, "red", 0, 0, false),
+		disc(5, "blue", 120, 0, true),
+	}, { x = 30, y = 0 })
+	local scratch = {}
+	local first = ai:Step(f, 1, { phase = "playing" }, scratch)
+	local firstInput = first[5]
+	local second = ai:Step(f, 2, { phase = "playing" }, scratch)
+	check("performance: bot result map is reused when the session supplies one",
+		first == scratch and second == scratch)
+	check("performance: bot output record is reused across fixed ticks",
+		firstInput ~= nil and second[5] == firstInput)
+
+	ai:RemoveBot(5)
+	local empty = ai:Step(f, 3, { phase = "playing" }, scratch)
+	check("performance: reused bot result map clears slots after bot removal",
+		empty == scratch and next(empty) == nil)
+end
+
 print(string.format("PASS %d match bot checks", passed))

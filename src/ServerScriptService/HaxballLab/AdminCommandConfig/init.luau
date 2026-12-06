@@ -4,7 +4,8 @@
 --   /v1 a, /v2 a, /v3 a: add that many bots to left/red.
 --   /v1 b, /v2 b, /v3 b: add that many bots to right/blue.
 --   /v4: fill the opposing team to four; /v4 a and /v4 b target a side directly.
---   /nobot: remove every bot and disable automatic balancing until another /v command.
+--   /bot remove: remove every bot from the current match and disable automatic balancing.
+--   /nobot: legacy alias for /bot remove.
 --   /mn <amount>: grant that amount of in-game money to the authorized sender.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
@@ -13,6 +14,7 @@ local AdminCommandConfig = {}
 -- === EDITABLE ADMIN USERNAME LIST ===
 AdminCommandConfig.AUTHORIZED_USERNAMES = {
 	"zeozatoyt",
+	"JM_110611YT",
 }
 
 function AdminCommandConfig.IsAuthorized(username)
@@ -35,7 +37,7 @@ function AdminCommandConfig.Parse(message)
 	end
 
 	local normalized = string.lower(string.match(message, "^%s*(.-)%s*$") or "")
-	if normalized == "/nobot" then
+	if normalized == "/bot remove" or normalized == "/nobot" then
 		return { action = "removeAll" }
 	end
 

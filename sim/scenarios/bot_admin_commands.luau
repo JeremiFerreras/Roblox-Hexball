@@ -1,5 +1,5 @@
--- Verify the real server chat hook, allowlist and three /v4 fill modes.
-local Scenario = { title = "Comandos administrativos /v4 y permisos" }
+-- Verify the server chat hook, both admin permissions, /v4 and /bot remove.
+local Scenario = { title = "Comandos administrativos /v4 y /bot remove" }
 
 local function countRoster(state)
 	local counts = { redHumans = 0, blueHumans = 0, redBots = 0, blueBots = 0 }
@@ -18,7 +18,7 @@ local function teamSize(counts, team)
 end
 
 function Scenario.run(sim)
-	local admin = sim:addPlayer("zeozatoyt")
+	local admin = sim:addPlayer("JM_110611YT")
 	sim:join(admin, "red", "play")
 	sim:run(0.3)
 	local other = sim:addPlayer("NotAdmin")
@@ -80,6 +80,28 @@ function Scenario.run(sim)
 	local malformed = countRoster(sim.match.state)
 	sim:check("admin-command: malformed commands do not alter the roster",
 		malformed.redBots == 3 and malformed.blueBots == 3)
+
+	-- The alias must remain protected by the same allowlist.
+	sim:run(0.3)
+	sim:fireOn(other.serverPlayer, "Chatted", "/bot remove")
+	sim:run(0.1)
+	local unauthorizedRemove = countRoster(sim.match.state)
+	sim:check("admin-command: non-admin cannot use /bot remove",
+		unauthorizedRemove.redBots == 3 and unauthorizedRemove.blueBots == 3)
+
+	-- /bot remove applies to this match, keeps both humans and prevents auto-fill from restoring bots.
+	sim:run(0.3)
+	sim:fireOn(admin.serverPlayer, "Chatted", "/bot remove")
+	sim:run(0.3)
+	local removed = countRoster(sim.match.state)
+	sim:check("admin-command: /bot remove removes every bot from the current match",
+		removed.redHumans == 1 and removed.blueHumans == 1
+			and removed.redBots == 0 and removed.blueBots == 0)
+	sim:run(0.6)
+	local stable = countRoster(sim.match.state)
+	sim:check("admin-command: /bot remove disables automatic bot balancing",
+		stable.redBots == 0 and stable.blueBots == 0
+			and stable.redHumans == 1 and stable.blueHumans == 1)
 end
 
 return Scenario

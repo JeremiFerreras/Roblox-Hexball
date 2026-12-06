@@ -216,6 +216,7 @@ function BotAI:AddBot(slot, team, identity)
 		nextKick = 0,
 		pending = {},
 		command = { x = 0, y = 0 },
+		output = { x = 0, y = 0, kick = false },
 		kickUntil = -1,
 		lane = TEAM_LANES[teamSlotIndex(slot)],
 		role = "support",
@@ -1540,8 +1541,14 @@ function BotAI:decide(frame, bot)
 		self:coverTarget(frame, me, bot, attack, plan), 0.8)
 end
 
-function BotAI:Step(state, tick, match)
-	local result = {}
+function BotAI:Step(state, tick, match, result)
+	-- The match session supplies one scratch map per session. Reusing it avoids
+	-- allocating a new result table every fixed simulation tick.
+	if type(result) ~= "table" then
+		result = {}
+	else
+		table.clear(result)
+	end
 	if next(self.bots) == nil then
 		return result
 	end
@@ -1583,11 +1590,11 @@ function BotAI:Step(state, tick, match)
 	end
 
 	for slot, bot in pairs(self.bots) do
-		result[slot] = {
-			x = bot.command.x or 0,
-			y = bot.command.y or 0,
-			kick = tick <= (bot.kickUntil or -1),
-		}
+		local input = bot.output
+		input.x = bot.command.x or 0
+		input.y = bot.command.y or 0
+		input.kick = tick <= (bot.kickUntil or -1)
+		result[slot] = input
 	end
 
 	return result

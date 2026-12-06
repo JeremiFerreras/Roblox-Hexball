@@ -55,6 +55,7 @@ function MatchSession.new(config)
 	local controlRequests = {}
 	local matchPerformance = MatchPerformance.new(StadiumProfile2D)
 	local botController = MatchBotAI.new(StadiumProfile2D)
+	local botInputsBuffer = {}
 	local localMatch
 	local matchAudioEvents
 	local matchId = 0
@@ -70,7 +71,7 @@ function MatchSession.new(config)
 	local slotBotIds = {}
 	-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 	local forcedFullTeams = { red = false, blue = false }
-	-- /nobot disables automatic balancing too, until an admin explicitly adds bots again.
+	-- /bot remove (legacy /nobot) disables automatic balancing until an admin explicitly adds bots again.
 	local botBalancingEnabled = true
 	local nextBotIdentity = -100000
 	local teamPreferences = {}
@@ -1545,7 +1546,7 @@ function MatchSession.new(config)
 			elseif state.coreWorld then
 				network:epoch(matchId, localMatch.round, state.tick)
 				currentInputs = network:consume(state.tick + 1)
-				local botInputs = botController:Step(state, state.tick + 1, localMatch.match)
+				local botInputs = botController:Step(state, state.tick + 1, localMatch.match, botInputsBuffer)
 				for slot, input in pairs(botInputs) do currentInputs[slot] = input end
 				if speedRunRemaining > 0 then
 					currentInputs[1] = { x = 1, y = 0, kick = false }
