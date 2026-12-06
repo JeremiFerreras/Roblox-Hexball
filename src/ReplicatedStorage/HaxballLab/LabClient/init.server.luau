@@ -1689,6 +1689,7 @@ local playerActorRecords = {}
 local renderBall = {}
 local renderFrame = { players = playerActors, ball = renderBall }
 local debugLines = {}
+local debugYellow = { 255, 220, 70 }
 local debugLineRecords = {
     { color = { 70, 255, 130 } },
     { color = { 80, 220, 255 } },
@@ -2084,7 +2085,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if showDiagnostics then
 		local first, second, third = debugLineRecords[1], debugLineRecords[2], debugLineRecords[3]
 		first.a, first.b = poses.player, ballPose
-		first.color = latest.touchingBall and debugLineRecords[1].color or { 255, 220, 70 }
+		first.color = latest.touchingBall and debugLineRecords[1].color or debugYellow
 		first.visible = not latest.pairMode
 		second.a, second.b = poses.player, poses.player2
 		second.color = latest.touchingPlayers and debugLineRecords[1].color or debugLineRecords[2].color
