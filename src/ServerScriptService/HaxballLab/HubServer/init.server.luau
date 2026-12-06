@@ -165,9 +165,7 @@ local function placeCharacter(player, character)
 	applyMatchVisibility(player, character)
 	humanoid.Died:Connect(function()
 		task.delay(RESPAWN_DELAY, function()
-			-- Reset is disabled client-side. Still recover if a reset or another death slips through:
-			-- placeCharacter hides and freezes the replacement avatar while the player is in a 2D match.
-			if player.Parent then
+			if player.Parent and not player:GetAttribute("SimpleSoccerInMatch") then
 				loadCharacter(player)
 			end
 		end)
