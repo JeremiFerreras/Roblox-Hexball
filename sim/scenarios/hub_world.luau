@@ -8,7 +8,7 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true, Bench = true }
+	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true, Bench = true, PracticeBall = true }
 	local parts, all = 0, {}
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
@@ -46,6 +46,14 @@ function Scenario.run(sim)
 	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary" }) do
 		sim:check("hub: plaza has its " .. name, hub:FindFirstChild(name) ~= nil)
 	end
+	local practiceBall = hub:FindFirstChild("PracticeBall")
+	local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
+	sim:check("hub: practice ball is physical but separate from match physics",
+		practiceBall ~= nil and practiceBall.Anchored == false and practiceBall.CanCollide == true
+			and practiceBall.CanTouch == false and practiceBall.Shape == sim.enum.PartType.Ball)
+	sim:check("hub: practice ball has a short-range kick interaction",
+		kickPrompt ~= nil and kickPrompt.ActionText == "PATEAR"
+			and kickPrompt.MaxActivationDistance <= 8 and kickPrompt.HoldDuration == 0)
 	local scoreboard = hub:FindFirstChild("Scoreboard")
 	local screen = scoreboard and scoreboard:FindFirstChild("Screen")
 	local title = screen and screen:FindFirstChild("Title")
