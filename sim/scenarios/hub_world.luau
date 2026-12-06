@@ -118,6 +118,10 @@ function Scenario.run(sim)
 	local runner = sim:addPlayer("HubRunner")
 	sim:run(0.8)
 	local character = runner.serverPlayer.Character
+	local resetSettings = sim.system.record(runner.service("StarterGui")).world.coreSettings
+	sim:check("hub: Roblox reset is disabled from the loading screen onward",
+		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+	sim:check("hub: automatic character loading is disabled", sim.server.service("Players").CharacterAutoLoads == false)
 	sim:check("hub: server creates the avatar", character ~= nil)
 	if character then
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -143,11 +147,28 @@ function Scenario.run(sim)
 			runner.serverPlayer.Character == character and root ~= nil and root.Parent == character)
 		sim:check("hub: avatar is hidden and frozen during the match",
 			root ~= nil and root.Transparency == 1 and root.Anchored == true and root.CanCollide == false)
+		sim:check("hub: Roblox reset remains disabled during a 2D match",
+			resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+
+		-- Simulate a reset/death slipping past CoreGui. The server must never strand an active
+		-- match player on a dead Hub avatar; its replacement is hidden and frozen like the first.
+		sim:fireOn(humanoid, "Died")
+		sim:run(3.2)
+		local replacement = runner.serverPlayer.Character
+		local replacementRoot = replacement and replacement:FindFirstChild("HumanoidRootPart")
+		sim:check("hub: a reset/death during a match automatically restores the character",
+			replacement ~= nil and replacement ~= character)
+		sim:check("hub: recovered avatar stays hidden and frozen in the match",
+			replacementRoot ~= nil and replacementRoot.Transparency == 1
+				and replacementRoot.Anchored == true and replacementRoot.CanCollide == false)
+		sim:check("hub: reset remains disabled after character recovery",
+			resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", nil)
 		sim:run(0.15)
-		sim:check("hub: avatar is restored when returning to the Hub",
-			root ~= nil and root.Transparency == originalTransparency
-				and root.Anchored == originalAnchored)
+		sim:check("hub: recovered avatar is restored when returning to the Hub",
+			replacementRoot ~= nil and replacementRoot.Transparency == originalTransparency
+				and replacementRoot.Anchored == originalAnchored)
 	end
 
 	local clientHub = runner.service("Workspace"):FindFirstChild("SimpleSoccerHub")
