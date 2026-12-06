@@ -329,6 +329,44 @@ do
 		"first movement tick " .. tostring(firstMovingTick))
 end
 
+-- Expired delayed frames are recycled only after they leave the observation window.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local state = {
+		tick = 0,
+		score = { red = 0, blue = 0 },
+		ball = { x = 0, y = 0, vx = 0, vy = 0, radius = 10, enabled = true },
+		players = {
+			[1] = disc(1, "red", -300, 0, false),
+			[2] = disc(2, "red", -200, 40, false),
+			[3] = disc(3, "red", -100, -40, false),
+			[4] = disc(4, "red", 0, 0, false),
+			[5] = disc(5, "blue", 120, 0, true),
+		},
+	}
+	for tick = 1, 30 do
+		state.players[5].x = tick
+		ai:Step(state, tick, { phase = "playing" })
+	end
+	local expiredFrame = ai.history[10]
+	local expiredBall = expiredFrame and expiredFrame.ball
+	local expiredScore = expiredFrame and expiredFrame.score
+	local expiredBot = expiredFrame and expiredFrame.players[5]
+	local retainedFrame = ai.history[30]
+	state.players[5].x = 31
+	ai:Step(state, 31, { phase = "playing" })
+	check("performance: an expired bot observation frame is recycled",
+		expiredFrame ~= nil and ai.history[10] == nil and ai.history[31] == expiredFrame
+			and expiredFrame.tick == 31)
+	check("performance: recycling does not mutate a still-needed delayed observation",
+		retainedFrame ~= nil and ai.history[30] == retainedFrame
+			and retainedFrame.tick == 30 and retainedFrame.players[5].x == 30)
+	check("performance: recycled bot snapshots refresh nested records in place",
+		ai.history[31].players[5] == expiredBot and ai.history[31].players[5].x == 31
+			and ai.history[31].ball == expiredBall and ai.history[31].score == expiredScore)
+end
+
 -- A new bot must not consume delayed observations from the previous owner of its slot.
 do
 	local ai = newAI()

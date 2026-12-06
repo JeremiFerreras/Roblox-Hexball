@@ -69,43 +69,62 @@ local function loadSibling(name)
 	return ok and module or nil
 end
 
-local function capture(state, tick, match)
-	local players = {}
-	for slot, p in ipairs(state.players or {}) do
+-- Reuse an expired history frame and all of its nested records. The bot controller
+-- only reads the frame at tick - OBSERVATION_DELAY; frames older than HISTORY are
+-- no longer eligible for a decision and can safely become the next capture target.
+local function captureInto(out, state, tick, match)
+	out = out or {}
+	local players = out.players or {}
+	local sourcePlayers = state.players or {}
+	for slot = 1, #sourcePlayers do
+		local p = sourcePlayers[slot]
 		if p.enabled ~= false and p.ownerUserId ~= nil then
-			players[slot] = {
-				slot = slot,
-				team = p.team,
-				isBot = p.isBot == true,
-				x = p.x,
-				y = p.y,
-				vx = p.vx or 0,
-				vy = p.vy or 0,
-				radius = p.radius or 15,
-				kickArmed = p.kickArmed == true,
-			}
+			local player = players[slot] or {}
+			player.slot = slot
+			player.team = p.team
+			player.isBot = p.isBot == true
+			player.x = p.x
+			player.y = p.y
+			player.vx = p.vx or 0
+			player.vy = p.vy or 0
+			player.radius = p.radius or 15
+			player.kickArmed = p.kickArmed == true
+			players[slot] = player
+		else
+			players[slot] = nil
+		end
+	end
+	for slot in pairs(players) do
+		if slot > #sourcePlayers then
+			players[slot] = nil
 		end
 	end
 
 	local b = state.ball
-	return {
-		tick = tick,
-		phase = match and match.phase or "playing",
-		kickoffTeam = match and match.kickoffTeam,
-		score = {
-			red = state.score.red or 0,
-			blue = state.score.blue or 0,
-		},
-		ball = {
-			x = b.x,
-			y = b.y,
-			vx = b.vx or 0,
-			vy = b.vy or 0,
-			radius = b.radius or 10,
-			enabled = b.enabled ~= false,
-		},
-		players = players,
-	}
+	local score = out.score or {}
+	score.red = state.score.red or 0
+	score.blue = state.score.blue or 0
+	local ball = out.ball or {}
+	ball.x = b.x
+	ball.y = b.y
+	ball.vx = b.vx or 0
+	ball.vy = b.vy or 0
+	ball.radius = b.radius or 10
+	ball.enabled = b.enabled ~= false
+
+	-- prepareFrame adds derived properties later. Clear them when recycling a processed frame.
+	out.ballTrajectory = nil
+	out.carrier = nil
+	out.carrierDistance = nil
+	out.possessionTeam = nil
+	out.plans = nil
+	out.tick = tick
+	out.phase = match and match.phase or "playing"
+	out.kickoffTeam = match and match.kickoffTeam
+	out.score = score
+	out.ball = ball
+	out.players = players
+	return out
 end
 
 local function closest(players, point, filter)
@@ -1553,7 +1572,14 @@ function BotAI:Step(state, tick, match, result)
 		return result
 	end
 
-	self.history[tick] = capture(state, tick, match)
+	-- The frame at tick - HISTORY - 1 has already aged out of the observation
+	-- window. Recycle it instead of allocating a new snapshot tree on every 60 Hz tick.
+	local expiredTick = tick - HISTORY - 1
+	local expired = self.history[expiredTick]
+	if expired then
+		self.history[expiredTick] = nil
+	end
+	self.history[tick] = captureInto(expired, state, tick, match)
 	for oldTick in pairs(self.history) do
 		if oldTick < tick - HISTORY then
 			self.history[oldTick] = nil
