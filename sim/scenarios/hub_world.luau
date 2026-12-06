@@ -146,6 +146,16 @@ function Scenario.run(sim)
 	end
 
 	local camera = runner.service("Workspace").CurrentCamera
+	local grade = camera and camera:FindFirstChildOfClass("ColorCorrectionEffect")
+	local bloom = camera and camera:FindFirstChildOfClass("BloomEffect")
+	local atmosphere = sim.server.service("Lighting"):FindFirstChildOfClass("Atmosphere")
+	sim:check("hub: local colour grade is attached to the camera",
+		grade ~= nil and grade.Saturation < 0 and grade.Contrast > 0)
+	sim:check("hub: subtle bloom is attached to the camera",
+		bloom ~= nil and bloom.Intensity > 0 and bloom.Intensity <= 0.2)
+	sim:check("hub: soft atmosphere is installed on Lighting",
+		atmosphere ~= nil and atmosphere.Density > 0 and atmosphere.Density <= 0.2
+			and atmosphere.Haze > 0 and atmosphere.Haze < 1)
 	sim:check("hub: a presentation camera frames the plaza",
 		camera ~= nil and camera.CameraType == sim.enum.CameraType.Scriptable and camera.CFrame ~= nil
 			and camera.CFrame.LookVector.Z < -0.8 and camera.CFrame.LookVector.Y < -0.2)
