@@ -14,7 +14,8 @@ function Scenario.run(sim)
 		if item:IsA("BasePart") then
 			parts += 1
 			all[#all + 1] = item
-			sim:check("hub: geometry is anchored", item.Anchored == true, item.Name)
+			sim:check("hub: scenery is anchored; practice ball is dynamic",
+				item.Anchored == (item.Name ~= "PracticeBall"), item.Name)
 			sim:check("hub: only the floor, walls, stands, planters and benches collide",
 				item.CanCollide == (solidNames[item.Name] == true), item.Name)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
