@@ -13,6 +13,7 @@ local DEFAULTS = {
 	ballDamping = 0.99,
 	defaultBounce = 0.5,
 	maxSubsteps = 64,
+	continuousCollisionSubsteps = false,
 	kickRangeExtra = 4,
 	kickCooldownTicks = 2,
 	fieldHalfWidth = 420,
@@ -487,10 +488,6 @@ local function resolveDiscPair(a, b, reference)
 	if d2 > radii * radii then
 		return nil
 	end
-	if d2 == 0 and reference then
-		return nil
-	end
-
 	local distance, nx, ny
 	if d2 > 1e-16 then
 		distance = math.sqrt(d2)
@@ -762,7 +759,7 @@ function Core.stepWorld(world, inputs)
 		substeps = math.clamp(math.ceil(maxSpeed / maxDistance), 1, world.config.maxSubsteps)
 	end
 	local reference = world.config.solverMode == "classicDiscrete"
-	if reference then
+	if reference and not world.config.continuousCollisionSubsteps then
 		substeps = 1
 	end
 	world.lastSubsteps = substeps
@@ -790,7 +787,7 @@ function Core.stepWorld(world, inputs)
 		end
 
 		-- The reference advances every position, damps velocities, then resolves contacts.
-		if reference then
+		if reference and not world.config.continuousCollisionSubsteps then
 			for _, disc in ipairs(world.discs) do
 				if disc.enabled and disc.invMass > 0 then
 					local damping = (disc.kind == "player" and disc.kickArmed) and disc.kickDamping or disc.damping
@@ -835,7 +832,7 @@ function Core.stepWorld(world, inputs)
 	end
 
 	-- Adaptive mode retains its historical post-contact velocity update.
-	if not reference then
+	if not reference or world.config.continuousCollisionSubsteps then
 		for _, disc in ipairs(world.discs) do
 			if disc.enabled and disc.invMass > 0 then
 				local damping = (disc.kind == "player" and disc.kickArmed) and disc.kickDamping or disc.damping
