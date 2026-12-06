@@ -153,10 +153,12 @@
     "ReplicatedStorage/HaxballLab/SpectatorBar",
     "ReplicatedStorage/HaxballLab/RoomPreviewView",
     "ReplicatedStorage/HaxballLab/RoomWaitingView",
-    "ReplicatedStorage/HaxballLab/UiIcons"
+    "ReplicatedStorage/HaxballLab/UiIcons",
+    "ReplicatedStorage/HaxballLab/GamepadInput"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

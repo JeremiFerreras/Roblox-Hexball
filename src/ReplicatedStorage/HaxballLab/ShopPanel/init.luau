@@ -11,6 +11,7 @@
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 
 local Panel = {}
@@ -47,6 +48,9 @@ local function create(className, parent, properties)
 	local object = Instance.new(className)
 	for key, value in pairs(properties or {}) do
 		object[key] = value
+	end
+	if (object:IsA("GuiButton") or object:IsA("TextBox")) and (not properties or properties.Selectable == nil) then
+		object.Selectable = true
 	end
 	object.Parent = parent
 	return object
@@ -464,6 +468,11 @@ function Panel:_buildRow(item)
 	hit.Activated:Connect(function()
 		self.selectedId = item.id
 		self:_refreshFocus()
+		task.defer(function()
+			if self.opened and action.Parent and action.Visible and action.Selectable then
+				GuiService.SelectedObject = action
+			end
+		end)
 	end)
 	action.MouseEnter:Connect(function()
 		tween(actionScale, 0.1, { Scale = 1.07 })
@@ -646,6 +655,7 @@ function Panel:_build()
 	})
 	self.scrim = create("TextButton", self.gui, {
 		Name = "Scrim",
+		Selectable = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(20, 16, 10),
 		BackgroundTransparency = 1,

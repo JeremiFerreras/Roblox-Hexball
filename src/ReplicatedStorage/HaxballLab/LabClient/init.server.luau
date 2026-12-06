@@ -151,7 +151,121 @@ end
 -- Touch devices (phones/tablets without a keyboard) get an on-screen stick + kick button.
 -- Keyboard/gamepad keep using the Input Action System; both sources are merged.
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local TouchInput = require(lab:WaitForChild("TouchInput"))
+local GamepadInput = require(lab:WaitForChild("GamepadInput"))
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- These are assigned as their modules are constructed below; keeping them forward-declared lets
+-- controller navigation follow the active menu/modal without coupling input to UI internals.
+local mainMenu, settingsPanel, shopPanel = nil, nil, nil
+local nextGamepadSelectionAt = 0
+local function connectedGamepads()
+    local ok, result = pcall(function()
+        return UserInputService:GetConnectedGamepads()
+    end)
+    return ok and result or {}
+end
+local activeGamepad = connectedGamepads()[1]
+local function gamepadUiActive()
+    return (mainMenu ~= nil and not mainMenu.closed)
+        or (settingsPanel ~= nil and settingsPanel.isOpen)
+        or (shopPanel ~= nil and shopPanel.opened)
+end
+local function selectableInfo(object, viewport)
+    if not object or not (object:IsA("GuiButton") or object:IsA("TextBox")) or not object.Selectable then
+        return nil
+    end
+    local screen
+    local node = object
+    while node and node ~= playerGui do
+        if node:IsA("GuiObject") and not node.Visible then
+            return nil
+        end
+        if node:IsA("ScreenGui") then
+            if not node.Enabled then
+                return nil
+            end
+            screen = node
+        end
+        node = node.Parent
+    end
+    if not screen then
+        return nil
+    end
+    local position, size = object.AbsolutePosition, object.AbsoluteSize
+    if size.X <= 0 or size.Y <= 0 or position.X + size.X <= 0 or position.Y + size.Y <= 0
+        or position.X >= viewport.X or position.Y >= viewport.Y then
+        return nil
+    end
+    return screen.DisplayOrder
+end
+local selectionPriority = {
+    CloseButton = 0, Close = 0,
+    PlayButton = 1, RedTeam = 2, BlueTeam = 3,
+    JoinButton = 4, PrivateJoin = 5, PrivateCreate = 6,
+    CreateButton = 7, PrivateButton = 8, BackButton = 9,
+    BrowserBack = 9, LobbyBackButton = 9,
+    Tab_cosmetics = 4, Tab_passes = 5,
+    FriendsToggle = 10, Hit = 15, Action = 16,
+    SettingsButton = 25, ShopButton = 26,
+}
+local function maintainGamepadSelection()
+    if not activeGamepad then
+        return
+    end
+    if not gamepadUiActive() then
+        if GuiService.SelectedObject ~= nil then
+            GuiService.SelectedObject = nil
+        end
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    local viewport = camera.ViewportSize
+    local candidates, highestOrder = {}, -math.huge
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        local order = selectableInfo(object, viewport)
+        if order then
+            highestOrder = math.max(highestOrder, order)
+            table.insert(candidates, {
+                object = object,
+                order = order,
+                priority = selectionPriority[object.Name] or 50,
+                position = object.AbsolutePosition,
+            })
+        end
+    end
+    if #candidates == 0 then
+        GuiService.SelectedObject = nil
+        return
+    end
+    local selected = GuiService.SelectedObject
+    if selected and selectableInfo(selected, viewport) == highestOrder then
+        return
+    end
+    table.sort(candidates, function(a, b)
+        if a.order ~= b.order then return a.order > b.order end
+        if a.priority ~= b.priority then return a.priority < b.priority end
+        if a.position.Y ~= b.position.Y then return a.position.Y < b.position.Y end
+        return a.position.X < b.position.X
+    end)
+    GuiService.SelectedObject = candidates[1].object
+end
+pcall(function()
+    GuiService.AutoSelectGuiEnabled = activeGamepad ~= nil
+end)
+pcall(function()
+    GuiService.GuiNavigationEnabled = activeGamepad ~= nil
+end)
+playerGui.DescendantAdded:Connect(function(object)
+    if object:IsA("GuiButton") or object:IsA("TextBox") then
+        nextGamepadSelectionAt = 0
+    end
+end)
+
 local touchControls = nil
 if TouchInput.isTouchDevice(UserInputService) then
     -- The default Roblox thumbstick/jump button would fight our own controls.
@@ -170,7 +284,7 @@ if TouchInput.isTouchDevice(UserInputService) then
     touchGui.IgnoreGuiInset = true
     touchGui.DisplayOrder = 30
     touchGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-    touchGui.Parent = player:WaitForChild("PlayerGui")
+    touchGui.Parent = playerGui
     touchControls = TouchInput.new(touchGui, UserInputService)
 end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
@@ -188,7 +302,7 @@ local settingsModel = SettingsModel.new()
 settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)
-local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("PlayerGui"), model = settingsModel })
+settingsPanel = SettingsPanel.new({ playerGui = playerGui, model = settingsModel })
 -- Shop: cosmetics bought with money. Every client reads each player's equipped cosmetic from a
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
@@ -213,7 +327,8 @@ local shopOptions = {
     physics = require(lab:WaitForChild("ShowcasePhysics")),
     ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
 }
-local shopBuilt, shopPanel = pcall(function()
+local shopBuilt
+shopBuilt, shopPanel = pcall(function()
     return require(lab:WaitForChild("ShopPanel")).new(shopOptions)
 end)
 if not shopBuilt then
@@ -266,7 +381,6 @@ processStadiumCue = function(isKick, ballSpeed)
 end
 local stadiumRenderer = nil
 local hubPresentation = nil
-local mainMenu = nil
 local createMainMenu = nil
 local returnToLobby = nil
 -- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
@@ -1146,6 +1260,7 @@ local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.from
 -- Control reminder for keyboard players (touch devices already show their stick and kick button).
 -- It appears once, when the player first takes a slot, and fades away by itself.
 local controlHint = nil
+local controlHintText = nil
 local controlHintShown = false
 local CONTROL_HINT_SECONDS = 8
 if not touchControls then
@@ -1173,8 +1288,9 @@ if not touchControls then
     hintText.Font = Enum.Font.GothamMedium
     hintText.TextSize = 14
     hintText.TextColor3 = Color3.fromRGB(220, 226, 207)
-    hintText.Text = "WASD  mover   ·   X  patear"
+    hintText.Text = activeGamepad and "STICK IZQ. MOVER  ·  A / X TIRAR  ·  Y AJUSTES" or "WASD  mover   ·   X  patear"
     hintText.Parent = controlHint
+    controlHintText = hintText
 end
 local function showControlHint()
     if not controlHint or controlHintShown then
@@ -1624,19 +1740,38 @@ local function sendCoreInput(move, kick, now)
 	return command
 end
 
+local gamepadStickMove = Vector2.zero
+local gamepadDpad = {}
+local gamepadKickButtons = {}
+local function readGamepadMove()
+	local dx, dy = 0, 0
+	for keyName, down in pairs(gamepadDpad) do
+		if down then
+			local x, y = GamepadInput.dpadDirection(keyName)
+			dx += x
+			dy += y
+		end
+	end
+	local x, y = GamepadInput.direction(gamepadStickMove.X + dx, gamepadStickMove.Y + dy)
+	return Vector2.new(x, y)
+end
+
 -- Keyboard/gamepad move merged with the touch stick (touch wins while a finger is on it).
 local function readMove()
-	local move = readAction(moveAction, Vector2.zero)
-	if typeof(move) ~= "Vector2" then
-		move = Vector2.zero
-	end
 	if touchControls and (touchControls.moveX ~= 0 or touchControls.moveY ~= 0) then
 		return Vector2.new(touchControls.moveX, touchControls.moveY)
 	end
-	return move
+	local gamepadMove = gamepadUiActive() and Vector2.zero or readGamepadMove()
+	if gamepadMove.Magnitude > 0 then
+		return gamepadMove
+	end
+	local move = readAction(moveAction, Vector2.zero)
+	return typeof(move) == "Vector2" and move or Vector2.zero
 end
 local function readKick()
-	return readAction(kickAction, false) == true or (touchControls ~= nil and touchControls.kick)
+	return readAction(kickAction, false) == true
+		or (not gamepadUiActive() and next(gamepadKickButtons) ~= nil)
+		or (touchControls ~= nil and touchControls.kick)
 end
 
 local function onKickEdge(kick)
@@ -1659,6 +1794,125 @@ local function onKickEdge(kick)
 		prediction:recordKickEdge(command.mask)
 	end
 end
+
+local function refreshControlHint()
+	if controlHintText then
+		controlHintText.Text = activeGamepad
+			and "STICK IZQ. MOVER  ·  A / X TIRAR  ·  Y AJUSTES"
+			or "WASD  mover   ·   X  patear"
+	end
+end
+local function setGamepadNavigation()
+	local connected = activeGamepad ~= nil
+	pcall(function()
+		GuiService.AutoSelectGuiEnabled = connected
+	end)
+	pcall(function()
+		GuiService.GuiNavigationEnabled = connected
+	end)
+	nextGamepadSelectionAt = 0
+	refreshControlHint()
+end
+setGamepadNavigation()
+
+UserInputService.GamepadConnected:Connect(function(gamepad)
+	if not activeGamepad then
+		activeGamepad = gamepad
+		gamepadStickMove = Vector2.zero
+		table.clear(gamepadDpad)
+		table.clear(gamepadKickButtons)
+		setGamepadNavigation()
+	end
+end)
+UserInputService.GamepadDisconnected:Connect(function(gamepad)
+	if activeGamepad ~= gamepad then
+		return
+	end
+	local wasKicking = next(gamepadKickButtons) ~= nil
+	gamepadStickMove = Vector2.zero
+	table.clear(gamepadDpad)
+	table.clear(gamepadKickButtons)
+	activeGamepad = connectedGamepads()[1]
+	setGamepadNavigation()
+	if wasKicking then
+		onKickEdge(readKick())
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if not activeGamepad and GamepadInput.isGamepad(input.UserInputType.Name) then
+		activeGamepad = input.UserInputType
+		setGamepadNavigation()
+	end
+	if input.UserInputType ~= activeGamepad or input.KeyCode ~= Enum.KeyCode.Thumbstick1 then
+		return
+	end
+	gamepadStickMove = Vector2.new(input.Position.X, input.Position.Y)
+end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not activeGamepad and GamepadInput.isGamepad(input.UserInputType.Name) then
+		activeGamepad = input.UserInputType
+		setGamepadNavigation()
+	end
+	if input.UserInputType ~= activeGamepad then
+		return
+	end
+	local keyName = input.KeyCode.Name
+	if GamepadInput.isBackButton(keyName) then
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if settingsPanel and settingsPanel.isOpen then
+			settingsPanel:close()
+		elseif shopPanel and shopPanel.opened then
+			shopPanel:close()
+		elseif mainMenu and not mainMenu.closed and mainMenu.back then
+			mainMenu:back()
+		end
+		return
+	end
+	if keyName == "ButtonY" and not gamepadUiActive() and not processed then
+		if settingsPanel then settingsPanel:open() end
+		return
+	end
+	if gamepadUiActive() or processed or UserInputService:GetFocusedTextBox() then
+		return
+	end
+	local dx, dy = GamepadInput.dpadDirection(keyName)
+	if dx ~= 0 or dy ~= 0 then
+		gamepadDpad[keyName] = true
+		return
+	end
+	if GamepadInput.isKickButton(keyName) then
+		local wasKicking = next(gamepadKickButtons) ~= nil
+		gamepadKickButtons[keyName] = true
+		if not wasKicking then
+			onKickEdge(true)
+		end
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType ~= activeGamepad then
+		return
+	end
+	local keyName = input.KeyCode.Name
+	gamepadDpad[keyName] = nil
+	if GamepadInput.isKickButton(keyName) then
+		local wasKicking = next(gamepadKickButtons) ~= nil
+		gamepadKickButtons[keyName] = nil
+		if wasKicking and next(gamepadKickButtons) == nil then
+			onKickEdge(readKick())
+		end
+	end
+end)
+UserInputService.WindowFocusReleased:Connect(function()
+	local wasKicking = next(gamepadKickButtons) ~= nil
+	gamepadStickMove = Vector2.zero
+	table.clear(gamepadDpad)
+	table.clear(gamepadKickButtons)
+	if wasKicking then
+		onKickEdge(readKick())
+	end
+end)
 
 kickAction.Pressed:Connect(function()
 	onKickEdge(true)
@@ -1863,6 +2117,10 @@ RunService.RenderStepped:Connect(function(dt)
 	local move = readMove()
 	local kick = readKick()
 	local now = os.clock()
+	if now >= nextGamepadSelectionAt then
+		nextGamepadSelectionAt = now + 0.25
+		maintainGamepadSelection()
+	end
 	if roomClient.leaveWanted and (not roomClient.model.spectating or roomClient.net:leave()) then
 		roomClient.leaveWanted = false
 	end

@@ -20,6 +20,9 @@ local function create(className, parent, properties)
 	for key, value in pairs(properties) do
 		object[key] = value
 	end
+	if (object:IsA("GuiButton") or object:IsA("TextBox")) and properties.Selectable == nil then
+		object.Selectable = true
+	end
 	object.Parent = parent
 	return object
 end
@@ -101,6 +104,8 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	end)
 	return item, function(enabled)
 		item:SetAttribute("Enabled", enabled)
+		item.Active = enabled
+		item.Selectable = enabled
 		item.BackgroundColor3 = enabled and idle or palette.disabled
 		item.TextTransparency = enabled and 0 or 0.35
 	end

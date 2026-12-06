@@ -11,6 +11,7 @@ local SealedCore = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysi
 local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Profile")
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
 local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
+local GamepadInput = require("../../src/ReplicatedStorage/HaxballLab/GamepadInput")
 local SettingsModel = require("../../src/ReplicatedStorage/HaxballLab/SettingsModel")
 local MatchTiming = require("../../src/ReplicatedStorage/HaxballLab/MatchTiming")
 
@@ -95,6 +96,30 @@ do
 	check("kick button stays inside the safe area", cx + d / 2 <= 844 - 47 and cy + d / 2 <= 390 - 21 and d >= 72)
 	cx, cy, d = TouchInput.kickButtonLayout(2000, 1500, 0, 0)
 	check("kick button is capped on large screens", d <= 140)
+end
+
+-- Gamepad input: the analog stick is quantized into the same 8-way protocol as touch/keyboard.
+do
+	local x, y = GamepadInput.direction(1, 0)
+	check("gamepad: right thumbstick direction", x == 1 and y == 0)
+	x, y = GamepadInput.direction(0, 1)
+	check("gamepad: up is positive Y", x == 0 and y == 1)
+	x, y = GamepadInput.direction(1, 1)
+	check("gamepad: diagonal input is retained", x == 1 and y == 1)
+	x, y = GamepadInput.direction(0.1, 0.1)
+	check("gamepad: radial deadzone prevents drift", x == 0 and y == 0)
+	local mx, my = GamepadInput.dpadDirection("DPadLeft")
+	check("gamepad: D-pad maps left", mx == -1 and my == 0)
+	mx, my = GamepadInput.dpadDirection("DPadUp")
+	check("gamepad: D-pad maps up", mx == 0 and my == 1)
+	mx, my = GamepadInput.dpadDirection("ButtonA")
+	check("gamepad: non-D-pad buttons never move", mx == 0 and my == 0)
+	check("gamepad: all Roblox gamepad slots are recognised", GamepadInput.isGamepad("Gamepad1") and GamepadInput.isGamepad("Gamepad8"))
+	check("gamepad: keyboard and touch are not misidentified", not GamepadInput.isGamepad("Keyboard") and not GamepadInput.isGamepad("Touch"))
+	check("gamepad: A and X can kick", GamepadInput.isKickButton("ButtonA") and GamepadInput.isKickButton("ButtonX"))
+	check("gamepad: B is reserved for back", GamepadInput.isBackButton("ButtonB") and not GamepadInput.isKickButton("ButtonB"))
+	local nx, ny, index = GamepadInput.direction(0 / 0, 1)
+	check("gamepad: invalid axis values are neutral", nx == 0 and ny == 0 and index == nil)
 end
 
 -- Settings model: volumes, slider mapping and the redeemable test code.
