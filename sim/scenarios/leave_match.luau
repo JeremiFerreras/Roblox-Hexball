@@ -19,6 +19,19 @@ function Scenario.run(sim)
             and tab.KeyHint.Text == "L")
     sim:check("leave: exit tab stays at the top-left edge away from the score panel",
         tab ~= nil and tab.Position.X.Offset == 12)
+    local leaveLabel = tab and tab:FindFirstChild("Label")
+    sim:check("leave: resting exit control exposes only the key hint",
+        tab ~= nil and tab.Size.X.Offset == 38 and tab.ClipsDescendants == true
+            and leaveLabel ~= nil and leaveLabel.TextTransparency >= 0.99)
+
+    sim:fireOn(tab, "MouseEnter")
+    sim:run(0.2)
+    sim:check("leave: hover expands the tab and reveals its label",
+        tab ~= nil and tab.Size.X.Offset >= 80 and leaveLabel.TextTransparency < 0.1)
+    sim:fireOn(tab, "MouseLeave")
+    sim:run(0.2)
+    sim:check("leave: leaving the tab collapses it again",
+        tab ~= nil and tab.Size.X.Offset == 38 and leaveLabel.TextTransparency >= 0.99)
 
     sim:fireOn(a.service("UserInputService"), "InputBegan", { KeyCode = sim.enum.KeyCode.L }, false)
     sim:run(0.25)
