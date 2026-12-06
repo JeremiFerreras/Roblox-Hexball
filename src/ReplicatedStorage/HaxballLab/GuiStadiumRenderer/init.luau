@@ -707,13 +707,16 @@ function Renderer:_renderTrail(trail, layout, camera)
         return
     end
     self.trailTokens = self.trailTokens or {}
+    self.trailCache = self.trailCache or {}
     for index, dot in ipairs(trail) do
         local token = self.trailTokens[index]
         if not token then
             token = makeCircle(self.ui, self.root, "BallTrail" .. index, 18,
                 colorFrom(self.ui, self.scene.palette, "ball"))
             self.trailTokens[index] = token
+            self.trailCache[index] = {}
         end
+        local cache = self.trailCache[index]
         local visible = dot.visible == true
         if token.Visible ~= visible then
             token.Visible = visible
@@ -722,13 +725,13 @@ function Renderer:_renderTrail(trail, layout, camera)
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
             local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
             token.Position = self.ui.offset(x, y)
-            if token.diameter ~= diameter then
-                token.diameter = diameter
+            if cache.diameter ~= diameter then
+                cache.diameter = diameter
                 token.Size = self.ui.offset(diameter, diameter)
             end
             local transparency = 1 - 0.55 * dot.strength
-            if token.transparency ~= transparency then
-                token.transparency = transparency
+            if cache.transparency ~= transparency then
+                cache.transparency = transparency
                 token.BackgroundTransparency = transparency
             end
         end
