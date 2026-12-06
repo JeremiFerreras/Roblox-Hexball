@@ -863,6 +863,14 @@ function Harness:finish()
 			self:metric("visual", name .. " GUI property writes per frame (max)", client.maxRenderWrites)
 		end
 		self:metric("visual", name .. " GUI instances", #client.playerGui:GetDescendants())
+		-- Break the allocation total down by ScreenGui so optimization targets the largest
+		-- retained interface trees instead of changing render or physics code speculatively.
+		for _, screenGui in ipairs(client.playerGui:GetChildren()) do
+			if screenGui:IsA("ScreenGui") then
+				self:metric("visual", name .. " " .. screenGui.Name .. " GUI instances",
+					#screenGui:GetDescendants() + 1, "instances")
+			end
+		end
 		if client.decoded then
 			self:metric("network", name .. " state packets decoded", client.decoded)
 			self:metric("network", name .. " ticks compared with the server", client.compared)
