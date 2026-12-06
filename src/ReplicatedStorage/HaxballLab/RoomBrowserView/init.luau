@@ -281,8 +281,11 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or (row.lockText and ("PRIVADA · " .. row.lockText)) or " "
-	if row.rosterText then
+	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or " "
+	if row.isPrivate then
+		-- A private room of another server: its lock says who can come in; sides are not known here.
+		detail = "CON CANDADO · " .. (row.lockText or "SOLO AMIGOS")
+	elseif row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
 	text(item, "Detail", detail, nameX, pick(0.74, 0.4), nameWidth, pick(0.28, 0.17), palette.muted, 12,

@@ -247,7 +247,7 @@ function MainMenu:_buildHubHome()
 	end)
 
 	-- Who is around, under the button.
-	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.3, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
+	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.6, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
 	online.AnchorPoint = Vector2.new(0.5, 1)
 	online.TextStrokeTransparency = 0.3
 	self.playersOnline = online
