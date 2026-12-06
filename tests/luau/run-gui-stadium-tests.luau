@@ -1077,18 +1077,17 @@ local thumbnailCosmeticCount = 0
 local thumbnailCulledParts = 0
 for id in pairs(CosmeticArt.Parts) do
     local thumbnail = fakeNode("Frame")
-    local thumbnailPixelSize = 13
+    local thumbnailPixelSize = 13 * 0.4
     thumbnail.AbsoluteSize = { X = 0, Y = 0 }
-    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 1.5, thumbnailPixelSize)
+    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5, thumbnailPixelSize)
     local drawn = 0
     for _, child in ipairs(thumbnail.Children) do
         if child.Name == "CosmeticPart" and not child.Destroyed then
             drawn += 1
             -- AbsoluteSize intentionally remains zero here; use the supplied construction fallback.
-            -- ShopPanel.Fit clamps its UIScale to at least 0.4 on narrow screens.
-            local minimumShopScale = 0.4
-            local pixelWidth = child.Size.ScaleX * thumbnailPixelSize * minimumShopScale
-            local pixelHeight = child.Size.ScaleY * thumbnailPixelSize * minimumShopScale
+            -- The fallback size already includes ShopPanel.Fit's minimum UIScale of 0.4.
+            local pixelWidth = child.Size.ScaleX * thumbnailPixelSize
+            local pixelHeight = child.Size.ScaleY * thumbnailPixelSize
             if pixelWidth < 0.5 or pixelHeight < 0.5 then
                 thumbnailsRenderable = false
             end

@@ -410,7 +410,8 @@ function Panel:_buildRow(item)
 	stroke(disc, Color3.fromRGB(45, 57, 43), 1)
 	local holder = self.art.newHolder(realUI, disc, 4)
 	-- This 13 px disc is a list thumbnail; omit parts that would be sub-pixel.
-	self.art.apply(realUI, holder, item.id, 4, 1.5, 13)
+	-- Use the smallest supported UIScale so only pieces that fall below 0.5 screen px are culled.
+    self.art.apply(realUI, holder, item.id, 4, 0.5, 13 * 0.4)
 
 	local name = label(card, "Name", item.name, 13, Color.ink, Enum.Font.GothamBold)
 	name.Position = UDim2.fromOffset(38, 0)
