@@ -189,7 +189,7 @@ function Scenario.run(sim)
 	sim:check("hub: sunlight rays are enabled with a low intensity",
 		sunRays ~= nil and sunRays.Intensity >= 0.05 and sunRays.Intensity <= 0.1
 			and sunRays.Spread >= 0.7 and sunRays.Spread <= 0.8)
-	sim:check("hub: Realistic Lighting enables the intended shadow path",
+	sim:check("hub: place-authored Realistic Lighting enables the intended shadow path",
 		lighting.LightingStyle.Name == "Realistic" and lighting.GlobalShadows == true
 			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25
 			and lighting.PrioritizeLightingQuality == true)

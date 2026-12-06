@@ -411,11 +411,10 @@ end
 
 local function lightScene()
 	-- Warm late-afternoon sunlight with cooler fill in the shadows.
-	-- LightingStyle.Realistic is required for ShadowSoftness to affect shadow maps.
+	-- LightingStyle and PrioritizeLightingQuality are place-authored properties in
+	-- src/Lighting/instance.json; Roblox restricts runtime writes to these settings.
 	Lighting.ClockTime = 16.7
 	Lighting.Brightness = 2.4
-	Lighting.LightingStyle = Enum.LightingStyle.Realistic
-	Lighting.PrioritizeLightingQuality = true
 	Lighting.Ambient = rgb(74, 80, 91)
 	Lighting.OutdoorAmbient = rgb(142, 149, 158)
 	Lighting.ColorShift_Top = rgb(255, 235, 211)
