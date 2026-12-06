@@ -10,7 +10,8 @@ function Scenario.run(sim)
     sim:run(1)
 
     local coreSettings = sim.system.record(a.service("StarterGui")).world.coreSettings
-    sim:check("leave: Roblox reset button remains disabled", coreSettings ~= nil and coreSettings.ResetButtonCallback == false)
+    sim:check("leave: Roblox reset button remains disabled during an active match",
+        coreSettings ~= nil and coreSettings.ResetButtonCallback == false)
     sim:check("leave: automatic character loading remains disabled", sim.server.service("Players").CharacterAutoLoads == false)
 
     local tab = sim:findGui(a, "LeaveMatchButton")
