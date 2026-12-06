@@ -129,23 +129,30 @@ function Panel:button(parent, options)
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
 	local text = label(button, "Label", "TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
-	local bag = UiIcons.make(button, "bag", 18, Color.ink)
-	bag.Position = UDim2.new(0, 21, 0.5, 0)
+	-- A narrow button with the key hint gets a smaller icon, text and hint so nothing overlaps.
+	local width = options.Size and options.Size.X.Offset or 150
+	local compact = width < 150 and UserInputService.KeyboardEnabled
+	local iconSize = compact and 16 or 18
+	local hintSize = compact and 22 or 26
+	local bag = UiIcons.make(button, "store", iconSize, Color.ink)
+	bag.Position = UDim2.new(0, compact and 19 or 21, 0.5, 0)
 	bag.ZIndex = (options.ZIndex or 6) + 1
 	for _, item in ipairs(bag:GetDescendants()) do
 		if item:IsA("GuiObject") then
 			item.ZIndex = bag.ZIndex
 		end
 	end
-	text.Position = UDim2.new(0, 38, 0, 0)
-	text.Size = UDim2.new(1, -70, 1, 0)
+	local textLeft = compact and 33 or 38
+	text.TextSize = compact and 14 or 17
+	text.Position = UDim2.new(0, textLeft, 0, 0)
+	text.Size = UDim2.new(1, -(textLeft + hintSize + 12), 1, 0)
 	text.ZIndex = (options.ZIndex or 6) + 1
 	if UserInputService.KeyboardEnabled then
 		local chip = create("Frame", button, {
 			Name = "KeyHint",
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -8, 0.5, 0),
-			Size = UDim2.fromOffset(26, 26),
+			Position = UDim2.new(1, compact and -6 or -8, 0.5, 0),
+			Size = UDim2.fromOffset(hintSize, hintSize),
 			BackgroundColor3 = Color.green,
 			BorderSizePixel = 0,
 			ZIndex = (options.ZIndex or 6) + 1,

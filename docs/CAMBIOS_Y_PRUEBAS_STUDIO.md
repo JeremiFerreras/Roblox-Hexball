@@ -24,6 +24,7 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 ### 5-dic-2026 — Iconos dibujados, sin emojis (icons 1/N y 2/N)
 - Se quitaron los emojis y símbolos de texto (💵 🛒 ● ⚽ ↗ ↔ ✣ ◉ ◆ ✦), que algunas fuentes de Roblox muestran como cuadros vacíos.
 - Ahora son iconos dibujados con marcos redondeados (módulo `UiIcons`): sin imágenes que descargar ni fuentes de emoji, unos 2 a 4 marcos cada uno. Moneda junto a la billetera (menú, tienda, lobby), bolsa en el botón TIENDA, punto verde en «jugadores en línea», y en los avisos de premios: balón (gol), balón tachado (autogol), flechas (pases y asistencias), rombos (intercepción, recuperación, corte, parada) y círculo con «!» (pérdidas).
+- Ajustes tras el informe 5: la bolsa parecía un candado, ahora es una tiendita (toldo, mostrador, puerta); la moneda y el punto verde van pegados al texto, no al borde; en el botón TIENDA del menú (estrecho, con la tecla Z) el icono, el texto y la tecla se reducen para no pisarse; en los avisos de premio hay más aire entre icono y nombre.
 - **Probar en Studio:** menú, tienda y lobby sin cuadros vacíos; la moneda no tapa el importe; la bolsa y la palabra TIENDA caben en el botón (también en móvil); marcar un gol y revisar el icono del aviso de premio. Si algún icono sale desalineado o muy pequeño, mándame captura.
 
 ### 5-dic-2026 — Salas administradas por el servidor (rooms 1/N a 5/N)

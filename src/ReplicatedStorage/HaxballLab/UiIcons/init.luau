@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: coin, bag, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot
+-- kinds: coin, store, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -61,10 +61,12 @@ function builders.coin(root, size)
 	ring(root, "Inner", 0.5, 0.5, 0.58, 0.58, GOLD_LIGHT, math.max(1, size / 14), 0.5)
 end
 
-function builders.bag(root, size, color)
-	local line = math.max(1.5, size / 8)
-	ring(root, "Handle", 0.5, 0.3, 0.42, 0.5, color, line, 0.5)
-	box(root, "Body", 0.5, 0.64, 0.8, 0.62, color, 0.16)
+-- A little shop front (awning over a framed counter and a door): reads as "store", never as a padlock.
+function builders.store(root, size, color)
+	local line = math.max(1.5, size / 9)
+	box(root, "Awning", 0.5, 0.22, 1, 0.34, color, 0.2)
+	ring(root, "Front", 0.5, 0.68, 0.76, 0.5, color, line, 0.06)
+	box(root, "Door", 0.5, 0.78, 0.22, 0.3, color, 0.1)
 end
 
 function builders.ball(root, size, color)
@@ -143,8 +145,33 @@ function UiIcons.make(parent, kind, size, color, accent)
 	return root
 end
 
--- Draws the icon at the left edge of a TextLabel and moves the text over so they never overlap.
+local function textWidth(label)
+	local ok, width = pcall(function()
+		return label.TextBounds.X
+	end)
+	if ok and type(width) == "number" and width > 0 then
+		return width
+	end
+	return #label.Text * label.TextSize * 0.6
+end
+
+-- Draws the icon right before a TextLabel's text. Centered text: the icon follows the text's left edge.
+-- Left-aligned text: the text moves over to make room.
 function UiIcons.beside(label, kind, size, color, accent)
+	local icon = UiIcons.make(label, kind, size, color, accent)
+	icon.Name = "LeadingIcon"
+	if label.TextXAlignment == Enum.TextXAlignment.Center then
+		icon.AnchorPoint = Vector2.new(1, 0.5)
+		local function place()
+			icon.Position = UDim2.new(0.5, -math.floor(textWidth(label) / 2) - 7, 0.5, 0)
+		end
+		place()
+		label:GetPropertyChangedSignal("Text"):Connect(place)
+		pcall(function()
+			label:GetPropertyChangedSignal("TextBounds"):Connect(place)
+		end)
+		return icon
+	end
 	local pad = label:FindFirstChild("IconPadding")
 	if not pad then
 		pad = Instance.new("UIPadding")
@@ -152,8 +179,6 @@ function UiIcons.beside(label, kind, size, color, accent)
 		pad.Parent = label
 	end
 	pad.PaddingLeft = UDim.new(0, size + 8)
-	local icon = UiIcons.make(label, kind, size, color, accent)
-	icon.Name = "LeadingIcon"
 	-- UIPadding also shifts children, so the icon steps back out of it by size + 4 pixels.
 	icon.AnchorPoint = Vector2.new(0, 0.5)
 	icon.Position = UDim2.new(0, -(size + 4), 0.5, 0)
