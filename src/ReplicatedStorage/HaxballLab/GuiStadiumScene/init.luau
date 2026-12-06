@@ -301,7 +301,7 @@ function Scene.fit(viewportWidth: number, viewportHeight: number, out: Layout?):
         "viewport dimensions must be positive finite numbers")
     -- Show the full 400-unit pitch height with a small horizontal crop on 16:9,
     -- as in the reference screenshot. Narrow screens fall back to width fitting.
-    local layout = out or {}
+    local layout: Layout = out or { width = viewportWidth, height = viewportHeight, scale = 1 }
     layout.width = viewportWidth
     layout.height = viewportHeight
     layout.scale = math.min(viewportWidth / 700, viewportHeight / 450)
@@ -335,7 +335,7 @@ function Scene.clampCamera(layout: Layout, bounds: Rect, camera: Camera?, out: P
     camera = camera or { x = 0, y = 0 }
     local cameraX = finite(camera.x) and camera.x or 0
     local cameraY = finite(camera.y) and camera.y or 0
-    local result = out or {}
+    local result: Point = out or { x = 0, y = 0 }
     result.x = clampAxis(cameraX, layout.width / layout.scale * 0.5, bounds.minX, bounds.maxX)
     result.y = clampAxis(cameraY, layout.height / layout.scale * 0.5, bounds.minY, bounds.maxY)
     return result
