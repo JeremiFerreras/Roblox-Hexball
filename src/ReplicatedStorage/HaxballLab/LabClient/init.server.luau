@@ -1186,11 +1186,12 @@ local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y 
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
 leaveButton.Position = UDim2.fromOffset(12, leaveTopInset)
-leaveButton.Size = UDim2.fromOffset(86, 34)
+leaveButton.Size = UDim2.fromOffset(38, 34)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
 leaveButton.BorderSizePixel = 0
 leaveButton.AutoButtonColor = false
+leaveButton.ClipsDescendants = true
 leaveButton.Text = ""
 leaveButton.Visible = false
 leaveButton.ZIndex = 30
@@ -1225,6 +1226,7 @@ leaveButtonLabel.Font = Enum.Font.GothamBold
 leaveButtonLabel.Text = "SALIR"
 leaveButtonLabel.TextSize = 10
 leaveButtonLabel.TextColor3 = Color3.fromRGB(222, 231, 214)
+leaveButtonLabel.TextTransparency = 1
 leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
 leaveButtonLabel.ZIndex = 31
 leaveButtonLabel.Parent = leaveButton
@@ -1374,12 +1376,18 @@ end
 leaveButton.Activated:Connect(openLeaveConfirmation)
 leaveButton.MouseEnter:Connect(function()
     TweenService:Create(leaveButton, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(94, 34),
+        Size = UDim2.fromOffset(86, 34),
+    }):Play()
+    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        TextTransparency = 0,
     }):Play()
 end)
 leaveButton.MouseLeave:Connect(function()
     TweenService:Create(leaveButton, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(86, 34),
+        Size = UDim2.fromOffset(38, 34),
+    }):Play()
+    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        TextTransparency = 1,
     }):Play()
 end)
 leaveCancelButton.Activated:Connect(function()
