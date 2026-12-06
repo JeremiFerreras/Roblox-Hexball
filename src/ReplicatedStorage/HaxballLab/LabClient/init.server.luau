@@ -1185,7 +1185,7 @@ local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.from
 local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y - 44) / 2))
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
-leaveButton.Position = UDim2.fromOffset(166, leaveTopInset)
+leaveButton.Position = UDim2.fromOffset(12, leaveTopInset)
 leaveButton.Size = UDim2.fromOffset(86, 34)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
@@ -1231,7 +1231,7 @@ leaveButtonLabel.Parent = leaveButton
 
 local leaveConfirm = Instance.new("CanvasGroup")
 leaveConfirm.Name = "LeaveMatchConfirm"
-leaveConfirm.Position = UDim2.fromOffset(166, leaveTopInset + 40)
+leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 40)
 leaveConfirm.Size = UDim2.fromOffset(218, 86)
 leaveConfirm.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 leaveConfirm.BackgroundTransparency = 0.04
@@ -1320,7 +1320,7 @@ local function hideLeaveConfirmation(instant)
     end
     local close = TweenService:Create(leaveConfirm, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
         GroupTransparency = 1,
-        Position = UDim2.fromOffset(166, leaveTopInset + 45),
+        Position = UDim2.fromOffset(12, leaveTopInset + 45),
     })
     close:Play()
     close.Completed:Once(function()
@@ -1338,12 +1338,12 @@ local function openLeaveConfirmation()
     leaveConfirmStatus.Text = "Volverás al HUB."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
-    leaveConfirm.Position = UDim2.fromOffset(166, leaveTopInset + 45)
+    leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 45)
     leaveConfirm.GroupTransparency = 1
     leaveConfirmScale.Scale = 0.96
     TweenService:Create(leaveConfirm, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
         GroupTransparency = 0,
-        Position = UDim2.fromOffset(166, leaveTopInset + 40),
+        Position = UDim2.fromOffset(12, leaveTopInset + 40),
     }):Play()
     TweenService:Create(leaveConfirmScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
         Scale = 1,

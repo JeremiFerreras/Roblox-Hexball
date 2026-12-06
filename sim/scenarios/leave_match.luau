@@ -17,6 +17,8 @@ function Scenario.run(sim)
     sim:check("leave: compact L exit tab is visible during a match",
         tab ~= nil and tab.Visible and tab:FindFirstChild("KeyHint") ~= nil
             and tab.KeyHint.Text == "L")
+    sim:check("leave: exit tab stays at the top-left edge away from the score panel",
+        tab ~= nil and tab.Position.X.Offset == 12)
 
     sim:fireOn(a.service("UserInputService"), "InputBegan", { KeyCode = sim.enum.KeyCode.L }, false)
     sim:run(0.25)
