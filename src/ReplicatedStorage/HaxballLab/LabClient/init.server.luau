@@ -642,15 +642,15 @@ local function createAwardToast(award)
     pointsPanel.Parent = toast
     addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
 
-    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 16,
+    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 14,
         Color3.fromRGB(38, 43, 35), Color3.fromRGB(214, 76, 60))
     eventIcon.Name = "EventIcon"
-    eventIcon.Position = UDim2.fromOffset(17, 14)
+    eventIcon.Position = UDim2.fromOffset(14, 14)
 
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(33, 0)
-    eventLabel.Size = UDim2.new(1, -37, 1, 0)
+    eventLabel.Position = UDim2.fromOffset(28, 0)
+    eventLabel.Size = UDim2.new(1, -32, 1, 0)
     eventLabel.BackgroundTransparency = 1
     eventLabel.Font = Enum.Font.GothamBold
     eventLabel.Text = eventName
