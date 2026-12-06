@@ -18,6 +18,7 @@ local C = {
 	hill = rgb(70, 118, 76),
 	paving = rgb(206, 199, 182),
 	pavingDark = rgb(150, 142, 128),
+	joint = rgb(184, 176, 160),
 	grassA = rgb(72, 156, 72),
 	grassB = rgb(92, 176, 82),
 	line = rgb(244, 246, 240),
@@ -102,6 +103,28 @@ local function buildGround(hub)
 	end
 	solid(block(hub, "HubFloor", 0, FLOOR_TOP - 0.5, 0, PLAZA_HALF * 2, 1, PLAZA_HALF * 2, C.paving,
 		Enum.Material.Concrete))
+end
+
+-- Inlaid joints break up the paving, and a two-colour welcome strip lies between the spawns and the pitch.
+local function buildPaving(hub)
+	local paving = folder(hub, "Paving")
+	for offset = -48, 48, 8 do
+		block(paving, "Joint", offset, FLOOR_TOP + 0.01, 0, 0.22, 0.02, PLAZA_HALF * 2, C.joint)
+		block(paving, "Joint", 0, FLOOR_TOP + 0.015, offset, PLAZA_HALF * 2, 0.02, 0.22, C.joint)
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		local color = side < 0 and C.red or C.blue
+		block(paving, "Welcome", side * 14, FLOOR_TOP + 0.05, 34.8, 28, 0.06, 1.6, color)
+		block(paving, "Welcome", side * 14, FLOOR_TOP + 0.05, 51.2, 28, 0.06, 1.6, color)
+		for _, z in ipairs({ 38, 48 }) do
+			local x = side * 36
+			solid(block(paving, "Bench", x, FLOOR_TOP + 0.9, z, 7, 0.5, 2, C.planter, Enum.Material.Wood))
+			block(paving, "BenchBack", x, FLOOR_TOP + 1.9, z + 0.9, 7, 1.3, 0.35, C.planter, Enum.Material.Wood)
+			for _, leg in ipairs({ -2.8, 2.8 }) do
+				block(paving, "BenchLeg", x + leg, FLOOR_TOP + 0.35, z, 0.5, 0.7, 1.6, C.night)
+			end
+		end
+	end
 end
 
 -- Low visible walls with a tall unseen barrier above them, so nobody walks or jumps off the plaza.
@@ -214,13 +237,13 @@ local function buildScoreboard(hub)
 	local board = folder(hub, "Scoreboard")
 	local z = -46
 	for _, x in ipairs({ -15, 15 }) do
-		column(board, "Leg", x, FLOOR_TOP + 5.5, z - 0.4, 1.6, 11, C.steel, Enum.Material.Metal)
+		column(board, "Leg", x, FLOOR_TOP + 6.5, z - 0.4, 1.6, 13, C.steel, Enum.Material.Metal)
 	end
-	local screen = block(board, "Screen", 0, FLOOR_TOP + 16, z, 40, 13, 1.4, C.night)
-	block(board, "TopTrim", 0, FLOOR_TOP + 22.8, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
-	block(board, "BottomTrim", 0, FLOOR_TOP + 9.2, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
-	block(board, "RedTrim", -20.4, FLOOR_TOP + 16, z, 0.8, 13, 1.8, C.red, Enum.Material.Neon)
-	block(board, "BlueTrim", 20.4, FLOOR_TOP + 16, z, 0.8, 13, 1.8, C.blue, Enum.Material.Neon)
+	local screen = block(board, "Screen", 0, FLOOR_TOP + 18, z, 40, 13, 1.4, C.night)
+	block(board, "TopTrim", 0, FLOOR_TOP + 24.8, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
+	block(board, "BottomTrim", 0, FLOOR_TOP + 11.2, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
+	block(board, "RedTrim", -20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.red, Enum.Material.Neon)
+	block(board, "BlueTrim", 20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.blue, Enum.Material.Neon)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Title"
 	gui.Face = Enum.NormalId.Back -- the face looking at the plaza (+Z)
@@ -289,7 +312,7 @@ end
 -- A giant football turning over the centre spot, with small team balls around it.
 local function buildCenterpiece(parent)
 	local motion = folder(parent, "Motion")
-	local height, radius = 12.5, 3.1
+	local height, radius = 8.2, 3.1
 	local function animate(part, orbitRadius, baseY, phase, speed, bob, bobSpeed, bobPhase, pulse)
 		part:SetAttribute("OrbitRadius", orbitRadius)
 		part:SetAttribute("BaseY", baseY)
@@ -362,6 +385,7 @@ function HubWorld.build()
 	hub.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 
 	buildGround(hub)
+	buildPaving(hub)
 	buildBoundary(hub)
 	buildPitch(hub)
 	buildGoal(hub, "NorthGoal", -1, C.gold)
@@ -369,10 +393,10 @@ function HubWorld.build()
 	buildGrandstand(hub, "RedStand", -1, C.red)
 	buildGrandstand(hub, "BlueStand", 1, C.blue)
 	buildScoreboard(hub)
+	-- The front pair stands outside the walls, clear of the presentation camera.
 	for _, x in ipairs({ -52, 52 }) do
-		for _, z in ipairs({ -52, 52 }) do
-			buildFloodlight(hub, x, z)
-		end
+		buildFloodlight(hub, x, -52)
+		buildFloodlight(hub, x * 1.2, 62)
 	end
 	buildBanners(hub)
 	buildGarden(hub)

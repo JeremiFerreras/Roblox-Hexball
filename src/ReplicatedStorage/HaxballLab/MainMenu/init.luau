@@ -39,6 +39,16 @@ local Palette = {
 }
 MainMenu.Palette = Palette
 
+-- The home card, matching the scoreboard of the 3D plaza behind it.
+local HomeColors = {
+	card = rgb(28, 38, 50),
+	gold = rgb(247, 196, 72),
+	goldHover = rgb(255, 214, 108),
+	goldPressed = rgb(222, 172, 52),
+	text = rgb(246, 248, 242),
+	muted = rgb(196, 208, 220),
+}
+
 -- ink: text and details drawn on top of the team colour (dark on the white side).
 local TEAM_THEMES = {
 	redBlue = {
@@ -180,28 +190,32 @@ function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
 	self.homeScale = create("UIScale", home, { Scale = 1 })
-	self.hubStatus = label(home, "HubStatus", "HUB 3D  ·  AVATARES R15", 0.5, 0.965,
-		0.42, 0.035, Palette.text, 13, Enum.Font.GothamMedium)
+	-- Only speaks when there is something to say (a result, an error).
+	self.hubStatus = label(home, "HubStatus", "", 0.5, 0.955, 0.6, 0.045, HomeColors.text, 15, Enum.Font.GothamBold)
+	self.hubStatus.TextStrokeTransparency = 0.35
 
-	local panel = frame(home, "HubBrandPanel", 0.19, 0.34, 0.36, 0.4, Palette.panel, 0.2)
-	round(panel, 20)
-	outline(panel, Palette.line, 0.68, 1.2)
+	-- One card holds the title and the way to play, in the colours of the plaza's scoreboard.
+	local panel = frame(home, "HubBrandPanel", 0, 0.52, 0.34, 0.66, HomeColors.card, 0.08)
+	panel.AnchorPoint = Vector2.new(0, 0.5)
+	create("UISizeConstraint", panel, { MaxSize = Vector2.new(430, 430) })
+	round(panel, 18)
+	outline(panel, HomeColors.gold, 0.45, 1.5)
 	self.panel = panel
-	label(panel, "Eyebrow", "FÚTBOL 2D  ·  PARTIDAS 4V4", 0.5, 0.18, 0.88, 0.06,
-		Palette.muted, 14, Enum.Font.GothamMedium)
-	label(panel, "GameTitle", "SIMPLE\nSOCCER GAME", 0.5, 0.42, 0.9, 0.31,
-		Palette.text, 48, Enum.Font.GothamBlack)
-	local divider = frame(panel, "Divider", 0.5, 0.68, 0.22, 0, Palette.line, 0.2)
-	divider.Size = UDim2.new(0.22, 0, 0, 3)
-	label(panel, "HubSubtitle", "Explora el HUB y encuentra tu siguiente partido", 0.5, 0.83,
-		0.88, 0.1, Palette.muted, 13, Enum.Font.GothamMedium)
+	label(panel, "Eyebrow", "FÚTBOL 2D  ·  PARTIDAS 4V4", 0.5, 0.1, 0.86, 0.065,
+		HomeColors.gold, 15, Enum.Font.GothamBold)
+	label(panel, "GameTitle", "SIMPLE\nSOCCER GAME", 0.5, 0.315, 0.88, 0.31,
+		HomeColors.text, 46, Enum.Font.GothamBlack)
+	frame(panel, "RedStripe", 0.41, 0.515, 0.18, 0.014, Palette.red, 0)
+	frame(panel, "BlueStripe", 0.59, 0.515, 0.18, 0.014, Palette.blue, 0)
+	self.hubHint = label(panel, "HubSubtitle", "Camina para explorar la plaza", 0.5, 0.615,
+		0.86, 0.065, HomeColors.muted, 15, Enum.Font.GothamMedium)
 
-	self.playButton = button(home, "PlayButton", "JUGAR", 0.19, 0.86, 0.27, 0.09, {
-		idle = Palette.button,
-		hover = Palette.buttonHover,
-		pressed = Palette.buttonPressed,
-	}, Palette.buttonText, 28)
-	outline(self.playButton, Palette.line, 0.45, 1.2)
+	self.playButton = button(panel, "PlayButton", "JUGAR", 0.5, 0.835, 0.84, 0.2, {
+		idle = HomeColors.gold,
+		hover = HomeColors.goldHover,
+		pressed = HomeColors.goldPressed,
+	}, HomeColors.card, 34)
+	self.playButton.Font = Enum.Font.GothamBlack
 	self.playButton.Activated:Connect(function()
 		if self.rooms then
 			self:showBrowser()
@@ -211,11 +225,11 @@ function MainMenu:_buildHubHome()
 	end)
 
 	if self.rooms then
-		-- Shown only while the server keeps a seat for us after a lost connection.
-		self.resumeButton = button(home, "ResumeButton", "VOLVER A TU PARTIDO", 0.19, 0.74, 0.27, 0.08, {
+		-- Shown only while the server keeps a seat for us after a lost connection; it takes the hint's place.
+		self.resumeButton = button(panel, "ResumeButton", "VOLVER A TU PARTIDO", 0.5, 0.633, 0.84, 0.15, {
 			idle = Palette.quiet,
 			hover = Palette.quietHover,
-		}, Palette.text, 20)
+		}, HomeColors.text, 19)
 		outline(self.resumeButton, Palette.line, 0.2, 1.5)
 		self.resumeButton.Visible = false
 		self.resumeButton.Activated:Connect(function()
@@ -779,6 +793,7 @@ function MainMenu:_updateRooms(dt)
 	if self.resumeButton then
 		local offer = model:resumeOffer(now)
 		self.resumeButton.Visible = offer ~= nil
+		self.hubHint.Visible = offer == nil
 		if offer then
 			local caption = offer.travelling and "VOLVIENDO A TU PARTIDO..."
 				or string.format("VOLVER A TU PARTIDO · %d s", offer.seconds)
@@ -867,26 +882,15 @@ function MainMenu:_applyOrientation()
 	self.portrait = portrait
 	self.short = short
 	if portrait then
-		self.panel.Position = UDim2.fromScale(0.5, 0.36)
-		self.panel.Size = UDim2.fromScale(0.9, 0.28)
-		self.playButton.Position = UDim2.fromScale(0.5, 0.85)
-		self.playButton.Size = UDim2.fromScale(0.68, 0.1)
-		self.hubStatus.Position = UDim2.fromScale(0.5, 0.95)
-		if self.resumeButton then
-			self.resumeButton.Position = UDim2.fromScale(0.5, 0.72)
-			self.resumeButton.Size = UDim2.fromScale(0.82, 0.08)
-		end
+		self.panel.Position = UDim2.fromScale(0.05, 0.56)
+		self.panel.Size = UDim2.fromScale(0.9, 0.46)
+	elseif short then
+		-- A phone held sideways: the card takes more of the height, below the header.
+		self.panel.Position = UDim2.fromScale(0.025, 0.575)
+		self.panel.Size = UDim2.fromScale(0.38, 0.76)
 	else
-		self.panel.Position = UDim2.fromScale(0.19, 0.34)
-		self.panel.Size = UDim2.fromScale(0.36, 0.4)
-		-- A short landscape screen (phone): the buttons follow the panel instead of hanging at the bottom.
-		self.playButton.Position = UDim2.fromScale(0.19, short and 0.76 or 0.86)
-		self.playButton.Size = UDim2.fromScale(0.27, 0.09)
-		self.hubStatus.Position = UDim2.fromScale(0.5, 0.965)
-		if self.resumeButton then
-			self.resumeButton.Position = UDim2.fromScale(0.19, short and 0.64 or 0.73)
-			self.resumeButton.Size = UDim2.fromScale(0.27, 0.09)
-		end
+		self.panel.Position = UDim2.fromScale(0.025, 0.52)
+		self.panel.Size = UDim2.fromScale(0.34, 0.66)
 	end
 	if self.shopButton or self.settingsButton then
 		self:_layoutHubHeader(portrait)
@@ -1130,7 +1134,7 @@ function MainMenu:showLobby(notice)
 	if self.closed or self.pendingTeam then return end
 	if self.hubStatus then
 		self.hubStatus.Text = type(notice) == "string" and notice ~= ""
-			and notice or "HUB 3D  ·  AVATARES R15"
+			and notice or ""
 	end
 	self:showHome()
 end

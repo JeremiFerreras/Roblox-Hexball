@@ -8,14 +8,14 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true }
+	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true, Bench = true }
 	local parts, all = 0, {}
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
 			parts += 1
 			all[#all + 1] = item
 			sim:check("hub: geometry is anchored", item.Anchored == true, item.Name)
-			sim:check("hub: only the floor, walls, stands and planters collide",
+			sim:check("hub: only the floor, walls, stands, planters and benches collide",
 				item.CanCollide == (solidNames[item.Name] == true), item.Name)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
@@ -137,6 +137,41 @@ function Scenario.run(sim)
 	sim.system.setProperty(walker, "MoveDirection", sim.types.Vector3.new(0, 0, 0))
 	sim:run(0.3)
 	sim:check("hub: the avatar camera stays after stopping", camera.CameraType == sim.enum.CameraType.Custom)
+
+	-- The home screen at the size of the reported Studio window and on a phone, as data to draw over the plaza.
+	for _, setup in ipairs({ { "wide", { 1368, 604 } }, { "phone", { 844, 390 } } }) do
+		local viewer = sim:addPlayer("Home" .. setup[1], { viewport = setup[2], touch = setup[1] == "phone" })
+		sim:waitUntil(15, function()
+			return viewer.menu ~= nil and sim:findGui(viewer, "SimpleSoccerBoot") == nil
+		end)
+		sim:run(1.5)
+		sim:screenshot(viewer, "hub-inicio-" .. setup[1])
+		local card = sim:findGui(viewer, "HubBrandPanel")
+		local play = sim:findGui(viewer, "PlayButton")
+		local function inside(item)
+			local at, size, outerAt, outer = item.AbsolutePosition, item.AbsoluteSize, card.AbsolutePosition, card.AbsoluteSize
+			return at.X >= outerAt.X and at.Y >= outerAt.Y and at.X + size.X <= outerAt.X + outer.X
+				and at.Y + size.Y <= outerAt.Y + outer.Y
+		end
+		sim:check("hub gui: JUGAR sits inside the home card (" .. setup[1] .. ")", play.Parent == card and inside(play))
+		sim:check("hub gui: the card keeps to the left of the plaza (" .. setup[1] .. ")",
+			card.AbsolutePosition.X >= 0 and card.AbsolutePosition.X + card.AbsoluteSize.X <= setup[2][1] * 0.46,
+			tostring(card.AbsoluteSize.X))
+		sim:check("hub gui: JUGAR is big enough to press (" .. setup[1] .. ")", play.AbsoluteSize.Y >= 40,
+			tostring(play.AbsoluteSize.Y))
+		for _, item in ipairs(viewer.menu.home:GetDescendants()) do
+			if item:IsA("GuiObject") and item.Visible then
+				local at, size, color = item.AbsolutePosition, item.AbsoluteSize, item.BackgroundColor3
+				local hasText = item:IsA("TextLabel") or item:IsA("TextButton")
+				print(string.format("HUBGUI|%s|%.1f,%.1f,%.1f,%.1f|%d,%d,%d|%.2f|%d,%d,%d|%s", setup[1], at.X, at.Y,
+					size.X, size.Y, math.floor(color.R * 255), math.floor(color.G * 255), math.floor(color.B * 255),
+					item.BackgroundTransparency,
+					hasText and math.floor(item.TextColor3.R * 255) or 0, hasText and math.floor(item.TextColor3.G * 255) or 0,
+					hasText and math.floor(item.TextColor3.B * 255) or 0, hasText and string.gsub(item.Text, "\n", "\\n") or ""))
+			end
+		end
+		sim:removePlayer(viewer)
+	end
 
 	sim:metric("hub", "geometry_parts", parts, "parts")
 	sim:metric("hub", "spawn_points", #markers, "positions")

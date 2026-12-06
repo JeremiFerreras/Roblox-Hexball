@@ -79,7 +79,7 @@ jobs:
       - name: Print the Hub geometry
         if: ${{ !cancelled() }}
         shell: bash
-        run: grep -h '^HUBPART' build/sim/hub_world.log || true
+        run: grep -h -E '^HUB(PART|GUI)' build/sim/hub_world.log || true
 
       - name: Validate the emulation against the Roblox API
         if: ${{ success() }}

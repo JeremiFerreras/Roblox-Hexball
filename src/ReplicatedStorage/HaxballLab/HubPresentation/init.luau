@@ -4,9 +4,9 @@ local HubPresentation = {}
 HubPresentation.__index = HubPresentation
 
 -- The aim point sits left of the pitch so the plaza shows to the right of the menu card.
-local CAMERA_EYE = Vector3.new(4, 36, 84)
-local CAMERA_TARGET = Vector3.new(-15, 6, -8)
-local CAMERA_SWAY = 5
+local CAMERA_EYE = Vector3.new(3, 30, 68)
+local CAMERA_TARGET = Vector3.new(-13, 5, -8)
+local CAMERA_SWAY = 3
 local CAMERA_SWAY_SPEED = 0.12
 
 -- True when the local avatar is being told to move.
