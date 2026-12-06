@@ -62,11 +62,20 @@ function Scenario.run(sim)
 			and title:FindFirstChild("Name").Text == "SIMPLE SOCCER")
 
 	local sumX = 0
+	local quadrantCounts = { ["-1,-1"] = 0, ["1,-1"] = 0, ["-1,1"] = 0, ["1,1"] = 0 }
 	for _, marker in ipairs(markers) do
 		sumX += marker.Position.X
-		sim:check("hub: spawns are at the entrance, in front of the pitch",
-			marker.Position.Z > 34 and marker.Position.Z < 54 and math.abs(marker.Position.X) < 30,
+		local sx = marker.Position.X < 0 and -1 or 1
+		local sz = marker.Position.Z < 0 and -1 or 1
+		local quadrant = tostring(sx) .. "," .. tostring(sz)
+		quadrantCounts[quadrant] += 1
+		sim:check("hub: spawns are distributed around the four social corners",
+			math.abs(marker.Position.X) >= 40 and math.abs(marker.Position.Z) >= 40,
 			string.format("%g %g", marker.Position.X, marker.Position.Z))
+	end
+	for quadrant, count in pairs(quadrantCounts) do
+		sim:check("hub: each social corner has seven arrival slots", count == 7,
+			quadrant .. "=" .. tostring(count))
 	end
 	-- Everything but the trees must have a twin on the other side of the pitch.
 	local twins, lonely = {}, 0
@@ -87,7 +96,7 @@ function Scenario.run(sim)
 		end
 	end
 	sim:check("hub: the plaza mirrors left and right", lonely == 0, tostring(lonely) .. " parts without a twin")
-	sim:check("hub: spawn rows are centred", math.abs(sumX) < 1e-6, tostring(sumX))
+	sim:check("hub: arrival clusters are balanced around the plaza", math.abs(sumX) < 1e-6, tostring(sumX))
 	for first = 1, #markers do
 		for second = first + 1, #markers do
 			local gap = (markers[first].Position - markers[second].Position).Magnitude
@@ -118,8 +127,9 @@ function Scenario.run(sim)
 		sim:check("hub: avatar receives slot and walk speed",
 			root ~= nil and runner.serverPlayer:GetAttribute("SimpleSoccerHubSlot") ~= nil
 				and humanoid.WalkSpeed == 16)
-		sim:check("hub: avatar is positioned at the entrance",
-			root ~= nil and root.Position.Z > 34 and math.abs(root.Position.X) < 30 and root.Position.Y > 2)
+		sim:check("hub: avatar spawns in a social corner",
+			root ~= nil and math.abs(root.Position.X) >= 40 and math.abs(root.Position.Z) >= 40
+				and root.Position.Y > 2)
 	end
 
 	if character then
