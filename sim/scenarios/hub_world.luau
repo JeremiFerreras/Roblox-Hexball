@@ -123,6 +123,9 @@ function Scenario.run(sim)
 		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
 	sim:check("hub: automatic character loading is disabled", sim.server.service("Players").CharacterAutoLoads == false)
 	sim:check("hub: server creates the avatar", character ~= nil)
+	sim:check("hub: server confirms the character is fully prepared",
+		runner.serverPlayer:GetAttribute("SimpleSoccerHubCharacterReady") == true
+			and runner.serverPlayer:GetAttribute("SimpleSoccerHubCharacterError") == nil)
 	if character then
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		local root = character:FindFirstChild("HumanoidRootPart")
