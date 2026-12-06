@@ -96,9 +96,14 @@ function Classes.build(types, enum)
 		Orientation = types.Vector3.new(0, 0, 0),
 		Color = Color3.fromRGB(163, 162, 165), Transparency = 0,
 		Material = enum.Material.Plastic, TopSurface = enum.SurfaceType.Smooth,
-		BottomSurface = enum.SurfaceType.Smooth,
+		BottomSurface = enum.SurfaceType.Smooth, AssemblyLinearVelocity = types.Vector3.new(0, 0, 0),
+		AssemblyAngularVelocity = types.Vector3.new(0, 0, 0),
 	})
 	class("Part", "BasePart", { Shape = enum.PartType.Block })
+	class("ProximityPrompt", "Instance", {
+		ActionText = "", ObjectText = "", HoldDuration = 0, MaxActivationDistance = 10,
+		RequiresLineOfSight = true, Enabled = true,
+	}, { "Triggered", "TriggerEnded", "PromptButtonHoldBegan", "PromptButtonHoldEnded" })
 	class("Humanoid", "Instance", {
 		AutoRotate = true, WalkSpeed = 16, Health = 100, MaxHealth = 100,
 		RigType = enum.HumanoidRigType.R15, MoveDirection = types.Vector3.new(0, 0, 0),
