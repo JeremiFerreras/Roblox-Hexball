@@ -20,7 +20,9 @@ local function box(parent, name, x, y, w, h, color, round, rotation, zIndex)
 	item.AnchorPoint = Vector2.new(0.5, 0.5)
 	item.Position = UDim2.fromScale(x, y)
 	item.Size = UDim2.fromScale(w, h)
-	item.BackgroundColor3 = color
+	if color then
+		item.BackgroundColor3 = color
+	end
 	item.BackgroundTransparency = color and 0 or 1
 	item.BorderSizePixel = 0
 	item.Rotation = rotation or 0
