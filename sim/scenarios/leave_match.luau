@@ -43,6 +43,10 @@ function Scenario.run(sim)
         return a.menu ~= nil and sim.system.record(a.menu.gui).destroyed ~= true
     end)
     sim:check("leave: the departing client returns to the Hub menu", backInHub)
+    local returnNotice = a.menu and a.menu.hubStatus
+    sim:check("leave: Hub confirms the voluntary departure",
+        returnNotice ~= nil and string.find(returnNotice.Text, "SALISTE", 1, true) ~= nil,
+        returnNotice and returnNotice.Text or "missing Hub notice")
     sim:check("leave: the other player remains in the same live match",
         b.serverPlayer:GetAttribute("SimpleSoccerInMatch") == true)
 
