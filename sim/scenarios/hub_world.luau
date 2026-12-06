@@ -8,19 +8,34 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true, Bench = true, PracticeBall = true }
-	local parts, all = 0, {}
+	local solidNames = {
+		HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true,
+		Bench = true, BenchBack = true, BenchLeg = true,
+		Post = true, BackPost = true, SideNet = true, Rail = true, Crossbar = true, BackBar = true,
+		BackNet = true, TopNet = true,
+		Seat = true, SeatBack = true, BackWall = true, RoofPost = true,
+		Leg = true, Screen = true, TopTrim = true, BottomTrim = true, RedTrim = true, BlueTrim = true,
+		Base = true, Pole = true, Trunk = true,
+		BallRackBase = true, BallRackOuterRail = true, BallRackEnd = true,
+		PracticeBall = true, RackBall = true, TrainingPylon = true,
+	}
+	local dynamicNames = { PracticeBall = true, RackBall = true, TrainingPylon = true }
+	local parts, all, dynamicParts = 0, {}, 0
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
 			parts += 1
 			all[#all + 1] = item
-			sim:check("hub: scenery is anchored; practice ball is dynamic",
-				item.Anchored == (item.Name ~= "PracticeBall"), item.Name)
-			sim:check("hub: only the floor, walls, stands, planters and benches collide",
+			local isDynamic = dynamicNames[item.Name] == true
+			if isDynamic then dynamicParts += 1 end
+			sim:check("hub: scenery is anchored while loose props stay dynamic",
+				item.Anchored == (not isDynamic), item.Name)
+			sim:check("hub: structural objects and loose props collide with players",
 				item.CanCollide == (solidNames[item.Name] == true), item.Name)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
 	end
+	sim:check("hub: server-physics props are present", dynamicParts == 13, "dynamic=" .. tostring(dynamicParts))
+	sim:check("hub: geometry version includes physical lobby props", hub:GetAttribute("HubGeometryVersion") == 4)
 	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 440, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
 	for _, item in ipairs(all) do
@@ -44,11 +59,24 @@ function Scenario.run(sim)
 	sim:check("hub: the floor that collides is the visible plaza",
 		floor ~= nil and floor.Transparency == 0 and floor.Size.X >= 100 and floor.Size.Z >= 100
 			and floor.Position.Y + floor.Size.Y / 2 == 2)
-	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary" }) do
+	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary", "TrainingEquipment" }) do
 		sim:check("hub: plaza has its " .. name, hub:FindFirstChild(name) ~= nil)
 	end
 	local practiceBall = hub:FindFirstChild("PracticeBall")
 	local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
+	local equipment = hub:FindFirstChild("TrainingEquipment")
+	local rackBallCount, pylonCount = 0, 0
+	if equipment then
+		for _, item in ipairs(equipment:GetDescendants()) do
+			if item.Name == "RackBall" then rackBallCount += 1 end
+			if item.Name == "TrainingPylon" then pylonCount += 1 end
+		end
+	end
+	sim:check("hub: red and blue ball racks exist",
+		equipment ~= nil and equipment:FindFirstChild("RedBallRack") ~= nil
+			and equipment:FindFirstChild("BlueBallRack") ~= nil)
+	sim:check("hub: six movable rack balls are available", rackBallCount == 6, tostring(rackBallCount))
+	sim:check("hub: six knockable training pylons are available", pylonCount == 6, tostring(pylonCount))
 	sim:check("hub: practice ball is physical but separate from match physics",
 		practiceBall ~= nil and practiceBall.Anchored == false and practiceBall.CanCollide == true
 			and practiceBall.CanTouch == false and practiceBall.Shape == sim.enum.PartType.Ball)

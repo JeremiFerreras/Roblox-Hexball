@@ -14,6 +14,15 @@ Players.CharacterAutoLoads = false
 local hub = HubWorld.build()
 hub:SetAttribute("HubWorldReady", true)
 
+-- Keep every loose HUB prop server-owned so clients cannot author collision outcomes.
+for _, descendant in ipairs(hub:GetDescendants()) do
+	if descendant:IsA("BasePart") and not descendant.Anchored then
+		pcall(function()
+			descendant:SetNetworkOwner(nil)
+		end)
+	end
+end
+
 local gameFolder = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 gameFolder:SetAttribute("SimpleSoccerHubReady", true)
 
@@ -22,9 +31,6 @@ local practiceBall = hub:FindFirstChild("PracticeBall")
 local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
 local kickCooldowns = {}
 if practiceBall and kickPrompt then
-	pcall(function()
-		practiceBall:SetNetworkOwner(nil)
-	end)
 	kickPrompt.Triggered:Connect(function(player)
 		if not player.Parent or player:GetAttribute("SimpleSoccerInMatch") == true then
 			return
