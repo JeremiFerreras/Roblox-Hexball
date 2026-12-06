@@ -5,16 +5,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 
-task.spawn(function()
-    for _ = 1, 12 do
-        local ok = pcall(function()
-            StarterGui:SetCore("ResetButtonCallback", false)
-        end)
-        if ok then return end
-        task.wait(0.25)
-    end
-    warn("Simple Soccer could not disable the Roblox reset button")
-end)
+-- ResetButtonCallback is locked from ReplicatedFirst before this client script starts.
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame", 20)
 if not lab then
     error("Simple Soccer: ReplicatedStorage.SimpleSoccerGame did not replicate")
