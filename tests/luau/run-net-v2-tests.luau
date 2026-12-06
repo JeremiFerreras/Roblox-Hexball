@@ -50,6 +50,18 @@ local function makeState(owners)
 end
 
 -- Inputs ----------------------------------------------------------------------------------------
+local reusableInput = { marker = "preserved" }
+local firstInput = Codec.inputInto(reusableInput, 2 + 16)
+check("inputInto reuses the caller-owned input record", firstInput == reusableInput)
+check("inputInto decodes right plus kick", firstInput.x == 1 and firstInput.y == 0 and firstInput.kick == true)
+local secondInput = Codec.inputInto(reusableInput, 4)
+check("inputInto overwrites every live input field on reuse",
+    secondInput == firstInput and secondInput.x == 0 and secondInput.y == -1
+        and secondInput.kick == false and secondInput.marker == "preserved")
+local independentInput = Codec.input(8)
+check("Codec.input keeps returning independent records",
+    independentInput ~= reusableInput and independentInput.x == 0 and independentInput.y == 1)
+
 local commands = {}
 for i = 1, 8 do
     commands[i] = { seq = 40 + i, tick = 99999, mask = i % 2 == 0 and 2 or 16 }

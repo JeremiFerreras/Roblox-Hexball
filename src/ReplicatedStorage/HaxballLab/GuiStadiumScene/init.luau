@@ -296,17 +296,16 @@ function Scene.build(profile: StadiumProfile, reference: StadiumReference): Scen
     return scene
 end
 
-function Scene.fit(viewportWidth: number, viewportHeight: number): Layout
+function Scene.fit(viewportWidth: number, viewportHeight: number, out: Layout?): Layout
     assert(finite(viewportWidth) and finite(viewportHeight) and viewportWidth > 0 and viewportHeight > 0,
         "viewport dimensions must be positive finite numbers")
     -- Show the full 400-unit pitch height with a small horizontal crop on 16:9,
     -- as in the reference screenshot. Narrow screens fall back to width fitting.
-    local scale = math.min(viewportWidth / 700, viewportHeight / 450)
-    return {
-        width = viewportWidth,
-        height = viewportHeight,
-        scale = scale,
-    }
+    local layout = out or {}
+    layout.width = viewportWidth
+    layout.height = viewportHeight
+    layout.scale = math.min(viewportWidth / 700, viewportHeight / 450)
+    return layout
 end
 
 function Scene.toViewport(x: number, y: number, layout: Layout, camera: Camera?): (number, number)
@@ -330,16 +329,16 @@ end
 
 -- Keeps the camera inside the stadium bounds (the logical 840x400 rectangle).
 -- Without this the view slides over empty outer grass whenever a player nears a wall.
-function Scene.clampCamera(layout: Layout, bounds: Rect, camera: Camera?): Point
+function Scene.clampCamera(layout: Layout, bounds: Rect, camera: Camera?, out: Point?): Point
     assert(type(layout) == "table" and finite(layout.scale) and layout.scale > 0
         and finite(layout.width) and finite(layout.height), "invalid layout")
     camera = camera or { x = 0, y = 0 }
     local cameraX = finite(camera.x) and camera.x or 0
     local cameraY = finite(camera.y) and camera.y or 0
-    return {
-        x = clampAxis(cameraX, layout.width / layout.scale * 0.5, bounds.minX, bounds.maxX),
-        y = clampAxis(cameraY, layout.height / layout.scale * 0.5, bounds.minY, bounds.maxY),
-    }
+    local result = out or {}
+    result.x = clampAxis(cameraX, layout.width / layout.scale * 0.5, bounds.minX, bounds.maxX)
+    result.y = clampAxis(cameraY, layout.height / layout.scale * 0.5, bounds.minY, bounds.maxY)
+    return result
 end
 
 function Scene.toLogical(screenX: number, screenY: number, layout: Layout, camera: Camera?): Point

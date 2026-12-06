@@ -27,10 +27,16 @@ function Codec.mask(x, y, kick)
 	-- Digital directional controls. Opposite keys cancel before encoding.
 	return (x < 0 and 1 or x > 0 and 2 or 0) + (y < 0 and 4 or y > 0 and 8 or 0) + (kick and 16 or 0)
 end
-function Codec.input(mask)
+function Codec.inputInto(out, mask)
+	out = out or {}
 	local x = bit32.band(mask, 2) ~= 0 and 1 or bit32.band(mask, 1) ~= 0 and -1 or 0
 	local y = bit32.band(mask, 8) ~= 0 and 1 or bit32.band(mask, 4) ~= 0 and -1 or 0
-	return { x = x, y = y, kick = bit32.band(mask, 16) ~= 0 }
+	out.x, out.y, out.kick = x, y, bit32.band(mask, 16) ~= 0
+	return out
+end
+
+function Codec.input(mask)
+	return Codec.inputInto({}, mask)
 end
 local function validMask(mask)
 	return integer(mask, 31) and bit32.band(mask, 3) ~= 3 and bit32.band(mask, 12) ~= 12

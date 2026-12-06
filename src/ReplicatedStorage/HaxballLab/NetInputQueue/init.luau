@@ -14,6 +14,7 @@ function Queue.new(matchId, round)
 		pending = {},
 		mask = 0,
 		ackMask = 0,
+		output = Codec.input(0),
 		suspended = false,
 		lastSeen = 0,
 		budget = 16,
@@ -93,7 +94,7 @@ function Queue:step(tick)
 		self.mask = 0
 		self.suspended = true
 	end
-	local value = Codec.input(self.mask)
+	local value = Codec.inputInto(self.output, self.mask)
 	value.awaitingFirstInput = self.ack == 0
 	value.stale = self.suspended or value.awaitingFirstInput
 	return value

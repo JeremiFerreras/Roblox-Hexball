@@ -70,7 +70,7 @@ function HubPresentation.new(runService, world, player)
 	assert(motion, "Simple Soccer HUB motion folder is missing")
 
 	local self = setmetatable({ active = true, elapsed = 0, entries = {}, connection = nil, world = world,
-		player = player, presenting = true, visualCamera = nil, visualEffects = {} }, HubPresentation)
+		player = player, runService = runService, presenting = true, visualCamera = nil, visualEffects = {} }, HubPresentation)
 	self:_attachVisualEffects(world.CurrentCamera)
 	for _, part in ipairs(motion:GetChildren()) do
 		if part:IsA("BasePart") then
@@ -89,10 +89,15 @@ function HubPresentation.new(runService, world, player)
 		end
 	end
 
-	self.connection = runService.RenderStepped:Connect(function(dt)
-		if not self.active then
-			return
-		end
+	self:_connect()
+	return self
+end
+
+function HubPresentation:_connect()
+	if not self.active or self.connection then
+		return
+	end
+	self.connection = self.runService.RenderStepped:Connect(function(dt)
 		self.elapsed += math.min(dt, 1 / 20)
 		for _, entry in ipairs(self.entries) do
 			if entry.part.Parent then
@@ -105,7 +110,13 @@ function HubPresentation.new(runService, world, player)
 		end
 		self:_present()
 	end)
-	return self
+end
+
+function HubPresentation:_disconnect()
+	if self.connection then
+		self.connection:Disconnect()
+		self.connection = nil
+	end
 end
 
 function HubPresentation:_present()
@@ -132,21 +143,25 @@ end
 
 function HubPresentation:setActive(active)
 	local wanted = active == true
-	if wanted and not self.active then
-		-- Back from a match: show the plaza again.
+	if wanted == self.active then
+		return
+	end
+	if wanted then
+		-- Back from a match: show the plaza again and restore its camera effects.
+		self.active = true
 		self.presenting = true
-	elseif not wanted and self.active then
-		-- Do not leave Hub post-processing attached to the camera during the 2D match.
+		self:_attachVisualEffects(self.world.CurrentCamera)
+		self:_connect()
+	else
+		-- The 2D match does not need Hub animation or its per-frame callback.
+		self.active = false
+		self:_disconnect()
 		self:_clearVisualEffects()
 	end
-	self.active = wanted
 end
 
 function HubPresentation:Destroy()
-	if self.connection then
-		self.connection:Disconnect()
-		self.connection = nil
-	end
+	self:_disconnect()
 	self:_clearVisualEffects()
 	table.clear(self.entries)
 end

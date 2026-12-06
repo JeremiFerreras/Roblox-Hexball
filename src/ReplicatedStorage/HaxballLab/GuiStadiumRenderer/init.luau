@@ -1,6 +1,7 @@
 -- GUI-only renderer. This module never creates or moves physical Parts.
 local Renderer = {}
 Renderer.__index = Renderer
+local EMPTY_LIST = {}
 
 -- Shop cosmetics are drawn by a sibling module. Headless tests have no `script`, so they inject it
 -- through `Renderer.CosmeticArt`; a missing module only means players are drawn without cosmetics.
@@ -141,6 +142,9 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ui = ui,
         scene = scene,
         sceneApi = sceneApi,
+        renderLayout = {},
+        requestedCamera = {},
+        renderCamera = {},
         lastScale = nil,
         lastOrigin = nil,
         playerTokens = {},
@@ -563,17 +567,17 @@ function Renderer:render(frame, focus)
         return false
     end
 
-    local layout = self.sceneApi.fit(width, height)
+    local layout = self.sceneApi.fit(width, height, self.renderLayout)
     if self.fitWholePitch then
         -- Spectator panels show the complete stadium instead of the match camera crop.
         local bounds = self.scene.bounds
         layout.scale = math.min(width / (bounds.maxX - bounds.minX), height / (bounds.maxY - bounds.minY))
     end
     -- The requested focus is clamped so the view never leaves the stadium.
-    local camera = self.sceneApi.clampCamera(layout, self.scene.bounds, {
-        x = focus and type(focus.x) == "number" and focus.x or 0,
-        y = focus and type(focus.y) == "number" and focus.y or 0,
-    })
+    local requestedCamera = self.requestedCamera
+    requestedCamera.x = focus and type(focus.x) == "number" and focus.x or 0
+    requestedCamera.y = focus and type(focus.y) == "number" and focus.y or 0
+    local camera = self.sceneApi.clampCamera(layout, self.scene.bounds, requestedCamera, self.renderCamera)
     self:_placeStatic(layout)
 
     -- Camera motion only repositions the World container.
@@ -581,10 +585,14 @@ function Renderer:render(frame, focus)
     local lastOrigin = self.lastOrigin
     if not lastOrigin or not near(lastOrigin.x, originX) or not near(lastOrigin.y, originY) then
         self.world.Position = self.ui.offset(originX, originY)
-        self.lastOrigin = { x = originX, y = originY }
+        if not lastOrigin then
+            lastOrigin = {}
+            self.lastOrigin = lastOrigin
+        end
+        lastOrigin.x, lastOrigin.y = originX, originY
     end
 
-    local players = frame.players or {}
+    local players = frame.players or EMPTY_LIST
     for slot = 1, self.scene.playerCount do
         local token = self.playerTokens[slot]
         local actor = players[slot]
@@ -677,7 +685,7 @@ function Renderer:render(frame, focus)
 
     self:_renderTrail(frame.trail, layout, camera)
 
-    local debug = frame.debugLines or {}
+    local debug = frame.debugLines or EMPTY_LIST
     for index, lineFrame in ipairs(self.debugLines) do
         local line = debug[index]
         local lineVisible = line ~= nil and line.visible ~= false

@@ -265,6 +265,13 @@ check("curved physical goal outlines are sampled", goalCurveCount >= 20)
 
 local layout = Scene.fit(1280, 720)
 check("16:9 reference view uses 1.6 px per logical unit", near(layout.scale, 1.6))
+local reusableLayout = {}
+local firstLayout = Scene.fit(1280, 720, reusableLayout)
+local secondLayout = Scene.fit(390, 844, reusableLayout)
+check("render layout can be reused without changing the public fit result",
+    firstLayout == reusableLayout and secondLayout == firstLayout
+        and near(secondLayout.width, 390) and near(secondLayout.height, 844)
+        and near(secondLayout.scale, 390 / 700))
 local lineX = Scene.toViewport(0, 0, layout, { x = -162.5, y = 0 })
 check("camera follow places halfway line at reference x=900", near(lineX, 900))
 local centerX, centerY = Scene.toViewport(0, 0, layout, { x = 0, y = 0 })
@@ -276,6 +283,12 @@ local portrait = Scene.fit(390, 844)
 check("portrait viewport scales by width without stretching", near(portrait.scale, 390 / 700))
 local wide = Scene.fit(1920, 1080)
 check("ultrawide layout remains finite", wide.scale > 0 and wide.scale < 3)
+local reusableCamera = {}
+local firstCamera = Scene.clampCamera(layout, scene.bounds, { x = 10, y = 0 }, reusableCamera)
+local secondCamera = Scene.clampCamera(layout, scene.bounds, { x = 25, y = 5 }, reusableCamera)
+check("camera clamp can update a caller-owned result without allocating",
+    firstCamera == reusableCamera and secondCamera == firstCamera
+        and near(secondCamera.x, 25) and near(secondCamera.y, 5))
 local nearWall = Scene.clampCamera(layout, scene.bounds, { x = -162.5, y = 0 })
 check("camera near a wall stops where the view edge meets the stadium edge",
     near(nearWall.x, -20) and near(nearWall.y, 0))

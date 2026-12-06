@@ -1686,6 +1686,10 @@ local blendedBall = { x = 0, y = 0 }
 -- retains them, so this removes per-frame garbage without changing the presented state.
 local playerActors = {}
 local playerActorRecords = {}
+local playerLabels = {}
+for slot = 1, StadiumProfile2D.PlayerCount do
+    playerLabels[slot] = string.format("%02d", slot)
+end
 local renderBall = {}
 local renderFrame = { players = playerActors, ball = renderBall }
 local debugLines = {}
@@ -2045,7 +2049,7 @@ RunService.RenderStepped:Connect(function(dt)
 				actor.x = px
 				actor.y = py
 				actor.radius = disc.radius or 15
-				actor.label = latest.matchPhase == "finished" and "" or string.format("%02d", slot)
+				actor.label = latest.matchPhase == "finished" and "" or playerLabels[slot]
 				-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
 				actor.isYou = slot == ownSlot and latest.matchPhase ~= "finished"
 				actor.visible = true

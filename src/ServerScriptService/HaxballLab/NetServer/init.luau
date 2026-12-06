@@ -9,6 +9,7 @@ function Server.new()
 		matchId = 0,
 		round = 0,
 		queues = {},
+		inputs = {},
 		lastStateTick = -100,
 		-- Fields of the last reliable bootstrap; compared field by field (no per-publish string).
 		control = { owners = {} },
@@ -45,7 +46,10 @@ function Server:receive(slot, b, tick)
 	return true
 end
 function Server:consume(tick)
-	local inputs = {}
+	-- Inputs are read and copied by LocalMatch2D:step() before the next consume().
+	-- Reuse this per-session map; each queue also reuses its own distinct input record.
+	local inputs = self.inputs
+	table.clear(inputs)
 	for slot, q in ipairs(self.queues) do
 		inputs[slot] = q:step(tick)
 	end
