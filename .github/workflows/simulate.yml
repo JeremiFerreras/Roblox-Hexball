@@ -78,7 +78,8 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a chosen <<< "${SCENARIOS:-}"
-          python sim/run.py "${chosen[@]}"
+          # A stalled scenario must fail fast instead of holding the whole CI run for three minutes.
+          python sim/run.py --timeout 60 "${chosen[@]}"
 
       - name: Print the Hub geometry
         if: ${{ !cancelled() }}
