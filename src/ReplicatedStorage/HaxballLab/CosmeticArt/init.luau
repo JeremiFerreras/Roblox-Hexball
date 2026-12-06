@@ -497,16 +497,26 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
 
     -- Optional culling for tiny shop thumbnails and mounted previews. Scale-only shapes
     -- smaller than this threshold cannot be seen reliably and otherwise create useless GUI
-    -- instances. If Roblox has not calculated AbsoluteSize yet, preserve the old full drawing.
+    -- instances. A supplied fallbackPixelSize is a conservative ceiling: it also covers the
+    -- first layout pass, when AbsoluteSize can be non-zero before an ancestor UIScale is applied.
     local measuredSize
     if type(minPixelSize) == "number" and minPixelSize > 0 then
+        local conservativeSize = type(fallbackPixelSize) == "number" and fallbackPixelSize > 0
+            and fallbackPixelSize or nil
         local ok, size = pcall(function()
             return holder.AbsoluteSize
         end)
         if ok and size and size.X > 0 and size.Y > 0 then
-            measuredSize = size
-        elseif type(fallbackPixelSize) == "number" and fallbackPixelSize > 0 then
-            measuredSize = { X = fallbackPixelSize, Y = fallbackPixelSize }
+            if conservativeSize then
+                measuredSize = {
+                    X = math.min(size.X, conservativeSize),
+                    Y = math.min(size.Y, conservativeSize),
+                }
+            else
+                measuredSize = size
+            end
+        elseif conservativeSize then
+            measuredSize = { X = conservativeSize, Y = conservativeSize }
         end
     end
 
