@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 6-dic-2026 — Optimización del lobby (lobby 8/N)
+- La plaza pasó de 603 piezas a 413 (381 visibles): un banco y un respaldo por fila de grada en vez de uno por asiento, menos árboles, menos juntas del suelo y menos segmentos en el círculo central. Se ve igual (comparado con el dibujo previo).
+- Solo las piezas grandes y macizas proyectan sombra (antes todas): se bajó de unas 600 a menos de 140. Es lo que más cuesta al dibujar.
+- Pruebas nuevas en `hub_world`: tope de piezas y de sombras, y que ninguna pieza fina proyecte sombra.
+- Ya estaba bien: el 3D se apaga durante partidos, la animación del lobby solo corre en el inicio y el contador de jugadores se actualiza una vez por segundo.
+- Falta medir en Studio: abrir Stats (Shift+F2 o Ctrl+Shift+F2) en el lobby y mirar los FPS y los «Draw Calls».
+
 ### 6-dic-2026 — Revisión visual del reporte 6 (lobby 7/N)
 - Revisadas las 65 capturas del simulador (inicio, salas, equipos, sala privada, tienda, partido, móviles).
 - Corregido: en un móvil vertical (360 px) el engranaje del partido tapaba el reloj; ahora va en la esquina derecha cuando la pantalla es estrecha (con prueba en `score_feed`).

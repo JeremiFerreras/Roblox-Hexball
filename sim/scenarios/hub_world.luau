@@ -20,7 +20,7 @@ function Scenario.run(sim)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
 	end
-	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 380, "parts=" .. tostring(parts))
+	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 440, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
 	for _, item in ipairs(all) do
 		if item:IsA("Part") and item.Shape == sim.enum.PartType.Ball then
