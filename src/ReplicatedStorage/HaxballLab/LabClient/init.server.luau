@@ -272,6 +272,7 @@ local returnToLobby = nil
 -- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
 local lobbyClient = nil
 local LobbyViewModule = require(lab:WaitForChild("LobbyView"))
+local UiIcons = require(lab:WaitForChild("UiIcons"))
 local function nameOfPlayer(userId)
     local other = Players:GetPlayerByUserId(userId)
     return other and (other.DisplayName ~= "" and other.DisplayName or other.Name) or "Jugador"
@@ -558,25 +559,25 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
     end
 end
 
--- One plain letter or sign per award: Roblox fonts show unknown symbols (arrows, stars) as empty boxes.
+-- Each award is a small drawn icon (see UiIcons), never a text symbol: fonts can show those as boxes.
 local awardIcons = {
-    ["Gol"] = "G",
-    ["Autogol"] = "X",
-    ["Asistencia directa"] = "A",
-    ["Asistencia indirecta"] = "A",
-    ["Preasistencia"] = "A",
-    ["Pase clave"] = ">",
-    ["Pase progresivo"] = ">",
-    ["Cambio de orientación"] = "=",
-    ["Intercepción"] = "I",
-    ["Intercepción clave"] = "I",
-    ["Recuperación"] = "R",
-    ["Corte clave"] = "#",
-    ["Parada decisiva"] = "#",
-    ["Entrada ganada"] = "+",
-    ["Pérdida peligrosa"] = "!",
-    ["Pérdida crítica"] = "!",
-    ["Despeje"] = "D",
+    ["Gol"] = "ball",
+    ["Autogol"] = "ballx",
+    ["Asistencia directa"] = "chevron2",
+    ["Asistencia indirecta"] = "chevron2",
+    ["Preasistencia"] = "chevron2",
+    ["Pase clave"] = "chevron",
+    ["Pase progresivo"] = "chevron",
+    ["Cambio de orientación"] = "chevron2",
+    ["Intercepción"] = "diamond",
+    ["Intercepción clave"] = "diamond",
+    ["Recuperación"] = "diamond",
+    ["Corte clave"] = "diamondfill",
+    ["Parada decisiva"] = "diamondfill",
+    ["Entrada ganada"] = "diamondfill",
+    ["Pérdida peligrosa"] = "alert",
+    ["Pérdida crítica"] = "alert",
+    ["Despeje"] = "chevron",
 }
 
 local function createAwardToast(award)
@@ -641,18 +642,10 @@ local function createAwardToast(award)
     pointsPanel.Parent = toast
     addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
 
-    local eventIcon = Instance.new("TextLabel")
+    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 16,
+        Color3.fromRGB(38, 43, 35), Color3.fromRGB(214, 76, 60))
     eventIcon.Name = "EventIcon"
-    eventIcon.Position = UDim2.fromOffset(10, 0)
-    eventIcon.Size = UDim2.fromOffset(16, 28)
-    eventIcon.BackgroundTransparency = 1
-    eventIcon.Font = Enum.Font.GothamBold
-    eventIcon.Text = awardIcons[eventName] or "+"
-    eventIcon.TextSize = 14
-    eventIcon.TextColor3 = Color3.fromRGB(38, 43, 35)
-    eventIcon.TextXAlignment = Enum.TextXAlignment.Center
-    eventIcon.TextYAlignment = Enum.TextYAlignment.Center
-    eventIcon.Parent = creamPanel
+    eventIcon.Position = UDim2.fromOffset(18, 14)
 
     local eventLabel = Instance.new("TextLabel")
     eventLabel.Name = "EventName"
@@ -819,6 +812,7 @@ lobbyWalletLabel.TextXAlignment = Enum.TextXAlignment.Center
 lobbyWalletLabel.ZIndex = 80
 lobbyWalletLabel.Parent = lobbyGui
 Instance.new("UICorner", lobbyWalletLabel).CornerRadius = UDim.new(0, 10)
+UiIcons.beside(lobbyWalletLabel, "coin", 22)
 local walletStroke = Instance.new("UIStroke", lobbyWalletLabel)
 walletStroke.Color = Color3.fromRGB(157, 181, 139)
 walletStroke.Transparency = 0.35

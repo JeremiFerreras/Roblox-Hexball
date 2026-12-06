@@ -1,6 +1,7 @@
 -- Main menu: Hub home page, the public room browser behind "Jugar" (with its waiting room) and the team page.
 -- Presentation only. The server still decides whether a slot is available.
 local Players = game:GetService("Players")
+local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
 
 local MainMenu = {}
@@ -250,6 +251,7 @@ function MainMenu:_buildHubHome()
 	online.AnchorPoint = Vector2.new(0.5, 1)
 	online.TextStrokeTransparency = 0.3
 	self.playersOnline = online
+	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
 	-- Only speaks when there is something to say (a result, an error).
 	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
 	self.hubStatus.AnchorPoint = Vector2.new(0.5, 1)
@@ -272,6 +274,7 @@ function MainMenu:_buildHubHome()
 
 	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
+	UiIcons.beside(self.lobbyMoney, "coin", 20)
 	if self.options.shop then
 		self.shopButton = self.options.shop:button(home, {
 			Name = "ShopButton",
@@ -438,6 +441,7 @@ function MainMenu:_buildLobby()
 	self.lobbyMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
 		Palette.text, 20, Enum.Font.GothamBlack)
 	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
+	UiIcons.beside(self.lobbyMoney, "coin", 22)
 	local inset = game:GetService("GuiService"):GetGuiInset()
 	if self.options.shop then
 		self.options.shop:button(page, {

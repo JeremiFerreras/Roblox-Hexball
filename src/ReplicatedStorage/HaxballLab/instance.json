@@ -152,10 +152,12 @@
     "ReplicatedStorage/HaxballLab/PrivateRoomView",
     "ReplicatedStorage/HaxballLab/SpectatorBar",
     "ReplicatedStorage/HaxballLab/RoomPreviewView",
-    "ReplicatedStorage/HaxballLab/RoomWaitingView"
+    "ReplicatedStorage/HaxballLab/RoomWaitingView",
+    "ReplicatedStorage/HaxballLab/UiIcons"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

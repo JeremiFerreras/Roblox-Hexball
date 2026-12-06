@@ -9,6 +9,7 @@
 -- validates them; the panel only reads the replicated attributes SimpleSoccerMoney, SimpleSoccerOwned
 -- and SimpleSoccerCosmetic from the local player.
 local TweenService = game:GetService("TweenService")
+local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
@@ -128,8 +129,16 @@ function Panel:button(parent, options)
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
 	local text = label(button, "Label", "TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
-	text.Position = UDim2.new(0, 12, 0, 0)
-	text.Size = UDim2.new(1, -52, 1, 0)
+	local bag = UiIcons.make(button, "bag", 18, Color.ink)
+	bag.Position = UDim2.new(0, 21, 0.5, 0)
+	bag.ZIndex = (options.ZIndex or 6) + 1
+	for _, item in ipairs(bag:GetDescendants()) do
+		if item:IsA("GuiObject") then
+			item.ZIndex = bag.ZIndex
+		end
+	end
+	text.Position = UDim2.new(0, 38, 0, 0)
+	text.Size = UDim2.new(1, -70, 1, 0)
 	text.ZIndex = (options.ZIndex or 6) + 1
 	if UserInputService.KeyboardEnabled then
 		local chip = create("Frame", button, {
@@ -213,6 +222,7 @@ function Panel:_buildHeader(window)
 	self.moneyLabel = label(self.moneyPill, "Amount", "$0", 18, Color.cream, Enum.Font.GothamBlack,
 		Enum.TextXAlignment.Center)
 	self.moneyLabel.Size = UDim2.fromScale(1, 1)
+	UiIcons.beside(self.moneyLabel, "coin", 20)
 
 	local close = create("TextButton", window, {
 		Name = "Close",

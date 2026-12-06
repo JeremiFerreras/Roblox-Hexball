@@ -21,10 +21,10 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 - Los colores al azar y los contornos de la captura no salen del código: son vistas de depuración de Studio. Apagarlas en **File → Studio Settings → Physics** (Show Decomposition Geometry y las opciones «Are … Shown»).
 - El simulador no dibuja Parts: falta confirmarlo en Studio (pruebas 12 y 14).
 
-### 5-dic-2026 — Símbolos que no cargaban (icons 1/N)
-- Se quitaron los emojis y símbolos que las fuentes de Roblox pueden mostrar como cuadros vacíos: 💵 (billetera en menú, tienda y lobby), 🛒 (botón TIENDA), ● (jugadores en línea) y los iconos de premios del marcador (⚽ ↗ ↔ ✣ ◉ ◆ ✦). Ahora: «$0», «TIENDA», «n jugadores en línea» y una letra o signo simple por premio (G gol, X autogol, A asistencia, > pase, = cambio, I intercepción, R recuperación, # corte/parada, + entrada, ! pérdida, D despeje).
-- Queda solo texto latino (acentos, ñ, ¿ ¡, «», punto medio ·).
-- **Probar en Studio:** abrir menú, tienda y lobby: no debe haber cuadros vacíos ni iconos pequeños desalineados; marcar un gol y ver el icono del aviso de premio.
+### 5-dic-2026 — Iconos dibujados, sin emojis (icons 1/N y 2/N)
+- Se quitaron los emojis y símbolos de texto (💵 🛒 ● ⚽ ↗ ↔ ✣ ◉ ◆ ✦), que algunas fuentes de Roblox muestran como cuadros vacíos.
+- Ahora son iconos dibujados con marcos redondeados (módulo `UiIcons`): sin imágenes que descargar ni fuentes de emoji, unos 2 a 4 marcos cada uno. Moneda junto a la billetera (menú, tienda, lobby), bolsa en el botón TIENDA, punto verde en «jugadores en línea», y en los avisos de premios: balón (gol), balón tachado (autogol), flechas (pases y asistencias), rombos (intercepción, recuperación, corte, parada) y círculo con «!» (pérdidas).
+- **Probar en Studio:** menú, tienda y lobby sin cuadros vacíos; la moneda no tapa el importe; la bolsa y la palabra TIENDA caben en el botón (también en móvil); marcar un gol y revisar el icono del aviso de premio. Si algún icono sale desalineado o muy pequeño, mándame captura.
 
 ### 5-dic-2026 — Salas administradas por el servidor (rooms 1/N a 5/N)
 - Diseño acordado: Sala 1 y Sala 2 las crea el servidor y nunca se apagan (partida siempre en marcha, sin anfitrión). Sala 3 y 4 se abren solas cuando todas las salas abiertas llegan a 6 jugadores y se cierran cuando quedan vacías. Si termina una partida de Sala 1 o 2, el servidor abre otra al instante.
