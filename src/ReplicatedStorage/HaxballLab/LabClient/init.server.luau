@@ -558,24 +558,25 @@ local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, sp
     end
 end
 
+-- One plain letter or sign per award: Roblox fonts show unknown symbols (arrows, stars) as empty boxes.
 local awardIcons = {
-    ["Gol"] = "⚽",
-    ["Autogol"] = "⚽",
-    ["Asistencia directa"] = "↗",
-    ["Asistencia indirecta"] = "↗",
-    ["Preasistencia"] = "↗",
-    ["Pase clave"] = "↗",
-    ["Pase progresivo"] = "↗",
-    ["Cambio de orientación"] = "↔",
-    ["Intercepción"] = "✣",
-    ["Intercepción clave"] = "✣",
-    ["Recuperación"] = "◉",
-    ["Corte clave"] = "◆",
-    ["Parada decisiva"] = "◆",
-    ["Entrada ganada"] = "✦",
+    ["Gol"] = "G",
+    ["Autogol"] = "X",
+    ["Asistencia directa"] = "A",
+    ["Asistencia indirecta"] = "A",
+    ["Preasistencia"] = "A",
+    ["Pase clave"] = ">",
+    ["Pase progresivo"] = ">",
+    ["Cambio de orientación"] = "=",
+    ["Intercepción"] = "I",
+    ["Intercepción clave"] = "I",
+    ["Recuperación"] = "R",
+    ["Corte clave"] = "#",
+    ["Parada decisiva"] = "#",
+    ["Entrada ganada"] = "+",
     ["Pérdida peligrosa"] = "!",
     ["Pérdida crítica"] = "!",
-    ["Despeje"] = "↗",
+    ["Despeje"] = "D",
 }
 
 local function createAwardToast(award)
@@ -646,7 +647,7 @@ local function createAwardToast(award)
     eventIcon.Size = UDim2.fromOffset(16, 28)
     eventIcon.BackgroundTransparency = 1
     eventIcon.Font = Enum.Font.GothamBold
-    eventIcon.Text = awardIcons[eventName] or "◆"
+    eventIcon.Text = awardIcons[eventName] or "+"
     eventIcon.TextSize = 14
     eventIcon.TextColor3 = Color3.fromRGB(38, 43, 35)
     eventIcon.TextXAlignment = Enum.TextXAlignment.Center
@@ -811,7 +812,7 @@ lobbyWalletLabel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 lobbyWalletLabel.BackgroundTransparency = 0.08
 lobbyWalletLabel.BorderSizePixel = 0
 lobbyWalletLabel.Font = Enum.Font.GothamBlack
-lobbyWalletLabel.Text = "💵 $0"
+lobbyWalletLabel.Text = "$0"
 lobbyWalletLabel.TextColor3 = Color3.fromRGB(244, 247, 232)
 lobbyWalletLabel.TextSize = 21
 lobbyWalletLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -829,7 +830,7 @@ local function refreshLobbyWallet()
     if type(balance) ~= "number" then
         balance = 0
     end
-    lobbyWalletLabel.Text = "💵 $" .. formatWalletMoney(balance)
+    lobbyWalletLabel.Text = "$" .. formatWalletMoney(balance)
 end
 player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(refreshLobbyWallet)
 player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshLobbyWallet)

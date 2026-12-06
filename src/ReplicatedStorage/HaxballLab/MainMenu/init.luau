@@ -270,7 +270,7 @@ function MainMenu:_buildHubHome()
 		end)
 	end
 
-	self.lobbyMoney = label(home, "HubWallet", "💵 $0", 0.65, 0.08, 0.12, 0.05,
+	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	if self.options.shop then
 		self.shopButton = self.options.shop:button(home, {
@@ -435,7 +435,7 @@ function MainMenu:_buildLobby()
 	self.lobbyCards = {}
 	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
 	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
-	self.lobbyMoney = label(page, "LobbyMoney", "💵 $0", 0.15, 0.07, 0.26, 0.055,
+	self.lobbyMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
 		Palette.text, 20, Enum.Font.GothamBlack)
 	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
 	local inset = game:GetService("GuiService"):GetGuiInset()
@@ -493,7 +493,7 @@ function MainMenu:_refreshMoney()
 	if type(balance) ~= "number" then
 		balance = 0
 	end
-	self.lobbyMoney.Text = "💵 $" .. formatMoney(balance)
+	self.lobbyMoney.Text = "$" .. formatMoney(balance)
 end
 
 function MainMenu:_lobbyNotice(message)
@@ -957,7 +957,7 @@ function MainMenu:_animateHome(now)
 	if now >= (self.nextOnlineAt or 0) then
 		self.nextOnlineAt = now + 1
 		local count = #Players:GetPlayers()
-		local text = count == 1 and "●  1 jugador en línea" or string.format("●  %d jugadores en línea", count)
+		local text = count == 1 and "1 jugador en línea" or string.format("%d jugadores en línea", count)
 		if self.playersOnline.Text ~= text then
 			self.playersOnline.Text = text
 		end

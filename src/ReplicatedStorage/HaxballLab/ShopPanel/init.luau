@@ -127,7 +127,7 @@ function Panel:button(parent, options)
 	round(button, 12)
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
-	local text = label(button, "Label", "🛒 TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+	local text = label(button, "Label", "TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
 	text.Position = UDim2.new(0, 12, 0, 0)
 	text.Size = UDim2.new(1, -52, 1, 0)
 	text.ZIndex = (options.ZIndex or 6) + 1
@@ -210,7 +210,7 @@ function Panel:_buildHeader(window)
 		BorderSizePixel = 0,
 	})
 	round(self.moneyPill, 17)
-	self.moneyLabel = label(self.moneyPill, "Amount", "💵 $0", 18, Color.cream, Enum.Font.GothamBlack,
+	self.moneyLabel = label(self.moneyPill, "Amount", "$0", 18, Color.cream, Enum.Font.GothamBlack,
 		Enum.TextXAlignment.Center)
 	self.moneyLabel.Size = UDim2.fromScale(1, 1)
 
@@ -724,7 +724,7 @@ end
 -- Rewrites every row's labels and button from the replicated state.
 function Panel:_refreshRows()
 	local balance, owned, equipped = self:_balance(), self:_owned(), self:_equipped()
-	self.moneyLabel.Text = "💵 $" .. money(self, balance)
+	self.moneyLabel.Text = "$" .. money(self, balance)
 	for id, row in pairs(self.rows) do
 		local price = row.item.price
 		local isOwned = owned[id] == true
