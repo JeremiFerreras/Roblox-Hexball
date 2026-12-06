@@ -274,7 +274,7 @@ function MainMenu:_buildHubHome()
 
 	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
-	UiIcons.beside(self.lobbyMoney, "coin", 20)
+	UiIcons.beside(self.lobbyMoney, "cash", 24)
 	if self.options.shop then
 		self.shopButton = self.options.shop:button(home, {
 			Name = "ShopButton",
@@ -441,7 +441,7 @@ function MainMenu:_buildLobby()
 	self.lobbyMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
 		Palette.text, 20, Enum.Font.GothamBlack)
 	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
-	UiIcons.beside(self.lobbyMoney, "coin", 22)
+	UiIcons.beside(self.lobbyMoney, "cash", 26)
 	local inset = game:GetService("GuiService"):GetGuiInset()
 	if self.options.shop then
 		self.options.shop:button(page, {

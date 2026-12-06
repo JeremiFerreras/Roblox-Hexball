@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: coin, store, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -69,10 +69,59 @@ function builders.store(root, size, color)
 	box(root, "Door", 0.5, 0.78, 0.22, 0.3, color, 0.1)
 end
 
+-- Banknote like the cash emoji: two green bills, the front one with a centre medallion and corner dots.
+function builders.cash(root, size)
+	local edge = math.max(1, size / 12)
+	local back = box(root, "BackBill", 0.52, 0.42, 0.9, 0.52, Color3.fromRGB(70, 150, 78), 0.14, -9)
+	outline(back, Color3.fromRGB(38, 96, 48), edge)
+	local front = box(root, "Bill", 0.5, 0.56, 0.92, 0.56, Color3.fromRGB(104, 190, 108), 0.14, 0, 2)
+	outline(front, Color3.fromRGB(38, 96, 48), edge)
+	ring(root, "Medallion", 0.5, 0.56, 0.3, 0.3, Color3.fromRGB(214, 244, 208), math.max(1, size / 13), 0.5).ZIndex = 3
+	box(root, "DotLeft", 0.16, 0.56, 0.08, 0.08, Color3.fromRGB(214, 244, 208), 0.5, 0, 3)
+	box(root, "DotRight", 0.84, 0.56, 0.08, 0.08, Color3.fromRGB(214, 244, 208), 0.5, 0, 3)
+end
+
+-- Shopping cart like the cart emoji: handle, basket with two slats, base bar and two wheels.
+function builders.cart(root, size, color)
+	local thin = 0.1
+	box(root, "Handle", 0.12, 0.2, 0.26, thin, color, 0.5)
+	box(root, "Post", 0.22, 0.3, thin, 0.3, color, 0.5, -18)
+	box(root, "Basket", 0.58, 0.44, 0.62, 0.3, color, 0.14)
+	box(root, "SlatA", 0.5, 0.44, 0.06, 0.2, Color3.fromRGB(255, 255, 255), 0.5, 0, 2).BackgroundTransparency = 0.45
+	box(root, "SlatB", 0.68, 0.44, 0.06, 0.2, Color3.fromRGB(255, 255, 255), 0.5, 0, 2).BackgroundTransparency = 0.45
+	box(root, "Base", 0.52, 0.68, 0.5, thin, color, 0.5)
+	box(root, "WheelA", 0.42, 0.84, 0.16, 0.16, color, 0.5)
+	box(root, "WheelB", 0.7, 0.84, 0.16, 0.16, color, 0.5)
+end
+
+-- Soccer ball: white disc, dark centre pentagon and five edge patches.
 function builders.ball(root, size, color)
 	local disc = box(root, "Disc", 0.5, 0.5, 1, 1, WHITE, 0.5)
-	outline(disc, color, math.max(1, size / 10))
-	box(root, "Patch", 0.5, 0.5, 0.36, 0.36, color, 0.5, 0, 2)
+	outline(disc, color, math.max(1, size / 11))
+	box(root, "Centre", 0.5, 0.5, 0.34, 0.34, color, 0.22, 18, 2)
+	for index = 0, 4 do
+		local angle = math.rad(-90 + index * 72)
+		box(root, "Patch" .. index, 0.5 + math.cos(angle) * 0.4, 0.5 + math.sin(angle) * 0.4, 0.2, 0.2, color, 0.3,
+			math.deg(angle) + 90, 2)
+		box(root, "Seam" .. index, 0.5 + math.cos(angle) * 0.24, 0.5 + math.sin(angle) * 0.24, 0.07, 0.17, color,
+			0.5, math.deg(angle) + 90, 2)
+	end
+end
+
+-- Arrow towards the upper right (a forward pass).
+function builders.arrow(root, size, color)
+	box(root, "Shaft", 0.46, 0.54, 0.74, 0.15, color, 0.5, -45)
+	box(root, "HeadH", 0.64, 0.22, 0.4, 0.15, color, 0.5)
+	box(root, "HeadV", 0.8, 0.38, 0.15, 0.4, color, 0.5)
+end
+
+-- Double arrow (a change of play).
+function builders.swap(root, size, color)
+	box(root, "Shaft", 0.5, 0.5, 0.66, 0.14, color, 0.5)
+	box(root, "LeftUp", 0.2, 0.4, 0.3, 0.14, color, 0.5, -45)
+	box(root, "LeftDown", 0.2, 0.6, 0.3, 0.14, color, 0.5, 45)
+	box(root, "RightUp", 0.8, 0.4, 0.3, 0.14, color, 0.5, 45)
+	box(root, "RightDown", 0.8, 0.6, 0.3, 0.14, color, 0.5, -45)
 end
 
 function builders.ballx(root, size, color, accent)

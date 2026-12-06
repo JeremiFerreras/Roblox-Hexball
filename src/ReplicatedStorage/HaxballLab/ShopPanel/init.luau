@@ -134,7 +134,7 @@ function Panel:button(parent, options)
 	local compact = width < 150 and UserInputService.KeyboardEnabled
 	local iconSize = compact and 16 or 18
 	local hintSize = compact and 22 or 26
-	local bag = UiIcons.make(button, "store", iconSize, Color.ink)
+	local bag = UiIcons.make(button, "cart", iconSize + 2, Color.ink)
 	bag.Position = UDim2.new(0, compact and 19 or 21, 0.5, 0)
 	bag.ZIndex = (options.ZIndex or 6) + 1
 	for _, item in ipairs(bag:GetDescendants()) do
@@ -229,7 +229,7 @@ function Panel:_buildHeader(window)
 	self.moneyLabel = label(self.moneyPill, "Amount", "$0", 18, Color.cream, Enum.Font.GothamBlack,
 		Enum.TextXAlignment.Center)
 	self.moneyLabel.Size = UDim2.fromScale(1, 1)
-	UiIcons.beside(self.moneyLabel, "coin", 20)
+	UiIcons.beside(self.moneyLabel, "cash", 24)
 
 	local close = create("TextButton", window, {
 		Name = "Close",

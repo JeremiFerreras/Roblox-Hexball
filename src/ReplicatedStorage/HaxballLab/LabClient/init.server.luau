@@ -566,9 +566,9 @@ local awardIcons = {
     ["Asistencia directa"] = "chevron2",
     ["Asistencia indirecta"] = "chevron2",
     ["Preasistencia"] = "chevron2",
-    ["Pase clave"] = "chevron",
-    ["Pase progresivo"] = "chevron",
-    ["Cambio de orientación"] = "chevron2",
+    ["Pase clave"] = "arrow",
+    ["Pase progresivo"] = "arrow",
+    ["Cambio de orientación"] = "swap",
     ["Intercepción"] = "diamond",
     ["Intercepción clave"] = "diamond",
     ["Recuperación"] = "diamond",
@@ -642,7 +642,7 @@ local function createAwardToast(award)
     pointsPanel.Parent = toast
     addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
 
-    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 14,
+    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 16,
         Color3.fromRGB(38, 43, 35), Color3.fromRGB(214, 76, 60))
     eventIcon.Name = "EventIcon"
     eventIcon.Position = UDim2.fromOffset(14, 14)
@@ -812,7 +812,7 @@ lobbyWalletLabel.TextXAlignment = Enum.TextXAlignment.Center
 lobbyWalletLabel.ZIndex = 80
 lobbyWalletLabel.Parent = lobbyGui
 Instance.new("UICorner", lobbyWalletLabel).CornerRadius = UDim.new(0, 10)
-UiIcons.beside(lobbyWalletLabel, "coin", 22)
+UiIcons.beside(lobbyWalletLabel, "cash", 26)
 local walletStroke = Instance.new("UIStroke", lobbyWalletLabel)
 walletStroke.Color = Color3.fromRGB(157, 181, 139)
 walletStroke.Transparency = 0.35
