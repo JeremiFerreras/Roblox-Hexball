@@ -620,15 +620,15 @@ function Renderer:render(frame, focus)
                 token.label.Text = text
             end
             local userId = actor.userId
-            local avatarUri = type(userId) == "number" and userId > 0 and userId < 9007199254740992
-                and ("rbxthumb://type=AvatarHeadShot&id=" .. tostring(math.floor(userId)) .. "&w=48&h=48")
-                or ""
-            if token.avatar.Image ~= avatarUri then
+            -- User identity is stable across render frames. Avoid rebuilding the thumbnail URI
+            -- and touching Image/Visible unless the replicated owner actually changes.
+            if token.avatarUserId ~= userId then
+                token.avatarUserId = userId
+                local avatarUri = type(userId) == "number" and userId > 0 and userId < 9007199254740992
+                    and ("rbxthumb://type=AvatarHeadShot&id=" .. tostring(math.floor(userId)) .. "&w=48&h=48")
+                    or ""
                 token.avatar.Image = avatarUri
-            end
-            local avatarVisible = avatarUri ~= ""
-            if token.avatar.Visible ~= avatarVisible then
-                token.avatar.Visible = avatarVisible
+                token.avatar.Visible = avatarUri ~= ""
             end
             local cosmetic = actor.cosmetic
             if token.cosmeticId ~= cosmetic and token.cosmeticHolder then
@@ -714,8 +714,15 @@ function Renderer:_renderTrail(trail, layout, camera)
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
             local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
             token.Position = self.ui.offset(x, y)
-            token.Size = self.ui.offset(diameter, diameter)
-            token.BackgroundTransparency = 1 - 0.55 * dot.strength
+            if token.diameter ~= diameter then
+                token.diameter = diameter
+                token.Size = self.ui.offset(diameter, diameter)
+            end
+            local transparency = 1 - 0.55 * dot.strength
+            if token.transparency ~= transparency then
+                token.transparency = transparency
+                token.BackgroundTransparency = transparency
+            end
         end
     end
 end
