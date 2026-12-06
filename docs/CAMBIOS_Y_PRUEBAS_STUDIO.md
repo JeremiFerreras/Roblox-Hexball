@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 5-dic-2026 — Lobby nuevo y pantalla de inicio (lobby 1/N y 2/N)
+- El HUB de anillos y arcos se sustituye por una plaza de estadio: cancha rayada con porterías, gradas roja y azul, marcador «SIMPLE SOCCER», balón gigante giratorio, torres de luz, bancos, árboles y colinas. El suelo que colisiona es el que se ve; muros bajos y una barrera invisible evitan caerse. El modelo es `Persistent` para que llegue entero con streaming.
+- Los 28 puntos de aparición están en dos filas en la entrada, mirando a la cancha.
+- Detrás del menú hay una cámara de presentación; al dar el primer paso pasa a la cámara normal de Roblox, y vuelve al regresar de una partida.
+- Inicio: una sola tarjeta a la izquierda con el título y JUGAR dentro (y VOLVER A TU PARTIDO cuando toca). Se quitó el texto «HUB 3D · AVATARES R15».
+- Comprobado con el simulador y con un dibujo aproximado de la geometría fuera de Roblox. Falta verlo en Studio (pruebas 12 a 16). Antes de mirar, apagar «Wireframe Rendering» (menú View) y «Show Decomposition Geometry».
+
 ### 5-dic-2026 — Suelo del HUB 3D (hub 1/N)
 - Visto en Studio: el HUB salía sin suelo y con los caminos convertidos en puntitos. Causa: se creaban como esferas aplastadas y Roblox mantiene redonda una esfera (`Part` con `Shape = Ball`). Ahora las terrazas, los caminos y el suelo que colisiona son discos (cilindros).
 - Los colores al azar y los contornos de la captura no salen del código: son vistas de depuración de Studio. Apagarlas en **File → Studio Settings → Physics** (Show Decomposition Geometry y las opciones «Are … Shown»).
@@ -71,9 +78,9 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 ### 3.2 HUB y avatares (fases 0 y 1)
 | # | Prueba | Resultado esperado | Estado |
 |---|---|---|---|
-| 12 | Entrar al juego | El HUB 3D se renderiza completo (curvas, anillos, arcos, centro) antes del menú | ➖ |
+| 12 | Entrar al juego | La plaza se ve completa y con cielo (cancha, gradas, marcador con texto, torres, árboles), encuadrada a la derecha de la tarjeta de inicio | ➖ |
 | 13 | Avatar | Es R15 y usa el paquete de animación elegido por el usuario | ➖ |
-| 14 | Moverse por el HUB | Sin colisiones raras con la decoración; cámara y luz correctas | ➖ |
+| 14 | Moverse por la plaza | Al primer paso la cámara sigue al avatar; no se atraviesan gradas, bancos ni muros y no se puede salir de la plaza | ➖ |
 | 15 | Entrar y salir de una partida | El avatar se oculta e inmoviliza al entrar y reaparece al volver | ➖ |
 | 16 | Morir/reaparecer (respawn) en el HUB | El menú y el HUD siguen presentes | ➖ |
 | 17 | Servidor publicado con 28 jugadores | Cada uno tiene su plaza de aparición; el 29 no entra | ➖ |
