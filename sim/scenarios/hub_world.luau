@@ -20,7 +20,7 @@ function Scenario.run(sim)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
 	end
-	sim:check("hub: detail stays within part budget", parts >= 400 and parts <= 900, "parts=" .. tostring(parts))
+	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 380, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
 	for _, item in ipairs(all) do
 		if item:IsA("Part") and item.Shape == sim.enum.PartType.Ball then
@@ -28,6 +28,15 @@ function Scenario.run(sim)
 			sim:check("hub: every ball is asked to be round", size.X == size.Y and size.Y == size.Z, item.Name)
 		end
 	end
+	local shadowCasters = 0
+	for _, item in ipairs(all) do
+		if item.CastShadow then
+			shadowCasters += 1
+			local size = item.Size
+			sim:check("hub: only big solid pieces cast shadows", math.min(size.X, size.Y, size.Z) >= 0.9, item.Name)
+		end
+	end
+	sim:check("hub: shadow casters stay few", shadowCasters <= 140, tostring(shadowCasters))
 	sim:check("hub: the whole plaza is always streamed",
 		hub.ModelStreamingMode == sim.enum.ModelStreamingMode.Persistent)
 	local floor = hub:FindFirstChild("HubFloor")

@@ -108,7 +108,7 @@ end
 -- Inlaid joints break up the paving, and a two-colour welcome strip lies between the spawns and the pitch.
 local function buildPaving(hub)
 	local paving = folder(hub, "Paving")
-	for offset = -48, 48, 8 do
+	for offset = -48, 48, 12 do
 		block(paving, "Joint", offset, FLOOR_TOP + 0.01, 0, 0.22, 0.02, PLAZA_HALF * 2, C.joint)
 		block(paving, "Joint", 0, FLOOR_TOP + 0.015, offset, PLAZA_HALF * 2, 0.02, 0.22, C.joint)
 	end
@@ -169,7 +169,7 @@ local function buildPitch(hub)
 		line(9, sign * (edgeZ - 4), 0.45, 8)
 		line(0, sign * (edgeZ - 8), 18.45, 0.45)
 	end
-	local segments, radius = 36, 7
+	local segments, radius = 24, 7
 	for index = 1, segments do
 		local angle = (index - 0.5) * math.pi * 2 / segments
 		line(math.cos(angle) * radius, math.sin(angle) * radius, 0.45, radius * math.pi * 2 / segments + 0.12,
@@ -203,11 +203,13 @@ local function buildGrandstand(hub, name, sign, color)
 		local x = sign * (31 + step * 3.4)
 		local height = step * 1.5
 		solid(block(stand, "Step", x, FLOOR_TOP + height / 2, 0, 3.4, height, length, C.concrete, Enum.Material.Concrete))
-		for seat = 1, 14 do
-			local z = -length / 2 + (seat - 0.5) * length / 14
-			local tone = (seat + step) % 7 == 0 and C.line or color
-			block(stand, "Seat", x - sign * 0.2, FLOOR_TOP + height + 0.3, z, 1.8, 0.6, 3.1, tone)
-			block(stand, "SeatBack", x + sign * 0.85, FLOOR_TOP + height + 0.95, z, 0.4, 1.3, 3.1, tone)
+		-- One long bench and one backrest per row; a few white seats break up the colour.
+		block(stand, "Seat", x - sign * 0.2, FLOOR_TOP + height + 0.3, 0, 1.8, 0.6, length - 0.4, color)
+		block(stand, "SeatBack", x + sign * 0.85, FLOOR_TOP + height + 0.95, 0, 0.4, 1.3, length - 0.4, color)
+		for tag = 0, 2 do
+			local z = -length / 2 + 3.2 + ((tag * 5 + step * 3) % 14) * (length - 6.4) / 14
+			block(stand, "SeatTag", x - sign * 0.2, FLOOR_TOP + height + 0.62, z, 1.8, 0.06, 3.1, C.line)
+			block(stand, "SeatBackTag", x + sign * 0.85, FLOOR_TOP + height + 0.95, z, 0.44, 1.3, 3.1, C.line)
 		end
 	end
 	local rear = sign * (31 + steps * 3.4 + 2.1)
@@ -275,14 +277,13 @@ end
 local function buildTree(parent, x, z, scale)
 	column(parent, "Trunk", x, 1 + 3 * scale, z, 1.5 * scale, 6 * scale, C.trunk, Enum.Material.Wood)
 	orb(parent, "Crown", x, 1 + 8 * scale, z, 7.5 * scale, C.leaf)
-	orb(parent, "CrownSide", x + 2.2 * scale, 1 + 6.8 * scale, z + 1.2 * scale, 5 * scale, C.leafLight)
 	orb(parent, "CrownTop", x - 1.1 * scale, 1 + 10.6 * scale, z - 0.6 * scale, 4.6 * scale, C.leafLight)
 end
 
 local function buildGarden(hub)
 	local garden = folder(hub, "Garden")
-	for index = 1, 34 do
-		local angle = (index - 1) * math.pi * 2 / 34 + 0.07
+	for index = 1, 26 do
+		local angle = (index - 1) * math.pi * 2 / 26 + 0.07
 		local distance = 80 + (index % 3) * 11
 		local x, z = math.cos(angle) * distance, math.sin(angle) * distance
 		-- The view from the plaza entrance stays open.
@@ -413,6 +414,15 @@ function HubWorld.build()
 			0.2, 0.1, 0.2, C.paving)
 		marker.Transparency = 1
 		marker.CastShadow = false
+	end
+
+	-- Shadows are the costly part of drawing: only big, solid pieces cast them. Thin and small ones never show one.
+	for _, item in ipairs(hub:GetDescendants()) do
+		if item:IsA("BasePart") then
+			local size = item.Size
+			local smallest = math.min(size.X, size.Y, size.Z)
+			item.CastShadow = item.CastShadow and smallest >= 0.9 and size.X * size.Y * size.Z >= 6
+		end
 	end
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
