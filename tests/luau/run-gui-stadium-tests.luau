@@ -963,7 +963,7 @@ local trailHost = fakeNode("Frame")
 local trailRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene, trailHost)
 trailRenderer.fitWholePitch = true
 trailRenderer:render(MenuPreview.sample(first, 2), { x = 0, y = 0 })
-check("spectator view fits the whole stadium", near(trailRenderer.lastScale, Math.min(1280 / 840, 720 / 400)))
+check("spectator view fits the whole stadium", near(trailRenderer.lastScale, math.min(1280 / 840, 720 / 400)))
 check("spectator view draws the ball trail", trailRenderer.trailTokens ~= nil and #trailRenderer.trailTokens > 0)
 local firstTrailToken = trailRenderer.trailTokens[1]
 local firstTrailState = trailRenderer.trailTokenState[1]

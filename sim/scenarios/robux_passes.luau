@@ -63,10 +63,10 @@ function Scenario.run(sim)
 	sim:tap(ana, row:FindFirstChild("Hit"))
 	sim:run(1)
 	local previewNotice = sim:findGui(ana, "Notice")
-    sim:check("shop: cosmetic preview stays available",
-        previewNotice ~= nil and previewNotice.Text == "",
-        previewNotice and previewNotice.Text or "missing preview notice")
-    local robux = sim:findGui(ana, "RobuxButton")
+	sim:check("shop: cosmetic preview stays available",
+		previewNotice ~= nil and previewNotice.Text == "",
+		previewNotice and previewNotice.Text or "missing preview notice")
+	local robux = sim:findGui(ana, "RobuxButton")
 	sim:screenshot(ana, "01-tienda-robux")
 	sim:check("shop: a cosmetic not owned shows its Robux price", robux.Visible and string.find(robux.Text, "25") ~= nil,
 		robux.Text)

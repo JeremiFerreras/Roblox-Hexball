@@ -539,7 +539,9 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize)
         end
     end
     return true
-end cosmetics are drawn inside it.
+end
+
+-- Frame that tokens keep permanently on top of the disc; cosmetics are drawn inside it.
 function Art.newHolder(ui, parent, zIndex)
 	local holder = ui.new("Frame")
 	holder.Name = "Cosmetic"
