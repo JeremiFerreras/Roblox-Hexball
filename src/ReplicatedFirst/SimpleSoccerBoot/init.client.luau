@@ -2,43 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
-
-local player = Players.LocalPlayer
-
--- Disable Roblox's Reset Character action before the boot screen or match client is ready.
--- SetCore may not be available on the first frame, so retry until CoreGui accepts the setting.
-local resetLockRetrying = false
-local function enforceResetLock()
-    local ok = pcall(function()
-        StarterGui:SetCore("ResetButtonCallback", false)
-    end)
-    if ok or resetLockRetrying or not player.Parent then
-        return ok
-    end
-
-    resetLockRetrying = true
-    task.spawn(function()
-        while player.Parent do
-            local applied = pcall(function()
-                StarterGui:SetCore("ResetButtonCallback", false)
-            end)
-            if applied then
-                break
-            end
-            task.wait(0.25)
-        end
-        resetLockRetrying = false
-    end)
-    return false
-end
-
-enforceResetLock()
-player.CharacterAdded:Connect(function()
-    -- Reapply after every character replacement; this guard applies in the Hub and in matches.
-    task.defer(enforceResetLock)
-end)
 
 -- Same soft greens as the main menu, so the hand-over between both screens is seamless.
 local palette = {
@@ -57,7 +21,7 @@ gui.IgnoreGuiInset = true
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 1000
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
 local overlay = Instance.new("Frame")
 overlay.Name = "Backdrop"

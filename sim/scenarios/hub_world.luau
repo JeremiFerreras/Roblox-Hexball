@@ -116,13 +116,10 @@ function Scenario.run(sim)
 	end
 
 	local runner = sim:addPlayer("HubRunner")
-	sim:run(0.05)
-	local resetSettings = sim.system.record(runner.service("StarterGui")).world.coreSettings
-	sim:check("hub: Roblox reset is disabled on the first loading frame",
-		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
-	sim:run(0.75)
+	sim:run(0.8)
 	local character = runner.serverPlayer.Character
-	sim:check("hub: Roblox reset remains disabled after Hub initialization",
+	local resetSettings = sim.system.record(runner.service("StarterGui")).world.coreSettings
+	sim:check("hub: Roblox reset is disabled after the main client initializes",
 		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
 	sim:check("hub: automatic character loading is disabled", sim.server.service("Players").CharacterAutoLoads == false)
 	sim:check("hub: server creates the avatar", character ~= nil)
