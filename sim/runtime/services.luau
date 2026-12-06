@@ -585,6 +585,15 @@ function Services.install(system, types, enum, scheduler, layout)
 			return nil
 		end,
 	}
+	methods.StarterGui = {
+		SetCore = function(self, key, value)
+			assert(key == "ResetButtonCallback", "StarterGui:SetCore key is not modelled")
+			assert(value == false, "simulator only models disabling the reset button")
+			local world = record(self).world
+			world.coreSettings = world.coreSettings or {}
+			world.coreSettings[key] = value
+		end,
+	}
 	methods.BindableFunction = {
 		Invoke = function(self, ...)
 			local callback = record(self).props.OnInvoke

@@ -80,6 +80,7 @@ function Classes.build(types, enum)
 		{ "TouchStarted", "TouchMoved", "TouchEnded", "InputBegan", "InputChanged", "InputEnded",
 			"WindowFocused", "WindowFocusReleased", "LastInputTypeChanged" })
 	class("GuiService", "Instance")
+	class("StarterGui", "Instance")
 	class("TextService", "Instance")
 	class("ContentProvider", "Instance")
 	class("SoundService", "Instance")

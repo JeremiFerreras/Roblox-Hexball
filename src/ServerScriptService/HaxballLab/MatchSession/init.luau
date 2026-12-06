@@ -1821,6 +1821,19 @@ function MatchSession.new(config)
 		return participants[player.UserId] ~= nil
 	end
 
+	function session:LeavePlayer(player)
+		local userId = player.UserId
+		if destroyed or participants[userId] == nil then return false, "not-in-match" end
+		reserved[userId] = nil
+		controlRequests[userId] = nil
+		adminCommandTicks[userId] = nil
+		teamPreferences[userId] = nil
+		releaseMatchSlot(player)
+		if player.Parent then player:SetAttribute("SimpleSoccerInMatch", nil) end
+		reconcileBots()
+		return true
+	end
+
 	function session:SlotOf(player)
 		return playerUserSlots[player.UserId]
 	end
