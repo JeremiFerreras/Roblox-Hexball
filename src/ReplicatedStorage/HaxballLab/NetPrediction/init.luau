@@ -62,6 +62,8 @@ function Prediction.new(options)
 		ballPose = { x = 0, y = 0 },
 		visualActor = { x = 0, y = 0 },
 		visualBall = { x = 0, y = 0 },
+		inputBuffer = {},
+		inputRecords = {},
 	}, Prediction)
 	self.build = options and options.build or nil
 	self.playerBase = options and options.playerBase or #Geometry.posts
@@ -299,9 +301,20 @@ function Prediction:advance(targetTick, mask)
 				self.history[tick] = mask
 			end
 		end
-		local inputs = {}
+		-- Input records are owned by this predictor and Core.stepWorld only reads them
+		-- synchronously. Reuse them instead of allocating one table per player per predicted tick.
+		local inputs = self.inputBuffer
+		local records = self.inputRecords
 		for i = 1, Profile.PlayerCount do
-			local value = Codec.input(i == self.slot and localMask or self.lastMasks[i])
+			local mask = i == self.slot and localMask or self.lastMasks[i]
+			local value = records[i]
+			if not value then
+				value = {}
+				records[i] = value
+			end
+			value.x = bit32.band(mask, 2) ~= 0 and 1 or bit32.band(mask, 1) ~= 0 and -1 or 0
+			value.y = bit32.band(mask, 8) ~= 0 and 1 or bit32.band(mask, 4) ~= 0 and -1 or 0
+			value.kick = bit32.band(mask, 16) ~= 0
 			if not value.kick then
 				self.release[i] = false
 			end
