@@ -3,10 +3,10 @@
 local HubPresentation = {}
 HubPresentation.__index = HubPresentation
 
--- The aim point sits left of the pitch so the plaza shows to the right of the menu card.
-local CAMERA_EYE = Vector3.new(3, 30, 68)
-local CAMERA_TARGET = Vector3.new(-13, 5, -8)
-local CAMERA_SWAY = 3
+-- Straight down the pitch: the scoreboard sits in the middle, the title and JUGAR frame it.
+local CAMERA_EYE = Vector3.new(0, 29, 69)
+local CAMERA_TARGET = Vector3.new(0, 4, -10)
+local CAMERA_SWAY = 7
 local CAMERA_SWAY_SPEED = 0.12
 
 -- True when the local avatar is being told to move.

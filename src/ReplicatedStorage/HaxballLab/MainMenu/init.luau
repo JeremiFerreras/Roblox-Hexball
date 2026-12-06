@@ -1,5 +1,6 @@
 -- Main menu: Hub home page, the public room browser behind "Jugar" (with its waiting room) and the team page.
 -- Presentation only. The server still decides whether a slot is available.
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local MainMenu = {}
@@ -39,14 +40,19 @@ local Palette = {
 }
 MainMenu.Palette = Palette
 
--- The home card, matching the scoreboard of the 3D plaza behind it.
+-- The home screen over the 3D plaza, in the colours of its scoreboard and its pitch.
 local HomeColors = {
+	ink = rgb(18, 26, 36),
 	card = rgb(28, 38, 50),
+	cardHover = rgb(44, 58, 74),
 	gold = rgb(247, 196, 72),
-	goldHover = rgb(255, 214, 108),
-	goldPressed = rgb(222, 172, 52),
-	text = rgb(246, 248, 242),
-	muted = rgb(196, 208, 220),
+	text = rgb(248, 250, 244),
+	red = rgb(214, 76, 66),
+	blue = rgb(62, 118, 212),
+	play = rgb(46, 184, 84),
+	playHover = rgb(60, 204, 98),
+	playPressed = rgb(36, 156, 70),
+	playEdge = rgb(22, 108, 52),
 }
 
 -- ink: text and details drawn on top of the team colour (dark on the white side).
@@ -190,32 +196,47 @@ function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
 	self.homeScale = create("UIScale", home, { Scale = 1 })
-	-- Only speaks when there is something to say (a result, an error).
-	self.hubStatus = label(home, "HubStatus", "", 0.5, 0.955, 0.6, 0.045, HomeColors.text, 15, Enum.Font.GothamBold)
-	self.hubStatus.TextStrokeTransparency = 0.35
 
-	-- One card holds the title and the way to play, in the colours of the plaza's scoreboard.
-	local panel = frame(home, "HubBrandPanel", 0, 0.52, 0.34, 0.66, HomeColors.card, 0.08)
-	panel.AnchorPoint = Vector2.new(0, 0.5)
-	create("UISizeConstraint", panel, { MaxSize = Vector2.new(430, 430) })
-	round(panel, 18)
-	outline(panel, HomeColors.gold, 0.45, 1.5)
+	-- The title floats over the sky; no box around it, so the plaza stays the picture.
+	local panel = frame(home, "HubBrandPanel", 0, 0, 0.34, 0.25, HomeColors.ink, 1)
+	panel.AnchorPoint = Vector2.new(0, 0)
+	create("UISizeConstraint", panel, { MaxSize = Vector2.new(420, 140) })
 	self.panel = panel
-	label(panel, "Eyebrow", "FÚTBOL 2D  ·  PARTIDAS 4V4", 0.5, 0.1, 0.86, 0.065,
-		HomeColors.gold, 15, Enum.Font.GothamBold)
-	label(panel, "GameTitle", "SIMPLE\nSOCCER GAME", 0.5, 0.315, 0.88, 0.31,
-		HomeColors.text, 46, Enum.Font.GothamBlack)
-	frame(panel, "RedStripe", 0.41, 0.515, 0.18, 0.014, Palette.red, 0)
-	frame(panel, "BlueStripe", 0.59, 0.515, 0.18, 0.014, Palette.blue, 0)
-	self.hubHint = label(panel, "HubSubtitle", "Camina para explorar la plaza", 0.5, 0.615,
-		0.86, 0.065, HomeColors.muted, 15, Enum.Font.GothamMedium)
+	local function title(name, text, y, height, color, maxSize)
+		local item = label(panel, name, text, 0.5, y, 1, height, color, maxSize, Enum.Font.GothamBlack)
+		item.TextXAlignment = Enum.TextXAlignment.Left
+		create("UIStroke", item, { Color = HomeColors.ink, Thickness = 3, Transparency = 0.1 })
+		return item
+	end
+	title("GameTitle", "SIMPLE SOCCER", 0.25, 0.46, HomeColors.text, 48)
+	title("GameSubtitle", "GAME", 0.62, 0.28, HomeColors.gold, 30)
+	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
+	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
 
-	self.playButton = button(panel, "PlayButton", "JUGAR", 0.5, 0.835, 0.84, 0.2, {
-		idle = HomeColors.gold,
-		hover = HomeColors.goldHover,
-		pressed = HomeColors.goldPressed,
-	}, HomeColors.card, 34)
+	-- JUGAR: one big raised button at the bottom centre, breathing gently.
+	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.16, HomeColors.ink, 1)
+	dock.AnchorPoint = Vector2.new(0.5, 1)
+	create("UISizeConstraint", dock, { MinSize = Vector2.new(230, 62), MaxSize = Vector2.new(360, 96) })
+	self.playDock = dock
+	self.playPulse = create("UIScale", dock, { Scale = 1 })
+	local edge = frame(dock, "PlayEdge", 0.5, 0.56, 1, 0.88, HomeColors.playEdge, 0)
+	round(edge, 22)
+	outline(edge, HomeColors.ink, 0.35, 3)
+	self.playButton = button(dock, "PlayButton", "JUGAR", 0.5, 0.44, 1, 0.88, {
+		idle = HomeColors.play,
+		hover = HomeColors.playHover,
+		pressed = HomeColors.playPressed,
+	}, HomeColors.text, 46)
 	self.playButton.Font = Enum.Font.GothamBlack
+	self.playButton.TextStrokeColor3 = HomeColors.playEdge
+	self.playButton.TextStrokeTransparency = 0.2
+	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 22)
+	create("UIPadding", self.playButton, {
+		PaddingTop = UDim.new(0.14, 0), PaddingBottom = UDim.new(0.14, 0),
+	})
+	local gloss = frame(self.playButton, "Gloss", 0.5, 0.02, 0.9, 0.2, HomeColors.text, 0.72)
+	gloss.ZIndex = 4
+	round(gloss, 10)
 	self.playButton.Activated:Connect(function()
 		if self.rooms then
 			self:showBrowser()
@@ -224,13 +245,25 @@ function MainMenu:_buildHubHome()
 		end
 	end)
 
+	-- Who is around, under the button.
+	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.3, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
+	online.AnchorPoint = Vector2.new(0.5, 1)
+	online.TextStrokeTransparency = 0.3
+	self.playersOnline = online
+	-- Only speaks when there is something to say (a result, an error).
+	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
+	self.hubStatus.AnchorPoint = Vector2.new(0.5, 1)
+	self.hubStatus.TextStrokeTransparency = 0.25
+
 	if self.rooms then
-		-- Shown only while the server keeps a seat for us after a lost connection; it takes the hint's place.
-		self.resumeButton = button(panel, "ResumeButton", "VOLVER A TU PARTIDO", 0.5, 0.633, 0.84, 0.15, {
-			idle = Palette.quiet,
-			hover = Palette.quietHover,
+		-- Shown only while the server keeps a seat for us after a lost connection.
+		self.resumeButton = button(home, "ResumeButton", "VOLVER A TU PARTIDO", 0.5, 1, 0.34, 0.075, {
+			idle = HomeColors.card,
+			hover = HomeColors.cardHover,
 		}, HomeColors.text, 19)
-		outline(self.resumeButton, Palette.line, 0.2, 1.5)
+		self.resumeButton.AnchorPoint = Vector2.new(0.5, 1)
+		create("UISizeConstraint", self.resumeButton, { MinSize = Vector2.new(260, 40), MaxSize = Vector2.new(440, 52) })
+		outline(self.resumeButton, HomeColors.gold, 0.2, 2)
 		self.resumeButton.Visible = false
 		self.resumeButton.Activated:Connect(function()
 			self.rooms.net:resume()
@@ -248,6 +281,10 @@ function MainMenu:_buildHubHome()
 			ZIndex = 6,
 		})
 	end
+	-- The wallet sits on a dark chip so it reads against the sky.
+	self.lobbyMoney.BackgroundTransparency = 0.2
+	self.lobbyMoney.BackgroundColor3 = HomeColors.card
+	round(self.lobbyMoney, 14)
 	if self.options.settings then
 		self.settingsButton = self.options.settings:menuButton(home, 0.94, 0.08, 0.06, 0.07)
 	end
@@ -793,7 +830,6 @@ function MainMenu:_updateRooms(dt)
 	if self.resumeButton then
 		local offer = model:resumeOffer(now)
 		self.resumeButton.Visible = offer ~= nil
-		self.hubHint.Visible = offer == nil
 		if offer then
 			local caption = offer.travelling and "VOLVIENDO A TU PARTIDO..."
 				or string.format("VOLVER A TU PARTIDO · %d s", offer.seconds)
@@ -881,17 +917,25 @@ function MainMenu:_applyOrientation()
 	if portrait == self.portrait and short == self.short then return end
 	self.portrait = portrait
 	self.short = short
+	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
+	local gap = short and 6 or 14
+	local lift = short and 30 or 46
+	local dockHeight = short and 66 or 100
 	if portrait then
-		self.panel.Position = UDim2.fromScale(0.05, 0.56)
-		self.panel.Size = UDim2.fromScale(0.9, 0.46)
-	elseif short then
-		-- A phone held sideways: the card takes more of the height, below the header.
-		self.panel.Position = UDim2.fromScale(0.025, 0.575)
-		self.panel.Size = UDim2.fromScale(0.38, 0.76)
+		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
+		self.panel.Size = UDim2.fromScale(0.9, 0.13)
+		self.playDock.Size = UDim2.fromScale(0.72, 0.1)
 	else
-		self.panel.Position = UDim2.fromScale(0.025, 0.52)
-		self.panel.Size = UDim2.fromScale(0.34, 0.66)
+		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
+		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
+		self.playDock.Size = UDim2.fromScale(0.3, short and 0.17 or 0.16)
 	end
+	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
+	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
+	if self.resumeButton then
+		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))
+	end
+	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 52 or 68)))
 	if self.shopButton or self.settingsButton then
 		self:_layoutHubHeader(portrait)
 	end
@@ -900,8 +944,24 @@ end
 -- The brand panel slides in toward wherever the current orientation put it.
 function MainMenu:_enterHubPanel()
 	local goal = self.panel.Position
-	self.panel.Position = goal - UDim2.fromScale(0.02, 0)
+	self.panel.Position = goal - UDim2.fromScale(0.04, 0)
 	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+end
+
+-- The home page's own life: the button breathes and the number of players stays current.
+function MainMenu:_animateHome(now)
+	if self.page ~= "home" or not self.playPulse then
+		return
+	end
+	self.playPulse.Scale = 1 + math.sin(now * 2.6) * 0.025
+	if now >= (self.nextOnlineAt or 0) then
+		self.nextOnlineAt = now + 1
+		local count = #Players:GetPlayers()
+		local text = count == 1 and "●  1 jugador en línea" or string.format("●  %d jugadores en línea", count)
+		if self.playersOnline.Text ~= text then
+			self.playersOnline.Text = text
+		end
+	end
 end
 
 --[[
@@ -1272,6 +1332,7 @@ function MainMenu:update(dt)
 	end
 	local now = os.clock()
 	self:_applyOrientation()
+	self:_animateHome(now)
 	if self.pendingTeam and now - self.pendingSince > JOIN_TIMEOUT then
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end

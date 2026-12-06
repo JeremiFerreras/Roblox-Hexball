@@ -146,28 +146,40 @@ function Scenario.run(sim)
 		end)
 		sim:run(1.5)
 		sim:screenshot(viewer, "hub-inicio-" .. setup[1])
-		local card = sim:findGui(viewer, "HubBrandPanel")
+		local brand = sim:findGui(viewer, "HubBrandPanel")
 		local play = sim:findGui(viewer, "PlayButton")
-		local function inside(item)
-			local at, size, outerAt, outer = item.AbsolutePosition, item.AbsoluteSize, card.AbsolutePosition, card.AbsoluteSize
-			return at.X >= outerAt.X and at.Y >= outerAt.Y and at.X + size.X <= outerAt.X + outer.X
-				and at.Y + size.Y <= outerAt.Y + outer.Y
-		end
-		sim:check("hub gui: JUGAR sits inside the home card (" .. setup[1] .. ")", play.Parent == card and inside(play))
-		sim:check("hub gui: the card keeps to the left of the plaza (" .. setup[1] .. ")",
-			card.AbsolutePosition.X >= 0 and card.AbsolutePosition.X + card.AbsoluteSize.X <= setup[2][1] * 0.46,
-			tostring(card.AbsoluteSize.X))
-		sim:check("hub gui: JUGAR is big enough to press (" .. setup[1] .. ")", play.AbsoluteSize.Y >= 40,
-			tostring(play.AbsoluteSize.Y))
+		local online = sim:findGui(viewer, "PlayersOnline")
+		local width, height = setup[2][1], setup[2][2]
+		local at, size = play.AbsolutePosition, play.AbsoluteSize
+		sim:check("hub gui: JUGAR is centred at the bottom (" .. setup[1] .. ")",
+			math.abs(at.X + size.X / 2 - width / 2) < 4 and at.Y + size.Y / 2 > (height - 58) * 0.68,
+			string.format("%g %g %g %g", at.X, at.Y, size.X, size.Y))
+		sim:check("hub gui: JUGAR is big enough to press (" .. setup[1] .. ")", size.Y >= 48 and size.X >= 220,
+			string.format("%g x %g", size.X, size.Y))
+		sim:check("hub gui: title and JUGAR keep apart (" .. setup[1] .. ")",
+			brand.AbsolutePosition.Y + brand.AbsoluteSize.Y < at.Y)
+		sim:check("hub gui: the line of players sits under the button (" .. setup[1] .. ")",
+			online.AbsolutePosition.Y >= at.Y + size.Y - 2 and string.find(online.Text, "en línea") ~= nil, online.Text)
+		sim:check("hub gui: no walking hint is left (" .. setup[1] .. ")", sim:findGui(viewer, "HubSubtitle") == nil)
 		for _, item in ipairs(viewer.menu.home:GetDescendants()) do
 			if item:IsA("GuiObject") and item.Visible then
 				local at, size, color = item.AbsolutePosition, item.AbsoluteSize, item.BackgroundColor3
 				local hasText = item:IsA("TextLabel") or item:IsA("TextButton")
-				print(string.format("HUBGUI|%s|%.1f,%.1f,%.1f,%.1f|%d,%d,%d|%.2f|%d,%d,%d|%s", setup[1], at.X, at.Y,
-					size.X, size.Y, math.floor(color.R * 255), math.floor(color.G * 255), math.floor(color.B * 255),
-					item.BackgroundTransparency,
-					hasText and math.floor(item.TextColor3.R * 255) or 0, hasText and math.floor(item.TextColor3.G * 255) or 0,
-					hasText and math.floor(item.TextColor3.B * 255) or 0, hasText and string.gsub(item.Text, "\n", "\\n") or ""))
+				local corner = item:FindFirstChildOfClass("UICorner")
+				local stroke = item:FindFirstChildOfClass("UIStroke")
+				local limit = item:FindFirstChildOfClass("UITextSizeConstraint")
+				local function triple(value)
+					return string.format("%d,%d,%d", math.floor(value.R * 255), math.floor(value.G * 255), math.floor(value.B * 255))
+				end
+				-- name|box|fill|fill transparency|ink|corner|stroke|largest text|left aligned|text
+				print(string.format("HUBGUI|%s|%s|%.1f,%.1f,%.1f,%.1f|%s|%.2f|%s|%d|%s|%d|%d|%s", setup[1], item.Name, at.X, at.Y,
+					size.X, size.Y, triple(color), item.BackgroundTransparency,
+					hasText and triple(item.TextColor3) or "0,0,0", corner and corner.CornerRadius.Offset or 0,
+					stroke and string.format("%s,%g,%.2f,%s", triple(stroke.Color), stroke.Thickness, stroke.Transparency,
+						stroke.ApplyStrokeMode.Name) or "-",
+					limit and limit.MaxTextSize or 14,
+					hasText and item.TextXAlignment == sim.enum.TextXAlignment.Left and 1 or 0,
+					hasText and string.gsub(item.Text, "\n", "\\n") or ""))
 			end
 		end
 		sim:removePlayer(viewer)
