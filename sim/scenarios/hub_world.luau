@@ -187,6 +187,8 @@ function Scenario.run(sim)
 		local brand = sim:findGui(viewer, "HubBrandPanel")
 		local play = sim:findGui(viewer, "PlayButton")
 		local online = sim:findGui(viewer, "PlayersOnline")
+		local gestures = sim:findGui(viewer, "GesturesButton")
+		sim:check("hub gui: social emote entry is available (" .. setup[1] .. ")", gestures ~= nil)
 		local width, height = setup[2][1], setup[2][2]
 		local at, size = play.AbsolutePosition, play.AbsoluteSize
 		sim:check("hub gui: JUGAR is centred at the bottom (" .. setup[1] .. ")",
