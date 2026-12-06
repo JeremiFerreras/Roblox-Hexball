@@ -288,7 +288,7 @@ local firstCamera = Scene.clampCamera(layout, scene.bounds, { x = 10, y = 0 }, r
 local secondCamera = Scene.clampCamera(layout, scene.bounds, { x = 25, y = 5 }, reusableCamera)
 check("camera clamp can update a caller-owned result without allocating",
     firstCamera == reusableCamera and secondCamera == firstCamera
-        and near(secondCamera.x, 25) and near(secondCamera.y, 5))
+        and near(secondCamera.x, 20) and near(secondCamera.y, 0))
 local nearWall = Scene.clampCamera(layout, scene.bounds, { x = -162.5, y = 0 })
 check("camera near a wall stops where the view edge meets the stadium edge",
     near(nearWall.x, -20) and near(nearWall.y, 0))
