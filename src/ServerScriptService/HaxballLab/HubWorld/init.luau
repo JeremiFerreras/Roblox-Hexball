@@ -410,13 +410,18 @@ function HubWorld.getSpawnPosition(slot)
 end
 
 local function lightScene()
-	-- A late-afternoon neutral-green grade: readable, warm and deliberately unsaturated.
-	Lighting.ClockTime = 15.4
-	Lighting.Brightness = 2.2
-	Lighting.Ambient = rgb(82, 86, 78)
-	Lighting.OutdoorAmbient = rgb(148, 154, 138)
+	-- Warm late-afternoon sunlight with cooler fill in the shadows.
+	-- LightingStyle.Realistic is required for ShadowSoftness to affect shadow maps.
+	Lighting.ClockTime = 16.7
+	Lighting.Brightness = 2.4
+	Lighting.LightingStyle = Enum.LightingStyle.Realistic
+	Lighting.PrioritizeLightingQuality = true
+	Lighting.Ambient = rgb(74, 80, 91)
+	Lighting.OutdoorAmbient = rgb(142, 149, 158)
+	Lighting.ColorShift_Top = rgb(255, 235, 211)
+	Lighting.ColorShift_Bottom = rgb(175, 190, 210)
 	Lighting.GlobalShadows = true
-	Lighting.ShadowSoftness = 0.32
+	Lighting.ShadowSoftness = 0.22
 
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmosphere then
@@ -424,12 +429,12 @@ local function lightScene()
 		atmosphere.Name = "SimpleSoccerHubAtmosphere"
 		atmosphere.Parent = Lighting
 	end
-	atmosphere.Density = 0.16
+	atmosphere.Density = 0.18
 	atmosphere.Offset = 0.12
-	atmosphere.Color = rgb(198, 211, 190)
-	atmosphere.Decay = rgb(105, 119, 101)
-	atmosphere.Glare = 0.06
-	atmosphere.Haze = 0.65
+	atmosphere.Color = rgb(255, 224, 194)
+	atmosphere.Decay = rgb(112, 128, 158)
+	atmosphere.Glare = 0.22
+	atmosphere.Haze = 0.9
 end
 
 function HubWorld.build()

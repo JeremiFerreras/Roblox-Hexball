@@ -19,36 +19,48 @@ local function walking(player)
 	return nil
 end
 
-function HubPresentation:_attachVisualEffects(camera)
-	if not camera or self.visualCamera == camera then
-		return
-	end
+function HubPresentation:_clearVisualEffects()
 	for _, effect in ipairs(self.visualEffects) do
 		if effect.Parent then
 			effect:Destroy()
 		end
 	end
 	table.clear(self.visualEffects)
+	self.visualCamera = nil
+end
+
+function HubPresentation:_attachVisualEffects(camera)
+	if not camera or self.visualCamera == camera then
+		return
+	end
+	self:_clearVisualEffects()
 	self.visualCamera = camera
 
 	-- Roblox has no user-installed desktop shader pipeline. These native, per-camera effects
 	-- provide a restrained warm grade without changing GUI colours or the 2D match renderer.
 	local grade = Instance.new("ColorCorrectionEffect")
 	grade.Name = "SimpleSoccerHubColorGrade"
-	grade.Brightness = 0.01
-	grade.Contrast = 0.055
-	grade.Saturation = -0.08
-	grade.TintColor = Color3.fromRGB(255, 249, 237)
+	grade.Brightness = 0
+	grade.Contrast = 0.12
+	grade.Saturation = 0.08
+	grade.TintColor = Color3.fromRGB(255, 242, 225)
 	grade.Parent = camera
 	self.visualEffects[#self.visualEffects + 1] = grade
 
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name = "SimpleSoccerHubBloom"
-	bloom.Intensity = 0.12
-	bloom.Size = 24
-	bloom.Threshold = 1.35
+	bloom.Intensity = 0.16
+	bloom.Size = 30
+	bloom.Threshold = 1.25
 	bloom.Parent = camera
 	self.visualEffects[#self.visualEffects + 1] = bloom
+
+	local sunRays = Instance.new("SunRaysEffect")
+	sunRays.Name = "SimpleSoccerHubSunRays"
+	sunRays.Intensity = 0.08
+	sunRays.Spread = 0.78
+	sunRays.Parent = camera
+	self.visualEffects[#self.visualEffects + 1] = sunRays
 end
 
 function HubPresentation.new(runService, world, player)
@@ -123,6 +135,9 @@ function HubPresentation:setActive(active)
 	if wanted and not self.active then
 		-- Back from a match: show the plaza again.
 		self.presenting = true
+	elseif not wanted and self.active then
+		-- Do not leave Hub post-processing attached to the camera during the 2D match.
+		self:_clearVisualEffects()
 	end
 	self.active = wanted
 end
@@ -132,13 +147,7 @@ function HubPresentation:Destroy()
 		self.connection:Disconnect()
 		self.connection = nil
 	end
-	for _, effect in ipairs(self.visualEffects) do
-		if effect.Parent then
-			effect:Destroy()
-		end
-	end
-	table.clear(self.visualEffects)
-	self.visualCamera = nil
+	self:_clearVisualEffects()
 	table.clear(self.entries)
 end
 

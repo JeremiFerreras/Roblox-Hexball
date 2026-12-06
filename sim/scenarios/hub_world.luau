@@ -167,14 +167,30 @@ function Scenario.run(sim)
 	local camera = runner.service("Workspace").CurrentCamera
 	local grade = camera and camera:FindFirstChildOfClass("ColorCorrectionEffect")
 	local bloom = camera and camera:FindFirstChildOfClass("BloomEffect")
-	local atmosphere = sim.server.service("Lighting"):FindFirstChildOfClass("Atmosphere")
-	sim:check("hub: local colour grade is attached to the camera",
-		grade ~= nil and grade.Saturation < 0 and grade.Contrast > 0)
-	sim:check("hub: subtle bloom is attached to the camera",
-		bloom ~= nil and bloom.Intensity > 0 and bloom.Intensity <= 0.2)
-	sim:check("hub: soft atmosphere is installed on Lighting",
-		atmosphere ~= nil and atmosphere.Density > 0 and atmosphere.Density <= 0.2
-			and atmosphere.Haze > 0 and atmosphere.Haze < 1)
+	local sunRays = camera and camera:FindFirstChildOfClass("SunRaysEffect")
+	local lighting = sim.server.service("Lighting")
+	local atmosphere = lighting:FindFirstChildOfClass("Atmosphere")
+	sim:check("hub: warm cinematic colour grade is attached to the camera",
+		grade ~= nil and grade.Saturation >= 0 and grade.Saturation <= 0.1
+			and grade.Contrast >= 0.1 and grade.Contrast <= 0.15)
+	sim:check("hub: bloom stays restrained",
+		bloom ~= nil and bloom.Intensity >= 0.1 and bloom.Intensity <= 0.2
+			and bloom.Threshold >= 1.1)
+	sim:check("hub: sunlight rays are enabled with a low intensity",
+		sunRays ~= nil and sunRays.Intensity >= 0.05 and sunRays.Intensity <= 0.1
+			and sunRays.Spread >= 0.7 and sunRays.Spread <= 0.8)
+	sim:check("hub: Realistic Lighting enables the intended shadow path",
+		lighting.LightingStyle.Name == "Realistic" and lighting.GlobalShadows == true
+			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25
+			and lighting.PrioritizeLightingQuality == true)
+	sim:check("hub: late-afternoon warm light has cool shadow fill",
+		lighting.ClockTime >= 16 and lighting.ClockTime <= 17
+			and lighting.ColorShift_Top.R > lighting.ColorShift_Top.B
+			and lighting.ColorShift_Bottom.B > lighting.ColorShift_Bottom.R)
+	sim:check("hub: warm atmosphere adds a controlled sun haze",
+		atmosphere ~= nil and atmosphere.Density >= 0.15 and atmosphere.Density <= 0.2
+			and atmosphere.Glare > 0.15 and atmosphere.Glare <= 0.3
+			and atmosphere.Haze >= 0.8 and atmosphere.Haze <= 1.0)
 	sim:check("hub: a presentation camera frames the plaza",
 		camera ~= nil and camera.CameraType == sim.enum.CameraType.Scriptable and camera.CFrame ~= nil
 			and camera.CFrame.LookVector.Z < -0.8 and camera.CFrame.LookVector.Y < -0.2)

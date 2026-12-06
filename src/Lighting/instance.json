@@ -78,19 +78,19 @@
             {
               "tag": "R",
               "attributes": {},
-              "text": "0",
+              "text": "0.68627453",
               "children": []
             },
             {
               "tag": "G",
               "attributes": {},
-              "text": "0",
+              "text": "0.74509805",
               "children": []
             },
             {
               "tag": "B",
               "attributes": {},
-              "text": "0",
+              "text": "0.82352942",
               "children": []
             }
           ]
@@ -105,19 +105,19 @@
             {
               "tag": "R",
               "attributes": {},
-              "text": "0",
+              "text": "1",
               "children": []
             },
             {
               "tag": "G",
               "attributes": {},
-              "text": "0",
+              "text": "0.92156863",
               "children": []
             },
             {
               "tag": "B",
               "attributes": {},
-              "text": "0",
+              "text": "0.82745099",
               "children": []
             }
           ]
@@ -226,7 +226,7 @@
           "attributes": {
             "name": "LightingStyle"
           },
-          "text": "1",
+          "text": "0",
           "children": []
         },
         {
@@ -293,7 +293,7 @@
           "attributes": {
             "name": "ShadowSoftness"
           },
-          "text": "0.2",
+          "text": "0.22",
           "children": []
         },
         {
@@ -325,7 +325,7 @@
           "attributes": {
             "name": "TimeOfDay"
           },
-          "text": "14:30:00",
+          "text": "16:42:00",
           "children": []
         },
         {

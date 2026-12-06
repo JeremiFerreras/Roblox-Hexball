@@ -25,6 +25,8 @@ function Classes.build(types, enum)
 	class("Lighting", "Instance", {
 		ClockTime = 14, Brightness = 2, Ambient = Color3.new(0, 0, 0),
 		OutdoorAmbient = Color3.fromRGB(70, 70, 70), GlobalShadows = true, ShadowSoftness = 0.2,
+		LightingStyle = enum.LightingStyle.Soft, PrioritizeLightingQuality = true,
+		ColorShift_Top = Color3.new(0, 0, 0), ColorShift_Bottom = Color3.new(0, 0, 0),
 	})
 	class("Camera", "Instance", {
 		CameraType = enum.CameraType.Custom, CameraSubject = NONE, CFrame = NONE, FieldOfView = 70,
