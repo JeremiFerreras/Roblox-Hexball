@@ -2062,7 +2062,9 @@ roomClient.resetStream = function()
 end
 
 returnToLobby = function(result)
-	if ownSlot == nil and mainMenu then
+	-- A roster snapshot can clear ownSlot just before the reliable matchLeft control arrives.
+	-- Keep accepting the server's exit acknowledgement while the match HUD is still active.
+	if ownSlot == nil and mainMenu and (not matchHud or not matchHud.Enabled) then
 		return
 	end
 	local watched = roomClient.watching
