@@ -178,6 +178,34 @@ local function buildPitch(hub)
 	column(pitch, "CenterSpot", 0, FLOOR_TOP + 0.17, 0, 1.4, 0.08, C.line)
 end
 
+local function buildPracticeBall(hub)
+	local ball = Instance.new("Part")
+	ball.Name = "PracticeBall"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(2.6, 2.6, 2.6)
+	ball.Position = Vector3.new(0, FLOOR_TOP + 1.32, 0)
+	ball.Color = C.line
+	ball.Material = Enum.Material.SmoothPlastic
+	ball.Anchored = false
+	ball.CanCollide = true
+	ball.CanTouch = false
+	ball.CanQuery = true
+	ball.CastShadow = true
+	ball.TopSurface = Enum.SurfaceType.Smooth
+	ball.BottomSurface = Enum.SurfaceType.Smooth
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "KickPrompt"
+	prompt.ActionText = "PATEAR"
+	prompt.ObjectText = "BALÓN DE PRÁCTICA"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 8
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = ball
+	ball.Parent = hub
+	return ball
+end
+
 local function buildGoal(hub, name, sign, color)
 	local goal = folder(hub, name)
 	local mouth = sign * (PITCH_HALF_Z - 1)
@@ -407,6 +435,7 @@ function HubWorld.build()
 	buildPaving(hub)
 	buildBoundary(hub)
 	buildPitch(hub)
+	buildPracticeBall(hub)
 	buildGoal(hub, "NorthGoal", -1, C.gold)
 	buildGoal(hub, "SouthGoal", 1, C.gold)
 	buildGrandstand(hub, "RedStand", -1, C.red)
