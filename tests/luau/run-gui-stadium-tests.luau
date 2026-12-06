@@ -1077,14 +1077,16 @@ local thumbnailCosmeticCount = 0
 local thumbnailCulledParts = 0
 for id in pairs(CosmeticArt.Parts) do
     local thumbnail = fakeNode("Frame")
+    local thumbnailPixelSize = 13
     thumbnail.AbsoluteSize = { X = 0, Y = 0 }
-    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5, 13)
+    CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5, thumbnailPixelSize)
     local drawn = 0
     for _, child in ipairs(thumbnail.Children) do
         if child.Name == "CosmeticPart" and not child.Destroyed then
             drawn += 1
-            local pixelWidth = child.Size.ScaleX * thumbnail.AbsoluteSize.X
-            local pixelHeight = child.Size.ScaleY * thumbnail.AbsoluteSize.Y
+            -- AbsoluteSize intentionally remains zero here; use the supplied construction fallback.
+            local pixelWidth = child.Size.ScaleX * thumbnailPixelSize
+            local pixelHeight = child.Size.ScaleY * thumbnailPixelSize
             if pixelWidth < 0.5 or pixelHeight < 0.5 then
                 thumbnailsRenderable = false
             end
