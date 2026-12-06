@@ -166,3 +166,10 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
+
+## Optimización: auditoría de teletransportes y lentitud (2026-12-06)
+
+- Corregido: el rastro de la pelota guardaba cachés como campos de un Frame (lanza error en Roblox); ahora vive en `trailCache`.
+- Optimizado: la IA de bots ya no simula 48 pasos del motor cuando la pelota está quieta.
+- Revisado sin hallar defecto: servidor y predicción usan la misma configuración de substeps continuos; los efectos del HUB se destruyen al entrar a partida; el coste de servidor medido en el simulador es < 0,4 ms por frame.
+- Pendiente de medir en Studio/servidor real: FPS, ping y Stats (Network → Data Ping, Heartbeat) durante un partido con bots.
