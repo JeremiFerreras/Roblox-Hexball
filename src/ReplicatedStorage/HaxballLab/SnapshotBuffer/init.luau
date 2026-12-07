@@ -3,7 +3,9 @@ local SnapshotBuffer = {}
 SnapshotBuffer.__index = SnapshotBuffer
 
 local RATE = 60
-local MIN_DELAY = 2
+-- 3 ticks (50 ms) of buffer: the stream is 30 Hz (2-tick gaps), so a 2-tick delay left no slack and
+-- any late packet froze the ball for a few frames.
+local MIN_DELAY = 3
 local MAX_DELAY = 8
 local CAPACITY = 32
 local EPSILON = 1e-6
