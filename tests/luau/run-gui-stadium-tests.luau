@@ -970,6 +970,23 @@ trailRenderer.fitWholePitch = true
 trailRenderer:render(MenuPreview.sample(first, 2), { x = 0, y = 0 })
 check("spectator view fits the whole stadium", near(trailRenderer.lastScale, math.min(1280 / 840, 720 / 400)))
 check("spectator view draws the ball trail", trailRenderer.trailTokens ~= nil and #trailRenderer.trailTokens > 0)
+local firstTrailToken = trailRenderer.trailTokens[1]
+local firstTrailState = trailRenderer.trailTokenState[1]
+check("ball trail render caches are kept outside Roblox Frame instances",
+    firstTrailState ~= nil and type(firstTrailState.diameter) == "number"
+        and type(firstTrailState.transparency) == "number"
+        and firstTrailToken.diameter == nil and firstTrailToken.transparency == nil)
+local emptyTrailPose = MenuPreview.sample(first, 2)
+emptyTrailPose.trail = nil
+trailRenderer:render(emptyTrailPose, { x = 0, y = 0 })
+local trailCleared = true
+for _, trailToken in ipairs(trailRenderer.trailTokens) do
+    if trailToken.Visible then
+        trailCleared = false
+        break
+    end
+end
+check("ball trail hides pooled tokens when a later frame has no trail", trailCleared)
 trailRenderer:destroy()
 
 -- The showcase physics is sealed: rewriting the live physics must not move a single disc in a demo.
@@ -1057,6 +1074,42 @@ check("taking the cosmetic off clears it", countParts(cosmeticToken.cosmeticHold
 local partCount = countParts(cosmeticToken.cosmeticHolder)
 cosmeticRenderer:render(cosmeticFrame("nonsense", false), { x = 0, y = 0 })
 check("an unknown cosmetic id draws nothing", countParts(cosmeticToken.cosmeticHolder) == partCount)
+
+-- Tiny 13 px shop discs should not allocate decorative layers that render below half a pixel.
+-- ShopPanel's UIScale is applied after its rows are built. Exercise both an unmeasured holder
+-- and the misleading non-zero pre-fit size so the minimum 0.4 scale is always respected.
+local thumbnailsRenderable = true
+local thumbnailsKeepVisibleArt = true
+local thumbnailCosmeticCount = 0
+local thumbnailCulledParts = 0
+for _, absoluteSize in ipairs({ { X = 0, Y = 0 }, { X = 13, Y = 13 } }) do
+    for id in pairs(CosmeticArt.Parts) do
+        local thumbnail = fakeNode("Frame")
+        local thumbnailPixelSize = 13 * 0.4
+        thumbnail.AbsoluteSize = absoluteSize
+        CosmeticArt.apply(fakeUI, thumbnail, id, 4, 0.5, thumbnailPixelSize)
+        local drawn = 0
+        for _, child in ipairs(thumbnail.Children) do
+            if child.Name == "CosmeticPart" and not child.Destroyed then
+                drawn += 1
+                -- The supplied conservative size already includes ShopPanel.Fit's minimum UIScale.
+                local pixelWidth = child.Size.ScaleX * thumbnailPixelSize
+                local pixelHeight = child.Size.ScaleY * thumbnailPixelSize
+                if pixelWidth < 0.5 or pixelHeight < 0.5 then
+                    thumbnailsRenderable = false
+                end
+            end
+        end
+        if drawn == 0 then
+            thumbnailsKeepVisibleArt = false
+        end
+        thumbnailCulledParts += CosmeticArt.frameCount(id) - drawn
+        thumbnailCosmeticCount += 1
+    end
+end
+check("shop thumbnails omit sub-pixel layers before and after UIScale measurement",
+    thumbnailsRenderable and thumbnailsKeepVisibleArt and thumbnailCosmeticCount == 44
+        and thumbnailCulledParts > 0)
 Renderer.CosmeticArt = nil
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))

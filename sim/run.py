@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--luau", default=os.environ.get("LUAU", "luau -O2"), help="Luau interpreter command")
     parser.add_argument("--src", default=str(ROOT / "src"))
     parser.add_argument("--out", default=str(ROOT / "build/sim"))
-    parser.add_argument("--timeout", type=int, default=900, help="seconds per scenario")
+    parser.add_argument("--timeout", type=int, default=180, help="maximum seconds per scenario before a diagnostic timeout")
     parser.add_argument("--no-render", action="store_true", help="skip screenshots and videos")
     args = parser.parse_args()
 

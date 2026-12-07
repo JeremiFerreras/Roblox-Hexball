@@ -74,6 +74,10 @@ on:
       - "AI-workspace-simulation"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -153,6 +157,9 @@ jobs:
           hub_server = Path("src/ServerScriptService/HaxballLab/HubServer/init.server.luau").read_text()
           hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
           players_config = json.loads(Path("src/Players/instance.json").read_text())
+          lighting_config = json.loads(Path("src/Lighting/instance.json").read_text())
+          lighting_properties = next(field["children"] for field in lighting_config["fields"] if field["tag"] == "Properties")
+          lighting_values = {prop["attributes"].get("name"): prop.get("text") for prop in lighting_properties}
           assert "local studsPerUnit = StadiumProfile2D.Presentation.studsPerUnit" in client
           assert "SCALE\n)" not in client, "undefined legacy SCALE format argument remains"
           for remote in ("snapshotRemote.OnClientEvent:Connect", "stateStream.OnClientEvent:Connect", "controlRemote.OnClientEvent:Connect"):
@@ -269,14 +276,22 @@ jobs:
           player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
           assert player_values.get("MaxPlayersInternal") == "28"
           assert player_values.get("PreferredPlayersInternal") == "28"
-          assert "LoadCharacterAsync" in hub_server
+          assert "player:LoadCharacterAsync()" in hub_server
+          assert "LoadCharacterWithAvatarRulesAsync" not in hub_server
+          assert "HumanoidRootPart" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
+          # LightingStyle and PrioritizeLightingQuality are serialized in the place, not assigned
+          # by runtime Luau (Roblox guards these writes with PluginOrOpenCloud).
+          assert lighting_values.get("LightingStyle") == "0", "Lighting must be authored as Realistic in Studio"
+          assert lighting_values.get("PrioritizeLightingQuality") == "true"
+          assert "Lighting.LightingStyle =" not in hub_world
+          assert "Lighting.PrioritizeLightingQuality =" not in hub_world
           assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
           assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
-          menu_start = main_menu.index("function MainMenu.new")
-          menu_constructor = main_menu[menu_start:main_menu.index("\nfunction MainMenu", menu_start + 10)]
+          menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_startShowcase()" not in menu_constructor
-          print("PASS: 28-player cap, R15 PlayerChoice, stadium plaza and smooth Hub motion")
+          assert "self:_buildLobby()" in menu_constructor, "the returned lobby page must be constructed with the Hub menu"
+          assert "self:_startShowcase()" not in menu_constructor, "the showcase must not start from the menu"
+          print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
 

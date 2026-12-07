@@ -78,6 +78,13 @@ function Scenario.run(sim)
 				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
 				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
 		end
+		local matchHud = sim:findGui(watcher, "SimpleSoccerHUD")
+		sim:check("visual: the match HUD is hidden during the intermission",
+			matchHud ~= nil and matchHud.Enabled == false)
+		local lobbyView = sim:findGui(watcher, "LobbyRoomView")
+		local practiceBall = lobbyView and lobbyView:FindFirstChild("Ball", true)
+		sim:check("visual: the shared waiting room keeps its practice ball visible",
+			practiceBall ~= nil and practiceBall.Visible == true)
 		-- The waiting room has its own ball on its own pitch; the match pitch must not show one.
 		local matchBallShown = false
 		for _, inst in ipairs(watcher.playerGui:GetDescendants()) do

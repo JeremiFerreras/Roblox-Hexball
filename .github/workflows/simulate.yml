@@ -15,6 +15,10 @@ on:
         required: false
         default: ""
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -74,12 +78,24 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a chosen <<< "${SCENARIOS:-}"
-          python sim/run.py "${chosen[@]}"
+          # A stalled scenario must fail fast instead of holding the whole CI run for three minutes.
+          python sim/run.py --timeout 60 "${chosen[@]}"
 
       - name: Print the Hub geometry
         if: ${{ !cancelled() }}
         shell: bash
         run: grep -h -E '^HUB(PART|GUI)' build/sim/hub_world.log || true
+
+      - name: Record simulation provenance
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "## Simulation source"
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Trigger: \`${GITHUB_EVENT_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate the emulation against the Roblox API
         if: ${{ success() }}

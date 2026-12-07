@@ -8,26 +8,34 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local solidNames = {}
-	for name in ("HubFloor Wall Barrier Step Planter Bench BenchBack BenchLeg Seat SeatBack Rail Screen BackBar BackNet BackWall "
-		.. "SideNet TopNet Crossbar RedTrim BlueTrim TopTrim BottomTrim BallRackBase BallRackEnd BallRackOuterRail "
-		.. "Post BackPost RoofPost Base Leg Pole Trunk PracticeBall RackBall TrainingPylon"):gmatch("%S+") do
-		solidNames[name] = true
-	end
-	-- Loose training equipment is simulated by the server; everything else is fixed scenery.
+	local solidNames = {
+		HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true,
+		Bench = true, BenchBack = true, BenchLeg = true,
+		Post = true, BackPost = true, SideNet = true, Rail = true, Crossbar = true, BackBar = true,
+		BackNet = true, TopNet = true,
+		Seat = true, SeatBack = true, BackWall = true, RoofPost = true,
+		Leg = true, Screen = true, TopTrim = true, BottomTrim = true, RedTrim = true, BlueTrim = true,
+		Base = true, Pole = true, Trunk = true,
+		BallRackBase = true, BallRackOuterRail = true, BallRackEnd = true,
+		PracticeBall = true, RackBall = true, TrainingPylon = true,
+	}
 	local dynamicNames = { PracticeBall = true, RackBall = true, TrainingPylon = true }
-	local parts, all = 0, {}
+	local parts, all, dynamicParts = 0, {}, 0
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
 			parts += 1
 			all[#all + 1] = item
-			sim:check("hub: scenery is anchored; practice and training equipment is dynamic",
-				item.Anchored == (dynamicNames[item.Name] ~= true), item.Name)
-			sim:check("hub: only the floor, walls, stands, planters and benches collide",
+			local isDynamic = dynamicNames[item.Name] == true
+			if isDynamic then dynamicParts += 1 end
+			sim:check("hub: scenery is anchored while loose props stay dynamic",
+				item.Anchored == (not isDynamic), item.Name)
+			sim:check("hub: structural objects and loose props collide with players",
 				item.CanCollide == (solidNames[item.Name] == true), item.Name)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)
 		end
 	end
+	sim:check("hub: server-physics props are present", dynamicParts == 13, "dynamic=" .. tostring(dynamicParts))
+	sim:check("hub: geometry version includes physical lobby props", hub:GetAttribute("HubGeometryVersion") == 4)
 	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 440, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
 	for _, item in ipairs(all) do
@@ -51,11 +59,24 @@ function Scenario.run(sim)
 	sim:check("hub: the floor that collides is the visible plaza",
 		floor ~= nil and floor.Transparency == 0 and floor.Size.X >= 100 and floor.Size.Z >= 100
 			and floor.Position.Y + floor.Size.Y / 2 == 2)
-	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary" }) do
+	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary", "TrainingEquipment" }) do
 		sim:check("hub: plaza has its " .. name, hub:FindFirstChild(name) ~= nil)
 	end
 	local practiceBall = hub:FindFirstChild("PracticeBall")
 	local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
+	local equipment = hub:FindFirstChild("TrainingEquipment")
+	local rackBallCount, pylonCount = 0, 0
+	if equipment then
+		for _, item in ipairs(equipment:GetDescendants()) do
+			if item.Name == "RackBall" then rackBallCount += 1 end
+			if item.Name == "TrainingPylon" then pylonCount += 1 end
+		end
+	end
+	sim:check("hub: red and blue ball racks exist",
+		equipment ~= nil and equipment:FindFirstChild("RedBallRack") ~= nil
+			and equipment:FindFirstChild("BlueBallRack") ~= nil)
+	sim:check("hub: six movable rack balls are available", rackBallCount == 6, tostring(rackBallCount))
+	sim:check("hub: six knockable training pylons are available", pylonCount == 6, tostring(pylonCount))
 	sim:check("hub: practice ball is physical but separate from match physics",
 		practiceBall ~= nil and practiceBall.Anchored == false and practiceBall.CanCollide == true
 			and practiceBall.CanTouch == false and practiceBall.Shape == sim.enum.PartType.Ball)
@@ -125,7 +146,14 @@ function Scenario.run(sim)
 	local runner = sim:addPlayer("HubRunner")
 	sim:run(0.8)
 	local character = runner.serverPlayer.Character
+	local resetSettings = sim.system.record(runner.service("StarterGui")).world.coreSettings
+	sim:check("hub: Roblox reset is disabled after the main client initializes",
+		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+	sim:check("hub: automatic character loading is disabled", sim.server.service("Players").CharacterAutoLoads == false)
 	sim:check("hub: server creates the avatar", character ~= nil)
+	sim:check("hub: server confirms the character is fully prepared",
+		runner.serverPlayer:GetAttribute("SimpleSoccerHubCharacterReady") == true
+			and runner.serverPlayer:GetAttribute("SimpleSoccerHubCharacterError") == nil)
 	if character then
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		local root = character:FindFirstChild("HumanoidRootPart")
@@ -146,12 +174,25 @@ function Scenario.run(sim)
 		local originalAnchored = root and root.Anchored
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", true)
 		sim:run(0.15)
+		local latePart = sim.system.create(runner, "Part", "LateAccessoryPart")
+		latePart.Transparency = 0.25
+		latePart.CanCollide = true
+		latePart.Anchored = false
+		latePart.Parent = character
+		sim:run(0.05)
+		sim:check("hub: newly added avatar parts are hidden without rescanning the rig",
+			latePart.Transparency == 1 and latePart.CanCollide == false)
 		sim:check("hub: player avatar remains loaded during a 2D match",
 			runner.serverPlayer.Character == character and root ~= nil and root.Parent == character)
 		sim:check("hub: avatar is hidden and frozen during the match",
 			root ~= nil and root.Transparency == 1 and root.Anchored == true and root.CanCollide == false)
+		sim:check("hub: Roblox reset remains disabled during a 2D match",
+			resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", nil)
 		sim:run(0.15)
+		sim:check("hub: newly added avatar parts restore their original properties",
+			latePart.Transparency == 0.25 and latePart.CanCollide == true and latePart.Anchored == false)
 		sim:check("hub: avatar is restored when returning to the Hub",
 			root ~= nil and root.Transparency == originalTransparency
 				and root.Anchored == originalAnchored)
@@ -186,9 +227,10 @@ function Scenario.run(sim)
 	sim:check("hub: sunlight rays are enabled with a low intensity",
 		sunRays ~= nil and sunRays.Intensity >= 0.05 and sunRays.Intensity <= 0.1
 			and sunRays.Spread >= 0.7 and sunRays.Spread <= 0.8)
-	sim:check("hub: shadows are on with soft edges (LightingStyle is never written by scripts)",
-		lighting.GlobalShadows == true
-			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25)
+	sim:check("hub: place-authored Realistic Lighting enables the intended shadow path",
+		lighting.LightingStyle.Name == "Realistic" and lighting.GlobalShadows == true
+			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25
+			and lighting.PrioritizeLightingQuality == true)
 	sim:check("hub: late-afternoon warm light has cool shadow fill",
 		lighting.ClockTime >= 16 and lighting.ClockTime <= 17
 			and lighting.ColorShift_Top.R > lighting.ColorShift_Top.B
@@ -206,7 +248,11 @@ function Scenario.run(sim)
 	walker.Parent = avatar
 	avatar.Parent = runner.service("Workspace")
 	sim.system.setProperty(localPlayer, "Character", avatar)
-	sim:run(0.3)
+	sim:fireOn(localPlayer, "CharacterAdded", avatar)
+	sim:run(0.05)
+	sim:check("hub: reset remains disabled after every character spawn",
+		resetSettings ~= nil and resetSettings.ResetButtonCallback == false)
+	sim:run(0.25)
 	sim:check("hub: standing still keeps the presentation camera",
 		camera.CameraType == sim.enum.CameraType.Scriptable)
 	sim.system.setProperty(walker, "MoveDirection", sim.types.Vector3.new(0, 0, -1))

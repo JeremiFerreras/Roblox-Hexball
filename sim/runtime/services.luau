@@ -371,6 +371,21 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 		end,
 	}
+	local function loadPlayerCharacter(self)
+		local world = record(self).world
+		local character = system.create(world, "Model", self.Name .. "Character")
+		local root = system.create(world, "Part", "HumanoidRootPart")
+		root.Size = types.Vector3.new(2, 2, 1)
+		root.Anchored = false
+		root.Parent = character
+		local humanoid = system.create(world, "Humanoid", "Humanoid")
+		humanoid.Parent = character
+		character:SetAttribute("SimulationAvatarRig", "R15")
+		character.Parent = world.service("Workspace")
+		system.setProperty(self, "Character", character)
+		system.fire(self, "CharacterAdded", character)
+		return character
+	end
 	methods.Player = {
 		-- Friendships are set by a scenario: world.friends["<userId>:<otherUserId>"] = true.
 		IsFriendsWith = function(self, userId)
@@ -382,33 +397,14 @@ function Services.install(system, types, enum, scheduler, layout)
 			world.kicks = world.kicks or {}
 			table.insert(world.kicks, { userId = self.UserId, message = message })
 		end,
+		LoadCharacterAsync = loadPlayerCharacter,
+		-- Kept for older scenarios; the game server now uses the standard API.
 		LoadCharacterWithAvatarRulesAsync = function(self, rules)
 			assert(type(rules) == "table" and type(rules.AvatarRules) == "table"
 				and type(rules.AvatarRules.AvatarAnimationRules) == "table",
 				"LoadCharacterWithAvatarRulesAsync expects an AvatarRules tree")
-			return methods.Player.LoadCharacterAsync(self)
+			return loadPlayerCharacter(self)
 		end,
-		-- The standard manual-spawn API (CharacterAutoLoads = false). Builds the same R15 stand-in.
-		LoadCharacterAsync = function(self)
-			local world = record(self).world
-			local character = system.create(world, "Model", self.Name .. "Character")
-			local root = system.create(world, "Part", "HumanoidRootPart")
-			root.Size = types.Vector3.new(2, 2, 1)
-			root.Anchored = false
-			root.Parent = character
-			local humanoid = system.create(world, "Humanoid", "Humanoid")
-			humanoid.Parent = character
-			character:SetAttribute("SimulationAvatarRig", "R15")
-			character.Parent = world.service("Workspace")
-			system.setProperty(self, "Character", character)
-			system.fire(self, "CharacterAdded", character)
-			return character
-		end,
-	}
-	methods.StarterGui = {
-		-- Core GUI toggles are cosmetic; the simulator accepts and ignores them.
-		SetCore = function() end,
-		SetCoreGuiEnabled = function() end,
 	}
 	local guidSequence = 0
 	methods.HttpService = {
@@ -592,6 +588,15 @@ function Services.install(system, types, enum, scheduler, layout)
 				end
 			end
 			return nil
+		end,
+	}
+	methods.StarterGui = {
+		SetCore = function(self, key, value)
+			assert(key == "ResetButtonCallback", "StarterGui:SetCore key is not modelled")
+			assert(value == false, "simulator only models disabling the reset button")
+			local world = record(self).world
+			world.coreSettings = world.coreSettings or {}
+			world.coreSettings[key] = value
 		end,
 	}
 	methods.BindableFunction = {

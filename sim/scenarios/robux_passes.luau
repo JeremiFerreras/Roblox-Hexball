@@ -55,13 +55,22 @@ function Scenario.run(sim)
 	local ana = enter("Ana", { userId = 7001 })
 	sim:check("passes: a pass bought before is delivered on entering", owns(ana, "headband") and money(ana) == 0
 		and ana.serverPlayer:GetAttribute("SimpleSoccerCosmetic") == "")
+	sim:check("shop: early startup replies do not force-build the lazy 1,300-instance window",
+		sim:findGui(ana, "SimpleSoccerShop") == nil)
 
 	-- The shop, with buttons.
 	sim:tap(ana, ana.menu.shopButton)
 	sim:run(1)
+	local shopGui = sim:findGui(ana, "SimpleSoccerShop")
+	sim:check("shop: first open builds and enables the deferred window",
+		shopGui ~= nil and shopGui.Enabled)
 	local row = sim:findGui(ana, "Row_sprout")
 	sim:tap(ana, row:FindFirstChild("Hit"))
 	sim:run(1)
+	local previewNotice = sim:findGui(ana, "Notice")
+	sim:check("shop: cosmetic preview stays available",
+		previewNotice ~= nil and previewNotice.Text == "",
+		previewNotice and previewNotice.Text or "missing preview notice")
 	local robux = sim:findGui(ana, "RobuxButton")
 	sim:screenshot(ana, "01-tienda-robux")
 	sim:check("shop: a cosmetic not owned shows its Robux price", robux.Visible and string.find(robux.Text, "25") ~= nil,

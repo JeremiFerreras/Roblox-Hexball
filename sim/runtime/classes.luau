@@ -25,7 +25,7 @@ function Classes.build(types, enum)
 	class("Lighting", "Instance", {
 		ClockTime = 14, Brightness = 2, Ambient = Color3.new(0, 0, 0),
 		OutdoorAmbient = Color3.fromRGB(70, 70, 70), GlobalShadows = true, ShadowSoftness = 0.2,
-		LightingStyle = enum.LightingStyle.Soft, PrioritizeLightingQuality = true,
+		LightingStyle = enum.LightingStyle.Realistic, PrioritizeLightingQuality = true,
 		ColorShift_Top = Color3.new(0, 0, 0), ColorShift_Bottom = Color3.new(0, 0, 0),
 	})
 	class("Camera", "Instance", {
@@ -80,10 +80,10 @@ function Classes.build(types, enum)
 		{ "TouchStarted", "TouchMoved", "TouchEnded", "InputBegan", "InputChanged", "InputEnded",
 			"WindowFocused", "WindowFocusReleased", "LastInputTypeChanged" })
 	class("GuiService", "Instance")
+	class("StarterGui", "Instance")
 	class("TextService", "Instance")
 	class("ContentProvider", "Instance")
 	class("SoundService", "Instance")
-	class("StarterGui", "Instance")
 	class("SoundGroup", "Instance", { Volume = 0.5 })
 	class("Sound", "Instance", {
 		SoundId = "", Volume = 0.5, Looped = false, PlaybackSpeed = 1, PlaybackRegionsEnabled = false,

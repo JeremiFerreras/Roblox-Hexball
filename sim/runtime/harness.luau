@@ -731,7 +731,10 @@ end
 function Harness:audit()
 	for _, client in ipairs(self.clients) do
 		local state = client.state
-		local hud = client.joined and self:findGui(client, "RedScore")
+		local matchHud = self:findGui(client, "SimpleSoccerHUD")
+		-- The match scoreboard is intentionally disabled while the shared intermission room is shown.
+		-- Auditing its retained TextLabels there compares an invisible, frozen HUD with the next state.
+		local hud = client.joined and matchHud and matchHud.Enabled == true and self:findGui(client, "RedScore")
 		if state and hud and self:isShown(hud) and self:findGui(client, "SimpleSoccerMainMenu") == nil then
 			local red = tonumber(string.match(hud.Text, "(%d+)%s*$"))
 			local blue = tonumber(string.match(self:findGui(client, "BlueScore").Text, "^%s*(%d+)"))
@@ -878,6 +881,14 @@ function Harness:finish()
 			self:metric("visual", name .. " GUI property writes per frame (max)", client.maxRenderWrites)
 		end
 		self:metric("visual", name .. " GUI instances", #client.playerGui:GetDescendants())
+		-- Break the allocation total down by ScreenGui so optimization targets the largest
+		-- retained interface trees instead of changing render or physics code speculatively.
+		for _, screenGui in ipairs(client.playerGui:GetChildren()) do
+			if screenGui:IsA("ScreenGui") then
+				self:metric("visual", name .. " " .. screenGui.Name .. " GUI instances",
+					#screenGui:GetDescendants() + 1, "instances")
+			end
+		end
 		if client.decoded then
 			self:metric("network", name .. " state packets decoded", client.decoded)
 			self:metric("network", name .. " ticks compared with the server", client.compared)
