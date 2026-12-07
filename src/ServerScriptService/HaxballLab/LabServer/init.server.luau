@@ -1044,10 +1044,29 @@ debugState.OnInvoke = function(request)
     return primary and primary:DebugState(request) or nil
 end
 
+-- Opt-in server timing (EnableSimpleSoccerDiagnostics): how long the whole Heartbeat of this script takes and how
+-- far apart Heartbeats are, published once a second as attributes for the client overlay. It reads a clock twice
+-- per frame and nothing else, and does nothing at all when diagnostics are off.
+local perfSum, perfMax, perfBeatMax, perfCount, perfNextAt = 0, 0, 0, 0, 0
 RunService.Heartbeat:Connect(function(dt)
+    local startedAt = debugEnabled and os.clock() or 0
     manager:Step(dt)
     roomManager:Step(dt)
     privateRooms:Step(dt)
+    if debugEnabled then
+        local took = (os.clock() - startedAt) * 1000
+        perfSum += took
+        perfCount += 1
+        perfMax = math.max(perfMax, took)
+        perfBeatMax = math.max(perfBeatMax, dt * 1000)
+        if startedAt >= perfNextAt then
+            perfNextAt = startedAt + 1
+            lab:SetAttribute("ServerStepMsAvg", perfSum / math.max(1, perfCount))
+            lab:SetAttribute("ServerStepMsMax", perfMax)
+            lab:SetAttribute("ServerBeatMsMax", perfBeatMax)
+            perfSum, perfMax, perfBeatMax, perfCount = 0, 0, 0, 0
+        end
+    end
     sincePreview += dt
     if sincePreview >= ROOM_PREVIEW_INTERVAL then
         sincePreview %= ROOM_PREVIEW_INTERVAL

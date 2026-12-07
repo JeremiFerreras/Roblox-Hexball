@@ -115,6 +115,8 @@ local presentation = SnapshotBuffer.new()
 local NetMetrics = require(lab:WaitForChild("NetMetrics"))
 local networkMetrics = NetMetrics.new()
 local nextMetricsAt, nextHudAt = 0, 0
+-- Opt-in (diagnostics): how long each rendered frame takes on this client, to tell client load from server load.
+local frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 local function resetInputs(matchId, round, ack)
 	networkMetrics:count("cancelledInputs", #netInput.pending)
 	netInput:reset(matchId, round, ack)
@@ -350,7 +352,7 @@ local function buildDiagnostics()
 
 	local predictionLabel = Instance.new("TextLabel")
 	predictionLabel.Name = "NetworkPredictionDebug"
-	predictionLabel.Size = UDim2.fromOffset(370, 72)
+	predictionLabel.Size = UDim2.fromOffset(370, 90)
 	predictionLabel.Position = UDim2.new(1, -384, 0, 14)
 	predictionLabel.BackgroundTransparency = 0.18
 	predictionLabel.BackgroundColor3 = Color3.fromRGB(15, 20, 25)
@@ -2336,9 +2338,19 @@ RunService.RenderStepped:Connect(function(dt)
 			networkMetrics:add("adaptiveDelayMs", status.delayMs)
 		end
 	end
+	if diagnostics then
+		frameSumMs += dt * 1000
+		frameMaxMs = math.max(frameMaxMs, dt * 1000)
+		frameCount += 1
+	end
 	if diagnostics and now >= nextHudAt then
 		nextHudAt = now + 1
 		local report = networkMetrics:report()
+		local frameLine = string.format(
+			"\nCLIENT frame avg %.1f / max %.1f ms | SERVER step avg %.2f / max %.2f ms | beat max %.1f ms",
+			frameSumMs / math.max(1, frameCount), frameMaxMs, lab:GetAttribute("ServerStepMsAvg") or 0,
+			lab:GetAttribute("ServerStepMsMax") or 0, lab:GetAttribute("ServerBeatMsMax") or 0)
+		frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 		diagnostics.prediction.Text = string.format(
 			"NET v3 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | correction p95 %s units | input delay %d ms | lead %.0f ms",
 			(netInput:rttSeconds() or rtt) * 1000,
@@ -2351,7 +2363,7 @@ RunService.RenderStepped:Connect(function(dt)
 			report.samples.playerCorrection.p95 and string.format("%.3f", report.samples.playerCorrection.p95) or "--",
 			syntheticInputDelayMs,
 			predictionLead * 1000
-		)
+		) .. frameLine
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
 	table.clear(playerActors)
