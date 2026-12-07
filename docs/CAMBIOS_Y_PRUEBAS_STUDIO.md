@@ -180,3 +180,11 @@ Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qu�
 - Optimizado: la IA de bots ya no simula 48 pasos del motor cuando la pelota está quieta.
 - Revisado sin hallar defecto: servidor y predicción usan la misma configuración de substeps continuos; los efectos del HUB se destruyen al entrar a partida; el coste de servidor medido en el simulador es < 0,4 ms por frame.
 - Pendiente de medir en Studio/servidor real: FPS, ping y Stats (Network → Data Ping, Heartbeat) durante un partido con bots.
+
+## Revisión de física y errores en partida (2026-12-07)
+
+- Prueba de estrés nueva (`tests/luau/run-physics-stress-tests.luau`, corre en CI): 30 000 ticks de juego aleatorio con 8 jugadores sobre el mismo mundo del servidor y la predicción. Resultado: sin NaN, la pelota nunca avanza más de 6,4 unidades por tick, penetración máxima entre jugadores 0,82, ningún disco sale de la cancha, dos corridas idénticas no divergen y un mundo restaurado como lo hace el cliente sigue al servidor sin diferencia. El motor de física, por sí solo, no muestra defectos.
+- Interpolación de la pelota: colchón de 3 ticks (antes 2) para que un paquete tardío a 30 Hz no congele el dibujo.
+- Superposición visual: el disco local se dibuja adelantado y los remotos con retraso; ahora el dibujo local se separa de los que toca (solo visual).
+- Simulador y pruebas puestos al día con los cambios de otras sesiones (LoadCharacterAsync, StarterGui, equipamiento dinámico del Hub, sala de intermedio).
+- Pendiente de Studio: capturas de Ctrl+Shift+F5/F7 (FPS, ping, Heartbeat) durante un partido con jugadores reales.
