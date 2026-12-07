@@ -1513,16 +1513,6 @@ else
         RoomWaitingView = require(lab:WaitForChild("RoomWaitingView")),
         RoomPreviewView = require(lab:WaitForChild("RoomPreviewView")),
         PrivateRoomView = require(lab:WaitForChild("PrivateRoomView")),
-        scene = stadiumScene,
-        sceneApi = GuiStadiumScene,
-        Renderer = GuiStadiumRenderer,
-        Preview = require(lab:WaitForChild("MenuPreview")),
-        Plays = require(lab:WaitForChild("ShowcasePlays")),
-        physics = require(lab:WaitForChild("ShowcasePhysics")),
-        ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
-        onBallImpact = function(impact)
-            stadiumAudio:PlayBallImpact(impact)
-        end,
         getTeamPreference = function()
             return settingsModel:getTeamPreference()
         end,
@@ -1796,6 +1786,8 @@ returnToLobby = function(result)
 		roomClient.bar:hide()
 	end
 	roomClient.resetStream()
+	lobbyModeVisible = false
+	hideIntermissionRoom()
 	if stadiumRenderer and stadiumRenderer.gui then
 		stadiumRenderer.gui.Enabled = false
 	end
@@ -1930,15 +1922,15 @@ RunService.RenderStepped:Connect(function(dt)
 		if not lobbyModeVisible then
 			lobbyModeVisible = true
 			table.clear(delayedInputQueue)
-			-- Keep the final 2D stadium frame; never mount the retired waiting room.
-			lobbyGui.Enabled = false
-			matchHud.Enabled = true
-			if stadiumRenderer and stadiumRenderer.gui then
-				stadiumRenderer.gui.Enabled = true
-			end
+			-- The break between matches is a visit to the shared waiting room (with the MVP board).
+			showIntermissionRoom()
+		end
+		if lobbyClient then
+			lobbyClient:update(dt, move, kick)
 		end
 	elseif lobbyModeVisible then
 		lobbyModeVisible = false
+		hideIntermissionRoom()
 	end
 	if controlHint and not controlHintShown and ownSlot and latest and latest.matchPhase ~= "finished" then
 		showControlHint()

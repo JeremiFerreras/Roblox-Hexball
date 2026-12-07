@@ -29,8 +29,6 @@ local Palette = {
 	button = rgb(226, 238, 199),
 	buttonHover = rgb(241, 248, 223),
 	buttonPressed = rgb(205, 221, 176),
-	lobby = rgb(157, 182, 139),
-	lobbyHover = rgb(173, 195, 157),
 	buttonText = rgb(43, 68, 45),
 	quiet = rgb(93, 124, 88),
 	quietHover = rgb(108, 141, 100),
@@ -187,13 +185,6 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	return item, colors
 end
 
--- Kept dormant while the new room browser is being implemented; it documents the retired flow.
-function MainMenu:_legacyLobbyEntry()
-	if self:_mountLobby() and self.options.lobby then
-		self.options.lobby:enter()
-	end
-end
-
 function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
@@ -274,6 +265,25 @@ function MainMenu:_buildHubHome()
 		end)
 	end)
 
+	-- LOBBY: the shared waiting room (practice ball and team plates), reached from the Hub.
+	if self.options.lobby then
+		local lobbyButton = button(home, "LobbyButton", "LOBBY", 0.09, 0.94, 0.14, 0.06, {
+			idle = HomeColors.card,
+			hover = HomeColors.cardHover,
+			pressed = HomeColors.ink,
+		}, HomeColors.text, 16)
+		lobbyButton.AnchorPoint = Vector2.new(0, 0.5)
+		lobbyButton.Position = UDim2.new(0, 22 + 158, 0.94, 0)
+		create("UISizeConstraint", lobbyButton, {
+			MinSize = Vector2.new(92, 34),
+			MaxSize = Vector2.new(148, 44),
+		})
+		outline(lobbyButton, HomeColors.text, 0.78, 1)
+		lobbyButton.Activated:Connect(function()
+			self:openLobby()
+		end)
+	end
+
 	-- Only speaks when there is something to say (a result, an error).
 	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
 	self.hubStatus.AnchorPoint = Vector2.new(0.5, 1)
@@ -336,121 +346,6 @@ function MainMenu:_layoutHubHeader(portrait)
 	end
 end
 
-function MainMenu:_buildHome()
-	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
-	self.home = home
-	-- While the settings window is open the whole home page recedes (scale + the window's scrim).
-	self.homeScale = create("UIScale", home, { Scale = 1 })
-	if self.options.settings then
-		self.options.settings:onToggle(function(isOpen)
-			if not self.closed then
-				tween(self.homeScale, isOpen and 0.35 or 0.25, { Scale = isOpen and 0.92 or 1 },
-					Enum.EasingStyle.Quint)
-			end
-		end)
-	end
-
-	local panel = frame(home, "MenuPanel", 0.17, 0.5, 0.3, 0.88, Palette.panel)
-	round(panel, 18)
-	outline(panel, Palette.line, 0.72, 1.2)
-	self.panel = panel
-
-	label(panel, "Eyebrow", "FÚTBOL 2D  ·  4 CONTRA 4", 0.5, 0.16, 0.84, 0.045, Palette.muted, 15)
-	label(panel, "GameTitle", "SIMPLE\nSOCCER GAME", 0.5, 0.3, 0.86, 0.2, Palette.text, 54, Enum.Font.GothamBlack)
-	local divider = frame(panel, "Divider", 0.5, 0.435, 0.2, 0, Palette.line, 0.2)
-	divider.Size = UDim2.new(0.2, 0, 0, 3)
-
-	self.playButton = button(panel, "PlayButton", "JUGAR", 0.5, 0.56, 0.74, 0.12, {
-		idle = Palette.button,
-		hover = Palette.buttonHover,
-		pressed = Palette.buttonPressed,
-	}, Palette.buttonText, 28)
-	self.playButton.Activated:Connect(function()
-		self:showTeams()
-	end)
-
-	self.lobbyButton = button(panel, "LobbyButton", "LOBBY", 0.5, 0.70, 0.74, 0.082, {
-		idle = Palette.lobby,
-		hover = Palette.lobbyHover,
-		pressed = Palette.quiet,
-	}, Palette.buttonText, 21)
-	self.lobbyButton.Activated:Connect(function()
-		self:showLobby()
-	end)
-
-	-- Shop sits between the lobby entry and the settings button (Z opens it too).
-	if self.options.shop then
-		self.options.shop:button(panel, {
-			Name = "ShopButton",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.775),
-			Size = UDim2.fromScale(0.74, 0.072),
-			ZIndex = 4,
-		})
-	end
-	-- Settings remains the quietest option and sits below the shop entry.
-	if self.options.settings then
-		self.options.settings:menuButton(panel, 0.5, 0.865, 0.74, 0.062)
-	end
-	label(panel, "Footer", "SIMPLE SOCCER GAME  ·  4V4", 0.5, 0.94, 0.82, 0.03, Palette.muted, 11,
-		Enum.Font.GothamMedium)
-
-	local stage = frame(home, "ShowcaseStage", 0.66, 0.5, 0.63, 0.9, Palette.panel, 1)
-	create("UIAspectRatioConstraint", stage, { AspectRatio = 840 / 540 })
-	self.stage = stage
-
-	self.playTitle = label(stage, "PlayTitle", "JUGADAS DE DEMOSTRACIÓN", 0.5, 0.045, 0.96, 0.075, Palette.text,
-		30, Enum.Font.GothamBlack)
-	self.playCaption = label(stage, "PlayCaption", "", 0.5, 0.113, 0.96, 0.048, Palette.muted, 16,
-		Enum.Font.GothamMedium)
-
-	-- 840x400 logical pitch inside an 840x540 stage.
-	local pitch = frame(stage, "PhysicsPreviewPitch", 0.5, 0.15 + 400 / 540 / 2, 1, 400 / 540, rgb(116, 146, 92))
-	pitch.ClipsDescendants = true
-	round(pitch, 14)
-	outline(pitch, Palette.line, 0.5, 1.4)
-	self.pitch = pitch
-
-	self.goalBanner = label(pitch, "GoalBanner", "¡GOL!", 0.5, 0.2, 0.26, 0.17, Palette.text, 52,
-		Enum.Font.GothamBlack)
-	self.goalBanner.BackgroundColor3 = Palette.red
-	self.goalBanner.BackgroundTransparency = 0.08
-	self.goalBanner.Visible = false
-	self.goalBanner.ZIndex = 40
-	round(self.goalBanner, 14)
-	self.goalScale = create("UIScale", self.goalBanner, { Scale = 1 })
-
-	self.cover = frame(pitch, "PlayFade", 0.5, 0.5, 1, 1, Palette.backdropBottom, 1)
-	self.cover.ZIndex = 50
-
-	self.playCounter = label(stage, "PlayCounter", "", 0.2, 0.945, 0.38, 0.048, Palette.muted, 14)
-	self.dots = {}
-	for index = 1, #self.plays do
-		local dot = create("TextButton", stage, {
-			Name = "PlayDot" .. index,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.97 - (#self.plays - index) * 0.05, 0.945),
-			Size = UDim2.fromScale(0.032, 0.05),
-			BackgroundColor3 = Palette.line,
-			BackgroundTransparency = 0.7,
-			BorderSizePixel = 0,
-			AutoButtonColor = false,
-			Selectable = true,
-			Text = "",
-			ZIndex = 3,
-		})
-		create("UIAspectRatioConstraint", dot, { AspectRatio = 1 })
-		create("UICorner", dot, { CornerRadius = UDim.new(1, 0) })
-		dot.Activated:Connect(function()
-			if self.show then
-				self.show:select(index)
-				self.shownPlay = nil
-			end
-		end)
-		self.dots[index] = dot
-	end
-end
-
 -- The waiting room itself is mounted (LobbyView) only while this page is open; this builds the page frame
 -- that will hold it, plus the controls that live outside the room.
 function MainMenu:_buildLobby()
@@ -460,10 +355,10 @@ function MainMenu:_buildLobby()
 	self.lobbyCards = {}
 	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
 	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
-	self.lobbyMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
+	self.lobbyPageMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
 		Palette.text, 20, Enum.Font.GothamBlack)
-	self.lobbyMoney.TextXAlignment = Enum.TextXAlignment.Center
-	UiIcons.beside(self.lobbyMoney, "cash", 26)
+	self.lobbyPageMoney.TextXAlignment = Enum.TextXAlignment.Center
+	UiIcons.beside(self.lobbyPageMoney, "cash", 26)
 	local inset = game:GetService("GuiService"):GetGuiInset()
 	if self.options.shop then
 		self.options.shop:button(page, {
@@ -509,7 +404,7 @@ function MainMenu:_buildLobby()
 end
 
 function MainMenu:_refreshMoney()
-	if not self.lobbyMoney or not self.options.player then
+	if not self.options.player then
 		return
 	end
 	local player = self.options.player
@@ -519,7 +414,12 @@ function MainMenu:_refreshMoney()
 	if type(balance) ~= "number" then
 		balance = 0
 	end
-	self.lobbyMoney.Text = "$" .. formatMoney(balance)
+	local text = "$" .. formatMoney(balance)
+	for _, item in ipairs({ self.lobbyMoney, self.lobbyPageMoney }) do
+		if item then
+			item.Text = text
+		end
+	end
 end
 
 function MainMenu:_lobbyNotice(message)
@@ -992,21 +892,17 @@ function MainMenu:_animateHome(now)
 end
 
 --[[
-	options: playerGui, lab, scene, sceneApi, Renderer, Preview, Plays, physics, ballSoundGate, lobby (LobbyClient),
-	LobbyView, nameOf(userId),
-	onJoin(team) is called when the player picks a side; onBallImpact(event) plays preview physics kicks.
+	options: playerGui, lab, lobby (LobbyClient), LobbyView, nameOf(userId), cosmeticOf, shop, settings, rooms,
+	onJoin(team) is called when the player picks a side.
 ]]
 function MainMenu.new(options)
 	local self = setmetatable({
 		options = options,
-		plays = options.Plays,
-		onBallImpact = options.onBallImpact,
 		page = "home",
 		pageChangedAt = 0,
 		pendingTeam = nil,
 		pendingSince = 0,
 		retryAt = 0,
-		shownPlay = nil,
 		connections = {},
 	}, MainMenu)
 
@@ -1034,6 +930,7 @@ function MainMenu.new(options)
 	self.rooms = options.rooms
 	self:_buildHubHome()
 	self:_buildTeams()
+	self:_buildLobby()
 	if self.rooms then
 		self:_buildRooms()
 	end
@@ -1080,43 +977,6 @@ function MainMenu.new(options)
 	return self
 end
 
--- The home page's live demo. Released while other pages are open and rebuilt when coming back.
-function MainMenu:_startShowcase()
-	local options = self.options
-	local built, failure = pcall(function()
-		-- The demos run on their sealed physics and are drawn on the pitch that physics collides with.
-		local sealed = options.physics
-		self.show =
-			options.Preview.newShow(sealed.Core, sealed.Profile, sealed.Reference, options.Plays, options.ballSoundGate)
-		local drawn, sealedScene = pcall(options.sceneApi.build, sealed.Profile, sealed.Reference)
-		-- options.scene (the live pitch) is only a fallback for a scene builder that has moved on.
-		local previewScene = drawn and sealedScene or options.scene
-		self.renderer = options.Renderer.new(options.playerGui, previewScene, nil, options.sceneApi, self.pitch)
-		self.renderer.fitWholePitch = true
-	end)
-	if not built then
-		self.show = nil
-		self.playCaption.Text = "No se pudo preparar la demostración"
-		warn("Simple Soccer menu showcase failed: " .. tostring(failure))
-	else
-		self.shownPlay = nil
-		task.defer(function()
-			self:_prepareNext()
-		end)
-	end
-end
-
-function MainMenu:_prepareNext()
-	if self.show then
-		local ok, failure = pcall(function()
-			self.show:prepareNext()
-		end)
-		if not ok then
-			warn("Simple Soccer menu showcase failed: " .. tostring(failure))
-		end
-	end
-end
-
 function MainMenu:_refreshCards()
 	for team, entry in pairs(self.cards) do
 		local full = entry.players >= 4 and (entry.bots or 0) == 0
@@ -1156,15 +1016,6 @@ function MainMenu:_refreshCards()
 	end
 end
 
--- The banner wears the colour of the side that scores in the demo on screen.
-function MainMenu:_paintGoalBanner()
-	if self.goalBanner then
-		local style = TEAMS[self.bannerTeam or "red"]
-		self.goalBanner.BackgroundColor3 = style.color
-		self.goalBanner.TextColor3 = style.ink
-	end
-end
-
 function MainMenu:setTheme(theme)
 	local chosen = TEAM_THEMES[theme] and theme or "redBlue"
 	TEAMS = TEAM_THEMES[chosen]
@@ -1178,12 +1029,6 @@ function MainMenu:setTheme(theme)
 		entry.colorState.pressed = style.color
 	end
 	self:_refreshPlates()
-	self:_paintGoalBanner()
-	if self.renderer and self.renderer.refreshTeamTheme then
-		-- Repaint the palette here too: the menu must not depend on which listener runs first.
-		self.options.sceneApi.applyTeamTheme(self.renderer.scene, chosen)
-		self.renderer:refreshTeamTheme()
-	end
 	if self.cards then
 		self:_refreshCards()
 	end
@@ -1226,7 +1071,26 @@ function MainMenu:showLobby(notice)
 	self:showHome()
 end
 
--- VOLVER: leave the waiting room and bring the home page (and its demo) back.
+-- LOBBY: slide the waiting room in and join the shared room.
+function MainMenu:openLobby()
+	if self.closed or self.pendingTeam or self.page ~= "home" or not self.lobbyPage or not self.options.lobby then
+		return
+	end
+	if not self:_mountLobby() then
+		return
+	end
+	self.options.lobby:enter()
+	self.page = "lobby"
+	self.pageChangedAt = os.clock()
+	self.lobbyStatus.Text = ""
+	self.lobbyPage.Visible = true
+	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
+	local style, direction = Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
+	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, style, direction)
+	tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, style, direction)
+end
+
+-- VOLVER: leave the waiting room and bring the home page back.
 function MainMenu:leaveLobby()
 	if self.closed or self.page ~= "lobby" or self.pendingTeam then return end
 	self.page = "home"
@@ -1236,9 +1100,6 @@ function MainMenu:leaveLobby()
 	end
 	self:_unmountLobby()
 	self.lobbyStatus.Text = ""
-	if not self.show then
-		self:_startShowcase()
-	end
 	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	local hiding = tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
 	hiding.Completed:Once(function()
@@ -1264,12 +1125,6 @@ function MainMenu:showTeams(roomId)
 	self:_hideRooms(-0.5)
 	self.page = "teams"
 	self.pageChangedAt = os.clock()
-	-- The showcase is a home-menu preview. Release its simulation and GUI before opening the lobby.
-	if self.renderer then
-		self.renderer:destroy()
-		self.renderer = nil
-	end
-	self.show = nil
 	self.status.Text = ""
 	self.teams.Visible = true
 	if self.lobbyPage then
@@ -1364,48 +1219,6 @@ function MainMenu:update(dt)
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end
 	self:_updateRooms(dt)
-	-- The showcase rests while the team page fully covers it.
-	if not self.show or (self.page == "teams" and now - self.pageChangedAt > 0.6) then
-		return
-	end
-	local pose, info = self.show:advance(dt)
-	if self.onBallImpact and info.ballImpacts then
-		for _, impact in ipairs(info.ballImpacts) do
-			local ok, failure = pcall(self.onBallImpact, impact)
-			if not ok then
-				warn("Simple Soccer showcase ball audio failed: " .. tostring(failure))
-			end
-		end
-	end
-	self.renderer:render(pose, { x = 0, y = 0 })
-	self.cover.BackgroundTransparency = 1 - info.cover
-	if self.shownPlay ~= info.index then
-		self.shownPlay = info.index
-		self.playTitle.Text = info.title
-		self.playCaption.Text = info.caption
-		self.bannerTeam = info.team
-		self:_paintGoalBanner()
-		for index, dot in ipairs(self.dots) do
-			dot.BackgroundTransparency = index == info.index and 0 or 0.7
-		end
-		self.shownPasses = nil
-	end
-	if info.changed then
-		task.defer(function()
-			self:_prepareNext()
-		end)
-	end
-	if self.shownPasses ~= info.passes then
-		self.shownPasses = info.passes
-		self.playCounter.Text = "JUGADA " .. info.index .. " DE " .. info.count .. "  ·  PASES " .. info.passes
-	end
-	if self.goalBanner.Visible ~= info.goal then
-		self.goalBanner.Visible = info.goal
-		if info.goal then
-			self.goalScale.Scale = 0.4
-			tween(self.goalScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-		end
-	end
 end
 
 -- Fades through the chosen team colour into the match, then removes the menu.
@@ -1426,10 +1239,6 @@ function MainMenu:close(onCovered)
 	curtain.ZIndex = 100
 	tween(curtain, 0.25, { BackgroundTransparency = 0 })
 	task.delay(0.27, function()
-		if self.renderer then
-			self.renderer:destroy()
-			self.renderer = nil
-		end
 		self.backdrop:Destroy()
 		onCovered()
 		tween(curtain, 0.4, { BackgroundTransparency = 1 })
