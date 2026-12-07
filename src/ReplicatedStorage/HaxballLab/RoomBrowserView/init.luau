@@ -13,7 +13,6 @@ local TweenService = game:GetService("TweenService")
 local RoomBrowserView = {}
 RoomBrowserView.__index = RoomBrowserView
 
-local ROW_HEIGHT = 0.19 -- of the list height; the list scrolls past four rooms
 
 local function create(className, parent, properties)
 	local object = Instance.new(className)

@@ -40,9 +40,6 @@ local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
 end
 
-local function sign(v)
-	return v < 0 and -1 or v > 0 and 1 or 0
-end
 
 local function dist(x, y)
 	return math.sqrt(x * x + y * y)

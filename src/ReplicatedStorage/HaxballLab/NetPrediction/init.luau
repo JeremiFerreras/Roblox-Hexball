@@ -12,7 +12,6 @@
 local Core = require(script.Parent:WaitForChild("PhysicsCore2D"))
 local Profile = require(script.Parent:WaitForChild("StadiumReference2D"))
 local Geometry = require(script.Parent:WaitForChild("ClassicReference230"))
-local Codec = require(script.Parent:WaitForChild("NetCodec"))
 local Prediction = {}
 Prediction.__index = Prediction
 
