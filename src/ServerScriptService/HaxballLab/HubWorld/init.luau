@@ -560,7 +560,11 @@ function HubWorld.build()
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
 	hub:SetAttribute("HubGeometryVersion", 4)
 	hub:SetAttribute("DynamicPropCount", 13)
-	lightScene()
+	-- Lighting is cosmetic: a rejected property must never stop the Hub or the game from starting.
+	local lit, lightError = pcall(lightScene)
+	if not lit then
+		warn("Simple Soccer Hub lighting skipped: " .. tostring(lightError))
+	end
 	hub.Parent = workspace
 	return hub
 end

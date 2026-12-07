@@ -416,6 +416,13 @@ function BotAI:buildBallTrajectory(frame)
 	local path = {
 		[0] = { x = ball.x, y = ball.y, radius = ball.radius },
 	}
+	-- A resting free ball (kickoff, dead ball) stays put: skip 48 engine steps for the whole path.
+	if ball.vx * ball.vx + ball.vy * ball.vy < 1e-6 then
+		for tick = 1, INTERCEPT_HORIZON do
+			path[tick] = { x = ball.x, y = ball.y, radius = ball.radius, scored = false }
+		end
+		return path
+	end
 	for tick = 1, INTERCEPT_HORIZON do
 		PhysicsCore2D.stepWorld(world, {})
 		local point = { x = ball.x, y = ball.y, radius = ball.radius }

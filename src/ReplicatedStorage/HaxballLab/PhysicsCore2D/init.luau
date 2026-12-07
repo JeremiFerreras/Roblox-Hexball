@@ -28,8 +28,31 @@ local function validMask(value)
 	return finite(value) and value >= 0 and value <= 0xFFFFFFFF and math.floor(value) == value
 end
 
+-- Disc ids are a small fixed set per world, so their string keys are built once and reused
+-- instead of being concatenated again for every contact of every substep.
+local idKeyCache = {}
 local function idKey(id)
-	return typeof(id) .. ":" .. tostring(id)
+	local key = idKeyCache[id]
+	if key == nil then
+		key = typeof(id) .. ":" .. tostring(id)
+		idKeyCache[id] = key
+	end
+	return key
+end
+
+local pairKeyCache = {}
+local function pairKey(idA, idB)
+	local row = pairKeyCache[idA]
+	if row == nil then
+		row = {}
+		pairKeyCache[idA] = row
+	end
+	local key = row[idB]
+	if key == nil then
+		key = "pair:" .. idKey(idA) .. ":" .. idKey(idB)
+		row[idB] = key
+	end
+	return key
 end
 
 function Core.newWorld(config)
@@ -805,7 +828,7 @@ function Core.stepWorld(world, inputs)
 					if b.enabled and (a.invMass > 0 or b.invMass > 0) and collisionAllowed(a, b) then
 						local contact = resolveDiscPair(a, b, reference)
 						if contact then
-							local key = "pair:" .. idKey(a.id) .. ":" .. idKey(b.id)
+							local key = pairKey(a.id, b.id)
 							local existing = eventKeys[key]
 							if existing then
 								existing.penetration = math.max(existing.penetration, contact.penetration)

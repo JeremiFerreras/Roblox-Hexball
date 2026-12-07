@@ -188,9 +188,9 @@ jobs:
           assert "EnableSimpleSoccerDiagnostics" in client and "EnableSimpleSoccerDiagnostics" in server
           assert 'controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
-          assert "MainMenu.new" in client and "options.Preview.newShow" in main_menu and "showTeams" in main_menu
-          assert 'button(panel, "LobbyButton"' in main_menu and 'menuButton(panel, 0.5, 0.865' in main_menu and 'options.shop:button(panel' in main_menu
-          assert 'self:showLobby()' in main_menu and '"LobbyPage"' in main_menu
+          assert "MainMenu.new" in client and "showTeams" in main_menu and "options.Preview" not in main_menu, "the home page no longer runs the demo; the shop does"
+          assert 'button(home, "LobbyButton"' in main_menu and 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
+          assert 'self:openLobby()' in main_menu and '"LobbyPage"' in main_menu and "self:_buildLobby()" in main_menu
           assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
@@ -211,6 +211,7 @@ jobs:
           assert 'IN_MATCH = "SimpleSoccerInMatch"' in lobby_server
           assert 'local LobbyViewModule = require(lab:WaitForChild("LobbyView"))' in client
           assert 'intermissionLobbyView = LobbyViewModule.new(lobbyRoomHost' in client
+          assert "showIntermissionRoom()" in client and "hideIntermissionRoom()" in client.split("returnToLobby = function")[1]
           assert 'local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"' in client
           assert 'lobbyClient:enter()' in client and 'lobbyClient:leave()' in client
           assert "if room:count() == 0 then" in lobby_server, "the lobby must not simulate an empty room"
@@ -225,8 +226,7 @@ jobs:
           assert "Core.stepWorld(world, inputs)" in menu and "TICK_RATE = 60" in menu
           audio = Path("src/ReplicatedStorage/HaxballLab/StadiumAudio/init.luau").read_text()
           audio_catalog = Path("src/ReplicatedStorage/HaxballLab/StadiumAudioCatalog/init.luau").read_text()
-          assert "onBallImpact = function(impact)" in client and "stadiumAudio:PlayBallImpact(impact)" in client
-          assert "info.ballImpacts" in main_menu and "self.onBallImpact" in main_menu
+          assert "stadiumAudio:PlayBallImpact(" in client
           assert "ballImpacts = ballImpacts" in menu and "impact.ballSpeed" in menu
           assert "publishAll(matchAudioEvents:ObserveBallKick" in server and "ObserveBallContact" in server
           assert "ballSoundGate = BallSoundGate" in server and "ballSoundGate = require" in client
