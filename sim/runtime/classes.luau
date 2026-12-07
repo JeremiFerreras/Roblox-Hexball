@@ -83,6 +83,7 @@ function Classes.build(types, enum)
 	class("TextService", "Instance")
 	class("ContentProvider", "Instance")
 	class("SoundService", "Instance")
+	class("StarterGui", "Instance")
 	class("SoundGroup", "Instance", { Volume = 0.5 })
 	class("Sound", "Instance", {
 		SoundId = "", Volume = 0.5, Looped = false, PlaybackSpeed = 1, PlaybackRegionsEnabled = false,

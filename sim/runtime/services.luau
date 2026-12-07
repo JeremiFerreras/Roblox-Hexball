@@ -386,6 +386,10 @@ function Services.install(system, types, enum, scheduler, layout)
 			assert(type(rules) == "table" and type(rules.AvatarRules) == "table"
 				and type(rules.AvatarRules.AvatarAnimationRules) == "table",
 				"LoadCharacterWithAvatarRulesAsync expects an AvatarRules tree")
+			return methods.Player.LoadCharacterAsync(self)
+		end,
+		-- The standard manual-spawn API (CharacterAutoLoads = false). Builds the same R15 stand-in.
+		LoadCharacterAsync = function(self)
 			local world = record(self).world
 			local character = system.create(world, "Model", self.Name .. "Character")
 			local root = system.create(world, "Part", "HumanoidRootPart")
@@ -400,6 +404,11 @@ function Services.install(system, types, enum, scheduler, layout)
 			system.fire(self, "CharacterAdded", character)
 			return character
 		end,
+	}
+	methods.StarterGui = {
+		-- Core GUI toggles are cosmetic; the simulator accepts and ignores them.
+		SetCore = function() end,
+		SetCoreGuiEnabled = function() end,
 	}
 	local guidSequence = 0
 	methods.HttpService = {
