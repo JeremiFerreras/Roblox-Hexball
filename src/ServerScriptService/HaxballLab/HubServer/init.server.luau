@@ -3,14 +3,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HubWorld = require(script.Parent:WaitForChild("HubWorld"))
 
-local AVATAR_RULES = {
-	AvatarRules = {
-		AvatarAnimationRules = {
-			AnimationPacksMode = Enum.AvatarSettingsAnimationPacksMode.PlayerChoice,
-		},
-	},
-}
-
 local RESPAWN_DELAY = 3
 local RETRY_DELAY = 4
 local MAX_LOAD_ATTEMPTS = 3
@@ -22,6 +14,15 @@ Players.CharacterAutoLoads = false
 local hub = HubWorld.build()
 hub:SetAttribute("HubWorldReady", true)
 
+-- Keep every loose HUB prop server-owned so clients cannot author collision outcomes.
+for _, descendant in ipairs(hub:GetDescendants()) do
+	if descendant:IsA("BasePart") and not descendant.Anchored then
+		pcall(function()
+			descendant:SetNetworkOwner(nil)
+		end)
+	end
+end
+
 local gameFolder = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 gameFolder:SetAttribute("SimpleSoccerHubReady", true)
 
@@ -30,9 +31,6 @@ local practiceBall = hub:FindFirstChild("PracticeBall")
 local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
 local kickCooldowns = {}
 if practiceBall and kickPrompt then
-	pcall(function()
-		practiceBall:SetNetworkOwner(nil)
-	end)
 	kickPrompt.Triggered:Connect(function(player)
 		if not player.Parent or player:GetAttribute("SimpleSoccerInMatch") == true then
 			return
@@ -137,29 +135,51 @@ end
 
 local function placeCharacter(player, character)
 	if character:GetAttribute("SimpleSoccerHubPlaced") then
-		return
+		return true
 	end
+
+	-- CharacterAdded fires before Roblox finishes parenting/building the rig. LoadCharacterAsync
+	-- yields until the character is ready; still validate both required parts before marking it placed.
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		humanoid = character:WaitForChild("Humanoid", 15)
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		root = character:WaitForChild("HumanoidRootPart", 15)
+	end
+	if not humanoid or not root then
+		local reason = not humanoid and "Humanoid missing" or "HumanoidRootPart missing"
+		warn("Simple Soccer HUB could not prepare " .. player.Name .. "'s avatar: " .. reason)
+		return false, reason
+	end
+
 	local slot = claimSlot(player)
 	if not slot then
 		warn("Simple Soccer HUB has no free spawn slot for " .. player.Name)
-		return
+		return false, "No free HUB spawn slot"
 	end
+
 	character:SetAttribute("SimpleSoccerHubPlaced", true)
 	character:MoveTo(HubWorld.getSpawnPosition(slot))
-
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
-		humanoid = character:WaitForChild("Humanoid", 10)
-	end
-	if not humanoid then
-		warn("Simple Soccer HUB avatar has no Humanoid for " .. player.Name)
-		return
-	end
 	humanoid.WalkSpeed = 16
 	humanoid.AutoRotate = true
-	character.DescendantAdded:Connect(function()
-		if player:GetAttribute("SimpleSoccerInMatch") == true then
+	character.DescendantAdded:Connect(function(descendant)
+		if player:GetAttribute("SimpleSoccerInMatch") ~= true then
+			return
+		end
+		local saved = visibilityStates[character]
+		if not saved then
+			-- Defensive fallback: if the match state changed before the initial visibility
+			-- pass completed, reconcile the whole rig once.
 			applyMatchVisibility(player, character)
+			return
+		end
+		-- Hide only the newly added object. Re-scanning every accessory and body part for
+		-- each DescendantAdded event turns avatar loading into repeated O(n) walks.
+		saveAndHide(character, descendant, saved)
+		if descendant:IsA("BasePart") and descendant.Name == "HumanoidRootPart" then
+			descendant.Anchored = true
 		end
 	end)
 	applyMatchVisibility(player, character)
@@ -170,6 +190,15 @@ local function placeCharacter(player, character)
 			end
 		end)
 	end)
+	return true
+end
+
+local function scheduleCharacterRetry(player)
+	if loadAttempts[player] < MAX_LOAD_ATTEMPTS and player.Parent then
+		task.delay(RETRY_DELAY, function()
+			loadCharacter(player)
+		end)
+	end
 end
 
 loadCharacter = function(player)
@@ -178,34 +207,57 @@ loadCharacter = function(player)
 	end
 	if not claimSlot(player) then
 		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+		player:SetAttribute("SimpleSoccerHubCharacterError", "No free HUB spawn slot")
 		return
 	end
+
 	loadingPlayers[player] = true
 	loadAttempts[player] = (loadAttempts[player] or 0) + 1
+	player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+	player:SetAttribute("SimpleSoccerHubCharacterError", nil)
+
+	-- The HUB uses the player's normal R15 avatar settings. No custom AvatarRules tree is needed;
+	-- LoadCharacterAsync is Roblox's standard manual-spawn API when CharacterAutoLoads is disabled.
 	local ok, failure = pcall(function()
-		player:LoadCharacterWithAvatarRulesAsync(AVATAR_RULES)
+		player:LoadCharacterAsync()
 	end)
 	loadingPlayers[player] = nil
 
-	if not ok then
-		warn("Simple Soccer R15 avatar load failed for " .. player.Name .. ": " .. tostring(failure))
-		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
-		if loadAttempts[player] < MAX_LOAD_ATTEMPTS and player.Parent then
-			task.delay(RETRY_DELAY, function()
-				loadCharacter(player)
-			end)
-		end
+	if not player.Parent then
 		return
 	end
 
 	local character = player.Character
-	if character then
-		placeCharacter(player, character)
-		player:SetAttribute("SimpleSoccerHubCharacterReady", true)
-		loadAttempts[player] = 0
-	else
+	if not ok then
+		local reason = "LoadCharacterAsync failed: " .. tostring(failure)
+		warn("Simple Soccer HUB character load failed for " .. player.Name .. ": " .. tostring(failure))
 		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+		player:SetAttribute("SimpleSoccerHubCharacterError", string.sub(reason, 1, 240))
+		scheduleCharacterRetry(player)
+		return
 	end
+
+	if not character then
+		local reason = "LoadCharacterAsync completed but Player.Character is nil"
+		warn("Simple Soccer HUB character load returned no character for " .. player.Name)
+		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+		player:SetAttribute("SimpleSoccerHubCharacterError", reason)
+		scheduleCharacterRetry(player)
+		return
+	end
+
+	local placed, placementFailure = placeCharacter(player, character)
+	if not placed then
+		local reason = "Avatar generated but HUB setup failed: " .. tostring(placementFailure)
+		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+		player:SetAttribute("SimpleSoccerHubCharacterError", string.sub(reason, 1, 240))
+		scheduleCharacterRetry(player)
+		return
+	end
+
+	loadAttempts[player] = 0
+	player:SetAttribute("SimpleSoccerHubCharacterError", nil)
+	player:SetAttribute("SimpleSoccerHubCharacterReady", true)
 end
 
 local function onPlayerAdded(player)
@@ -214,11 +266,11 @@ local function onPlayerAdded(player)
 	end
 	if not claimSlot(player) then
 		player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+		player:SetAttribute("SimpleSoccerHubCharacterError", "No free HUB spawn slot")
 		return
 	end
-	player.CharacterAdded:Connect(function(character)
-		placeCharacter(player, character)
-	end)
+	player:SetAttribute("SimpleSoccerHubCharacterReady", false)
+	player:SetAttribute("SimpleSoccerHubCharacterError", nil)
 	player.CharacterRemoving:Connect(function(character)
 		visibilityStates[character] = nil
 	end)

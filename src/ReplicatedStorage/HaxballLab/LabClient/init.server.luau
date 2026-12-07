@@ -3,6 +3,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
+local StarterGui = game:GetService("StarterGui")
+
+task.spawn(function()
+    for _ = 1, 12 do
+        local ok = pcall(function()
+            StarterGui:SetCore("ResetButtonCallback", false)
+        end)
+        if ok then return end
+        task.wait(0.25)
+    end
+    warn("Simple Soccer could not disable the Roblox reset button")
+end)
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame", 20)
 if not lab then
     error("Simple Soccer: ReplicatedStorage.SimpleSoccerGame did not replicate")
@@ -193,14 +205,40 @@ local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("Playe
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
-local function cosmeticOfUser(userId)
-    for _, other in ipairs(Players:GetPlayers()) do
-        if other.UserId == userId then
-            local id = other:GetAttribute("SimpleSoccerCosmetic")
-            return type(id) == "string" and id ~= "" and id or nil
-        end
+local equippedCosmetics = {}
+local cosmeticPlayerConnections = {}
+
+local function refreshEquippedCosmetic(other)
+    local userId = other.UserId
+    if type(userId) ~= "number" then return end
+    local id = other:GetAttribute("SimpleSoccerCosmetic")
+    equippedCosmetics[userId] = type(id) == "string" and id ~= "" and id or nil
+end
+
+local function trackCosmeticPlayer(other)
+    refreshEquippedCosmetic(other)
+    local previous = cosmeticPlayerConnections[other]
+    if previous then previous:Disconnect() end
+    cosmeticPlayerConnections[other] = other:GetAttributeChangedSignal("SimpleSoccerCosmetic"):Connect(function()
+        refreshEquippedCosmetic(other)
+    end)
+end
+
+local function untrackCosmeticPlayer(other)
+    local connection = cosmeticPlayerConnections[other]
+    if connection then
+        connection:Disconnect()
+        cosmeticPlayerConnections[other] = nil
     end
-    return nil
+    equippedCosmetics[other.UserId] = nil
+end
+
+Players.PlayerAdded:Connect(trackCosmeticPlayer)
+Players.PlayerRemoving:Connect(untrackCosmeticPlayer)
+for _, other in ipairs(Players:GetPlayers()) do trackCosmeticPlayer(other) end
+
+local function cosmeticOfUser(userId)
+    return equippedCosmetics[userId]
 end
 -- The playback deps that only exist later (renderer, scene) are filled in where the menu is built.
 local shopOptions = {
@@ -208,10 +246,15 @@ local shopOptions = {
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
     Art = CosmeticArt,
-    Preview = require(lab:WaitForChild("MenuPreview")),
-    Plays = require(lab:WaitForChild("ShowcasePlays")),
-    physics = require(lab:WaitForChild("ShowcasePhysics")),
-    ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
+    -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
+    loadPreviewDependencies = function()
+        return {
+            Preview = require(lab:WaitForChild("MenuPreview")),
+            Plays = require(lab:WaitForChild("ShowcasePlays")),
+            physics = require(lab:WaitForChild("ShowcasePhysics")),
+            ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
+        }
+    end,
 }
 local shopBuilt, shopPanel = pcall(function()
     return require(lab:WaitForChild("ShopPanel")).new(shopOptions)
@@ -1143,6 +1186,242 @@ local CLOCK_STYLE = {
 }
 local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
+-- Compact exit control beside Settings. L opens the same confirmation on keyboard.
+local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y - 44) / 2))
+local leaveButton = Instance.new("TextButton")
+leaveButton.Name = "LeaveMatchButton"
+leaveButton.Position = UDim2.fromOffset(12, leaveTopInset)
+leaveButton.Size = UDim2.fromOffset(38, 34)
+leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
+leaveButton.BackgroundTransparency = 0.1
+leaveButton.BorderSizePixel = 0
+leaveButton.AutoButtonColor = false
+leaveButton.ClipsDescendants = true
+leaveButton.Text = ""
+leaveButton.Visible = false
+leaveButton.ZIndex = 30
+leaveButton.Parent = matchHud
+Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(0, 9)
+local leaveButtonStroke = Instance.new("UIStroke")
+leaveButtonStroke.Color = Color3.fromRGB(157, 181, 139)
+leaveButtonStroke.Transparency = 0.62
+leaveButtonStroke.Thickness = 1
+leaveButtonStroke.Parent = leaveButton
+
+local leaveKeycap = Instance.new("TextLabel")
+leaveKeycap.Name = "KeyHint"
+leaveKeycap.Position = UDim2.fromOffset(6, 6)
+leaveKeycap.Size = UDim2.fromOffset(22, 22)
+leaveKeycap.BackgroundColor3 = Color3.fromRGB(238, 232, 210)
+leaveKeycap.BorderSizePixel = 0
+leaveKeycap.Font = Enum.Font.GothamBlack
+leaveKeycap.Text = "L"
+leaveKeycap.TextSize = 12
+leaveKeycap.TextColor3 = Color3.fromRGB(48, 54, 42)
+leaveKeycap.ZIndex = 31
+leaveKeycap.Parent = leaveButton
+Instance.new("UICorner", leaveKeycap).CornerRadius = UDim.new(0, 6)
+
+local leaveButtonLabel = Instance.new("TextLabel")
+leaveButtonLabel.Name = "Label"
+leaveButtonLabel.Position = UDim2.fromOffset(34, 0)
+leaveButtonLabel.Size = UDim2.fromOffset(48, 34)
+leaveButtonLabel.BackgroundTransparency = 1
+leaveButtonLabel.Font = Enum.Font.GothamBold
+leaveButtonLabel.Text = "SALIR"
+leaveButtonLabel.TextSize = 10
+leaveButtonLabel.TextColor3 = Color3.fromRGB(222, 231, 214)
+leaveButtonLabel.TextTransparency = 1
+leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
+leaveButtonLabel.ZIndex = 31
+leaveButtonLabel.Parent = leaveButton
+
+local leaveConfirm = Instance.new("CanvasGroup")
+leaveConfirm.Name = "LeaveMatchConfirm"
+leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 40)
+leaveConfirm.Size = UDim2.fromOffset(218, 86)
+leaveConfirm.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
+leaveConfirm.BackgroundTransparency = 0.04
+leaveConfirm.GroupTransparency = 1
+leaveConfirm.BorderSizePixel = 0
+leaveConfirm.Visible = false
+leaveConfirm.ZIndex = 32
+leaveConfirm.Parent = matchHud
+Instance.new("UICorner", leaveConfirm).CornerRadius = UDim.new(0, 11)
+local leaveConfirmStroke = Instance.new("UIStroke")
+leaveConfirmStroke.Color = Color3.fromRGB(157, 181, 139)
+leaveConfirmStroke.Transparency = 0.42
+leaveConfirmStroke.Thickness = 1
+leaveConfirmStroke.Parent = leaveConfirm
+local leaveConfirmScale = Instance.new("UIScale")
+leaveConfirmScale.Scale = 0.96
+leaveConfirmScale.Parent = leaveConfirm
+
+local leaveConfirmTitle = Instance.new("TextLabel")
+leaveConfirmTitle.Name = "Title"
+leaveConfirmTitle.Position = UDim2.fromOffset(12, 7)
+leaveConfirmTitle.Size = UDim2.new(1, -24, 0, 21)
+leaveConfirmTitle.BackgroundTransparency = 1
+leaveConfirmTitle.Font = Enum.Font.GothamBlack
+leaveConfirmTitle.Text = "¿SALIR DE LA PARTIDA?"
+leaveConfirmTitle.TextSize = 12
+leaveConfirmTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
+leaveConfirmTitle.TextXAlignment = Enum.TextXAlignment.Left
+leaveConfirmTitle.ZIndex = 33
+leaveConfirmTitle.Parent = leaveConfirm
+
+local leaveConfirmStatus = Instance.new("TextLabel")
+leaveConfirmStatus.Name = "Status"
+leaveConfirmStatus.Position = UDim2.fromOffset(12, 28)
+leaveConfirmStatus.Size = UDim2.new(1, -24, 0, 15)
+leaveConfirmStatus.BackgroundTransparency = 1
+leaveConfirmStatus.Font = Enum.Font.GothamMedium
+leaveConfirmStatus.Text = "Volverás al HUB."
+leaveConfirmStatus.TextSize = 10
+leaveConfirmStatus.TextColor3 = Color3.fromRGB(184, 198, 178)
+leaveConfirmStatus.TextXAlignment = Enum.TextXAlignment.Left
+leaveConfirmStatus.ZIndex = 33
+leaveConfirmStatus.Parent = leaveConfirm
+
+local leaveCancelButton = Instance.new("TextButton")
+leaveCancelButton.Name = "CancelLeaveMatch"
+leaveCancelButton.Position = UDim2.fromOffset(10, 53)
+leaveCancelButton.Size = UDim2.fromOffset(94, 25)
+leaveCancelButton.BackgroundColor3 = Color3.fromRGB(54, 72, 55)
+leaveCancelButton.BorderSizePixel = 0
+leaveCancelButton.AutoButtonColor = false
+leaveCancelButton.Text = "SEGUIR"
+leaveCancelButton.TextColor3 = Color3.fromRGB(231, 237, 220)
+leaveCancelButton.TextSize = 10
+leaveCancelButton.Font = Enum.Font.GothamBold
+leaveCancelButton.ZIndex = 33
+leaveCancelButton.Parent = leaveConfirm
+Instance.new("UICorner", leaveCancelButton).CornerRadius = UDim.new(0, 6)
+
+local leaveAcceptButton = Instance.new("TextButton")
+leaveAcceptButton.Name = "ConfirmLeaveMatch"
+leaveAcceptButton.Position = UDim2.fromOffset(114, 53)
+leaveAcceptButton.Size = UDim2.fromOffset(94, 25)
+leaveAcceptButton.BackgroundColor3 = Color3.fromRGB(150, 82, 68)
+leaveAcceptButton.BorderSizePixel = 0
+leaveAcceptButton.AutoButtonColor = false
+leaveAcceptButton.Text = "SALIR"
+leaveAcceptButton.TextColor3 = Color3.fromRGB(255, 244, 231)
+leaveAcceptButton.TextSize = 10
+leaveAcceptButton.Font = Enum.Font.GothamBlack
+leaveAcceptButton.ZIndex = 33
+leaveAcceptButton.Parent = leaveConfirm
+Instance.new("UICorner", leaveAcceptButton).CornerRadius = UDim.new(0, 6)
+
+local leaveConfirmOpen = false
+local leaveRequestPending = false
+local leaveRequestSequence = 0
+
+local function hideLeaveConfirmation(instant)
+    leaveConfirmOpen = false
+    if instant then
+        leaveConfirm.Visible = false
+        leaveConfirm.GroupTransparency = 1
+        leaveConfirmScale.Scale = 0.96
+        return
+    end
+    local close = TweenService:Create(leaveConfirm, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        GroupTransparency = 1,
+        Position = UDim2.fromOffset(12, leaveTopInset + 45),
+    })
+    close:Play()
+    close.Completed:Once(function()
+        if not leaveConfirmOpen then leaveConfirm.Visible = false end
+    end)
+    TweenService:Create(leaveConfirmScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        Scale = 0.96,
+    }):Play()
+end
+
+local function openLeaveConfirmation()
+    if not leaveButton.Visible or leaveRequestPending or leaveConfirmOpen then return end
+    leaveConfirmOpen = true
+    leaveConfirm.Visible = true
+    leaveConfirmStatus.Text = "Volverás al HUB."
+    leaveAcceptButton.Text = "SALIR"
+    leaveAcceptButton.Active = true
+    leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 45)
+    leaveConfirm.GroupTransparency = 1
+    leaveConfirmScale.Scale = 0.96
+    TweenService:Create(leaveConfirm, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        GroupTransparency = 0,
+        Position = UDim2.fromOffset(12, leaveTopInset + 40),
+    }):Play()
+    TweenService:Create(leaveConfirmScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Scale = 1,
+    }):Play()
+end
+
+local function refreshLeaveVisibility()
+    local visible = ownSlot ~= nil and matchHud.Enabled
+    if leaveButton.Visible ~= visible then leaveButton.Visible = visible end
+    if not visible and (leaveConfirm.Visible or leaveRequestPending) then
+        leaveRequestPending = false
+        leaveRequestSequence += 1
+        hideLeaveConfirmation(true)
+    end
+end
+matchHud:GetPropertyChangedSignal("Enabled"):Connect(refreshLeaveVisibility)
+
+local function clearLeaveControl()
+    leaveRequestPending = false
+    leaveRequestSequence += 1
+    hideLeaveConfirmation(true)
+    leaveButton.Visible = false
+    leaveButton.Active = true
+    leaveAcceptButton.Active = true
+    leaveAcceptButton.Text = "SALIR"
+end
+
+leaveButton.Activated:Connect(openLeaveConfirmation)
+leaveButton.MouseEnter:Connect(function()
+    TweenService:Create(leaveButton, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(86, 34),
+    }):Play()
+    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        TextTransparency = 0,
+    }):Play()
+end)
+leaveButton.MouseLeave:Connect(function()
+    TweenService:Create(leaveButton, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(38, 34),
+    }):Play()
+    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        TextTransparency = 1,
+    }):Play()
+end)
+leaveCancelButton.Activated:Connect(function()
+    if not leaveRequestPending then hideLeaveConfirmation(false) end
+end)
+leaveAcceptButton.Activated:Connect(function()
+    if leaveRequestPending or ownSlot == nil then return end
+    leaveRequestPending = true
+    leaveRequestSequence += 1
+    local request = leaveRequestSequence
+    leaveConfirmStatus.Text = "Solicitando salida..."
+    leaveAcceptButton.Text = "..."
+    leaveAcceptButton.Active = false
+    controlRemote:FireServer("leaveMatch")
+    task.delay(4, function()
+        if leaveRequestPending and leaveRequestSequence == request then
+            leaveRequestPending = false
+            leaveConfirmStatus.Text = "No llegó respuesta. Reintenta."
+            leaveAcceptButton.Text = "SALIR"
+            leaveAcceptButton.Active = true
+        end
+    end)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or input.KeyCode ~= Enum.KeyCode.L then return end
+    openLeaveConfirmation()
+end)
+
 -- Control reminder for keyboard players (touch devices already show their stick and kick button).
 -- It appears once, when the player first takes a slot, and fades away by itself.
 local controlHint = nil
@@ -1271,6 +1550,7 @@ local function acceptSnapshot(s)
 		resetInputs(nil, nil, 0)
 	end
 	ownSlot = slot
+	refreshLeaveVisibility()
 	return true
 end
 processSnapshot = function(s)
@@ -1327,6 +1607,7 @@ processControlEvent = function(kind, nonce)
         if type(nonce) == "number" then
             ownSlot = nonce
         end
+        refreshLeaveVisibility()
         if hubPresentation then
             hubPresentation:setActive(false)
         end
@@ -1345,6 +1626,12 @@ processControlEvent = function(kind, nonce)
         if mainMenu then
             mainMenu:onRejected()
         end
+    elseif kind == "leaveRejected" then
+        leaveRequestPending = false
+        leaveRequestSequence += 1
+        leaveAcceptButton.Text = "SALIR"
+        leaveAcceptButton.Active = true
+        leaveConfirmStatus.Text = nonce == "too-fast" and "Espera un momento." or "No se pudo salir. Reintenta."
     elseif kind == "matchLeft" then
         if returnToLobby then
             returnToLobby(type(nonce) == "table" and nonce or {})
@@ -1370,8 +1657,9 @@ for _, event in ipairs(earlyStadiumEvents) do
 end
 table.clear(earlyStadiumEvents)
 
--- The menu and live match use the same generated Classic stadium scene and GUI renderer.
-setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4")
+-- The menu and live match share the same logical Classic stadium scene.
+-- The full-screen GUI renderer is created only when a match or spectator view needs it.
+setBootStage("BUILDING_PITCH", "Preparando Hub, escena lógica y menú 4v4")
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
@@ -1391,17 +1679,32 @@ end
 applyTeamTheme()
 lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
 player:GetAttributeChangedSignal("SimpleSoccerRoomTheme"):Connect(applyTeamTheme)
-local visualOk, visualError = pcall(function()
-    stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
-end)
-if not visualOk then
-    setBootStage("VISUAL_ERROR", "No se pudo construir la cancha", tostring(visualError))
-    warn("Simple Soccer GUI initialization failed: " .. tostring(visualError))
-else
-    -- The full-screen live renderer stays hidden until the player actually joins.
+local rendererFailed = false
+local function ensureStadiumRenderer()
+    if stadiumRenderer and stadiumRenderer.gui then
+        return true
+    end
+    if rendererFailed then
+        return false
+    end
+    local built, result = pcall(function()
+        return GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
+    end)
+    if not built then
+        rendererFailed = true
+        setBootStage("VISUAL_ERROR", "No se pudo construir la cancha", tostring(result))
+        warn("Simple Soccer GUI initialization failed: " .. tostring(result))
+        return false
+    end
+    stadiumRenderer = result
     if stadiumRenderer.gui then
         stadiumRenderer.gui.Enabled = false
     end
+    return true
+end
+
+-- Lobby and Hub startup do not depend on the not-yet-mounted match renderer.
+do
     local lobbyOk, lobbyFailure = pcall(function()
         local function lobbyRemote(name, className)
             local remote = remotes:WaitForChild(name, 10)
@@ -1463,9 +1766,11 @@ else
         task.wait(0.05)
     end
     if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
-        setBootStage("ERROR", "No se pudo cargar el avatar R15",
-            "El servidor no terminó de preparar tu personaje")
-        warn("Simple Soccer: R15 HUB character did not become ready within 35 seconds")
+        local characterError = player:GetAttribute("SimpleSoccerHubCharacterError")
+        local detail = type(characterError) == "string" and characterError ~= ""
+            and characterError or "El servidor no terminó de preparar tu personaje"
+        setBootStage("ERROR", "No se pudo cargar el avatar R15", detail)
+        warn("Simple Soccer: HUB character did not become ready within 35 seconds: " .. detail)
         return
     end
 
@@ -1766,6 +2071,7 @@ end
 -- room, where the team plates are the way back in.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
+	clearLeaveControl()
 	ownSlot, latest, bootstrap = nil, nil, nil
 	lastAuthorityAt = 0
 	table.clear(delayedInputQueue)
@@ -1777,7 +2083,9 @@ roomClient.resetStream = function()
 end
 
 returnToLobby = function(result)
-	if ownSlot == nil and mainMenu then
+	-- A roster snapshot can clear ownSlot just before the reliable matchLeft control arrives.
+	-- Keep accepting the server's exit acknowledgement while the match HUD is still active.
+	if ownSlot == nil and mainMenu and (not matchHud or not matchHud.Enabled) then
 		return
 	end
 	local watched = roomClient.watching
@@ -1806,7 +2114,7 @@ returnToLobby = function(result)
 	pcall(function() RunService:Set3dRenderingEnabled(true) end)
 	if hubPresentation then hubPresentation:setActive(true) end
 	createMainMenu()
-	local notice = "Pulsa JUGAR para otra partida"
+	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
 	if result.draw then
 		notice = "EMPATE " .. tostring(result.red or 0) .. " - " .. tostring(result.blue or 0) .. " · " .. notice
 	elseif result.winner then
@@ -1849,6 +2157,12 @@ roomClient.openPitch = function(roomId, name)
 	mainMenu = nil
 	closingMenu:close(function()
 		if roomClient.watching ~= roomId then
+			return
+		end
+		if not ensureStadiumRenderer() then
+			roomClient.leaveWanted = true
+			roomClient.watching = nil
+			returnToLobby({ stopped = true })
 			return
 		end
 		if hubPresentation then hubPresentation:setActive(false) end
@@ -1897,6 +2211,14 @@ RunService.RenderStepped:Connect(function(dt)
 		closingMenu:close(function()
 			-- Switch to the 2D pitch only after the transition curtain covers the screen.
 			local intermissionNow = latest ~= nil and latest.matchPhase == "finished"
+			if not intermissionNow and not ensureStadiumRenderer() then
+				-- Preserve the working Hub and release the seat rather than strand the player
+				-- on an empty match screen if deferred renderer construction fails.
+				if hubPresentation then hubPresentation:setActive(true) end
+				pcall(function() RunService:Set3dRenderingEnabled(true) end)
+				controlRemote:FireServer("leaveMatch")
+				return
+			end
 			if hubPresentation then hubPresentation:setActive(false) end
 			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
@@ -1930,6 +2252,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	elseif lobbyModeVisible then
 		lobbyModeVisible = false
+		if not ensureStadiumRenderer() then
+			controlRemote:FireServer("leaveMatch")
+		end
 		hideIntermissionRoom()
 	end
 	if controlHint and not controlHintShown and ownSlot and latest and latest.matchPhase ~= "finished" then
@@ -1967,6 +2292,21 @@ RunService.RenderStepped:Connect(function(dt)
         if now >= nextPingAt - 0.05 then
             setBootStage("WAITING_FOR_STATE", "Solicitando sincronización inicial al servidor")
         end
+		return
+	end
+
+	-- The match renderer and interpolation buffer are hidden during the shared intermission.
+	-- Keep authoritative snapshots, resync pings, lobby movement and MVP updates running above,
+	-- but skip prediction, 2D scene sampling, camera work and hidden HUD writes for this frame.
+	if intermissionActive and lobbyGui.Enabled and not matchHud.Enabled then
+		-- Only skip the match renderer once the replacement room is actually mounted.
+		-- If LobbyClient failed to load, keep the old pitch visible as a safe fallback.
+		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
+		local countdown = string.format("SIGUIENTE PARTIDO EN %02d", seconds)
+		if mvpSubtitle.Text ~= countdown then
+			mvpSubtitle.Text = countdown
+		end
+		renderMvpBoard()
 		return
 	end
 

@@ -657,6 +657,7 @@ manager:Create("main", {})
 -- through "roomList" get the list again whenever any room changes.
 local roomSubscribers = {}
 local roomActionAt = {}
+local leaveMatchAt = {}
 local ROOM_ACTION_COOLDOWN = 0.3
 -- Browser previews: one watched room per menu player, ten pictures a second.
 local roomWatchers = {}
@@ -928,6 +929,7 @@ Players.PlayerRemoving:Connect(function(player)
     roomSubscribers[player] = nil
     roomWatchers[player] = nil
     roomActionAt[player] = nil
+    leaveMatchAt[player] = nil
     local userId = player.UserId
     local accessCode = privateRooms:AccessCode()
     local kept = roomManager:Disconnect(player) and roomManager:KeptSeat(userId)
@@ -967,6 +969,38 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, ro
         return
     end
     if kind ~= "ping" and kind ~= "ready" and not privateRooms:Allows(player) then
+        return
+    end
+    if kind == "leaveMatch" then
+        local now = os.clock()
+        if leaveMatchAt[player] and now - leaveMatchAt[player] < 0.75 then
+            controlRemote:FireClient(player, "leaveRejected", "too-fast")
+            return
+        end
+        leaveMatchAt[player] = now
+        local roomId = roomManager:RoomOf(player)
+        local left, reason
+        if roomId then
+            left, reason = roomManager:Leave(player)
+            if left then
+                roomManager:DropReservation(player.UserId)
+                setRoomAttribute(player.UserId, nil)
+                player:SetAttribute("SimpleSoccerRoomTheme", nil)
+            end
+        else
+            local currentSession = manager:SessionOf(player)
+            if currentSession then
+                left, reason = currentSession:LeavePlayer(player)
+            else
+                left, reason = false, "not-in-match"
+            end
+        end
+        if left then
+            player:SetAttribute("SimpleSoccerInMatch", nil)
+            controlRemote:FireClient(player, "matchLeft", { voluntary = true })
+        else
+            controlRemote:FireClient(player, "leaveRejected", reason or "not-in-match")
+        end
         return
     end
     if kind == "roomList" or kind == "roomCreate" or kind == "roomJoin" or kind == "roomLeave" or kind == "roomStart"

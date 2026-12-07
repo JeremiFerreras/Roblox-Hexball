@@ -567,6 +567,7 @@ end
 
 -- "Jugar" leads here: the list of public rooms or, once in one, its waiting room.
 function MainMenu:_buildRooms()
+	if self.roomsPage then return end
 	local page = frame(self.backdrop, "RoomsPage", 1.5, 0.5, 1, 1, Palette.panel, 0.34)
 	page.Visible = false
 	self.roomsPage = page
@@ -663,7 +664,13 @@ function MainMenu:_buildRooms()
 		self.roomsDirty = true
 	end)
 	self.roomsDirty = true
-	self.wantReservation = true
+end
+
+function MainMenu:_ensureRooms()
+	if self.roomsPage then return true end
+	if not self.rooms then return false end
+	self:_buildRooms()
+	return self.roomsPage ~= nil
 end
 
 -- Closes the preview at once; the order to the server is retried if it could not be sent yet.
@@ -674,11 +681,14 @@ function MainMenu:_stopWatching()
 		if self.wantUnwatch then
 			rooms.model:setWatching(nil)
 		end
-		self:_renderRooms()
+		if self.roomsPage then
+			self:_renderRooms()
+		end
 	end
 end
 
 function MainMenu:_renderRooms()
+	if not self.roomsPage then return end
 	local model = self.rooms.model
 	self.roomsDirty = false
 	local mine = model:myRoom()
@@ -774,7 +784,7 @@ function MainMenu:_updateRooms(dt)
 	if self.wantUnwatch and not model.watching and net:watch(nil) then
 		self.wantUnwatch = false
 	end
-	if self.page == "browser" and model.watching then
+	if self.roomsPage and self.page == "browser" and model.watching then
 		self.preview:update(dt, model.preview)
 	end
 	-- A rotation or window resize redraws the room screens.
@@ -783,7 +793,7 @@ function MainMenu:_updateRooms(dt)
 		self.roomsWidth, self.roomsHeight = screen.X, screen.Y
 		self.roomsDirty = true
 	end
-	if self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout()) then
+	if self.roomsPage and (self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout())) then
 		self:_renderRooms()
 	end
 	local watched = model:takeSpectate()
@@ -803,6 +813,7 @@ function MainMenu:showBrowser()
 		return
 	end
 	local fromTeams = self.page == "teams"
+	if not self:_ensureRooms() then return end
 	self.page = "browser"
 	self.pageChangedAt = os.clock()
 	if self.roomTarget then
@@ -814,7 +825,9 @@ function MainMenu:showBrowser()
 	self.roomsPage.Position = UDim2.fromScale(fromTeams and -0.5 or 1.5, 0.5)
 	local style, direction = Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
 	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, style, direction)
-	tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, style, direction)
+	if self.teams then
+		tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, style, direction)
+	end
 	tween(self.roomsPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, style, direction)
 	self:_renderRooms()
 end
@@ -928,12 +941,10 @@ function MainMenu.new(options)
 
 	-- options.rooms = { model = RoomBrowserModel, net = RoomBrowserNet }; it outlives each menu instance.
 	self.rooms = options.rooms
+	self.wantReservation = self.rooms ~= nil
 	self:_buildHubHome()
 	self:_buildTeams()
 	self:_buildLobby()
-	if self.rooms then
-		self:_buildRooms()
-	end
 	self:_applyOrientation()
 	self:_enterHubPanel()
 

@@ -409,7 +409,9 @@ function Panel:_buildRow(item)
 	round(disc, 7)
 	stroke(disc, Color3.fromRGB(45, 57, 43), 1)
 	local holder = self.art.newHolder(realUI, disc, 4)
-	self.art.apply(realUI, holder, item.id, 4)
+	-- This 13 px disc is a list thumbnail; omit parts that would be sub-pixel.
+	-- Use the smallest supported UIScale so only pieces that fall below 0.5 screen px are culled.
+    self.art.apply(realUI, holder, item.id, 4, 0.5, 13 * 0.4)
 
 	local name = label(card, "Name", item.name, 13, Color.ink, Enum.Font.GothamBold)
 	name.Position = UDim2.fromOffset(38, 0)
@@ -740,6 +742,9 @@ end
 
 -- Rewrites every row's labels and button from the replicated state.
 function Panel:_refreshRows()
+	-- State can change before the player ever opens the store. Keep the data hot without
+	-- constructing 1,300+ presentation instances for a window that may never be used.
+	if not self.built then return end
 	local balance, owned, equipped = self:_balance(), self:_owned(), self:_equipped()
 	self.moneyLabel.Text = "$" .. money(self, balance)
 	for id, row in pairs(self.rows) do
@@ -848,6 +853,11 @@ end
 -- Requests -----------------------------------------------------------------------------------------------------------
 
 function Panel:_say(message, good)
+	-- Startup purchase synchronization can reply before the lazily built shop exists.
+	-- The replicated wallet/ownership state is independent of this optional visual notice.
+	if not self.opened or not self.toast or not self.toast.Parent then
+		return
+	end
 	self.toastToken += 1
 	local token = self.toastToken
 	self.toast.Text = message
@@ -973,6 +983,21 @@ function Panel:_ensurePreview()
 	end
 	local options = self.options
 	local built, failure = pcall(function()
+		-- The match never needs the showcase simulation. Load its sealed physics and playbook
+		-- only when the player actually opens the Cosmetics tab.
+		if not self.previewDependenciesLoaded then
+			local loader = options.loadPreviewDependencies
+			assert(type(loader) == "function", "shop preview dependency loader is missing")
+			local dependencies = loader()
+			assert(type(dependencies) == "table", "shop preview dependencies did not load")
+			options.Preview = dependencies.Preview
+			options.Plays = dependencies.Plays
+			options.physics = dependencies.physics
+			options.ballSoundGate = dependencies.ballSoundGate
+			self.previewDependenciesLoaded = true
+		end
+		assert(options.Preview and options.Plays and options.physics and options.ballSoundGate,
+			"shop preview dependencies are incomplete")
 		local sealed = options.physics
 		self.show = options.Preview.newShow(sealed.Core, sealed.Profile, sealed.Reference, options.Plays,
 			options.ballSoundGate)
@@ -1094,6 +1119,14 @@ function Panel:setTab(id, instant)
 			end
 		end
 	end
+	if self.opened and self.running then
+		if id == "cosmetics" then
+			self:_ensurePreview()
+			if not self.previewFailed then self:_startLoop() end
+		else
+			self:_stopLoop()
+		end
+	end
 end
 
 -- The server creates the Shop RemoteEvent while it boots, so the client may attach it a little later.
@@ -1119,6 +1152,18 @@ function Panel:open()
 	if self.opened then
 		return
 	end
+	if not self.built then
+		local ok, failure = pcall(self._build, self)
+		if not ok then
+			if self.gui then
+				self.gui:Destroy()
+				self.gui = nil
+			end
+			warn("Simple Soccer shop UI failed to build: " .. tostring(failure))
+			return false
+		end
+		self.built = true
+	end
 	self.opened = true
 	self.running = true
 	self.gui.Enabled = true
@@ -1128,8 +1173,6 @@ function Panel:open()
 	self:_refreshRows()
 	self:_refreshFocus()
 	self:setTab(self.tab or "cosmetics", true)
-	self:_ensurePreview()
-	self:_startLoop()
 	self.scrim.BackgroundTransparency = 1
 	self.animScale.Scale = 0.84
 	self.window.Position = UDim2.new(0.5, 0, 0.5, 26)
@@ -1181,7 +1224,10 @@ function Panel:destroy()
 		self.renderer:destroy()
 		self.renderer = nil
 	end
-	self.gui:Destroy()
+	if self.gui then
+		self.gui:Destroy()
+		self.gui = nil
+	end
 end
 
 -- options: player, playerGui, remote (RemoteEvent "Shop"), Catalog, Art, and for the playback:
@@ -1200,10 +1246,9 @@ function Panel.new(options)
 		tab = "cosmetics",
 		opened = false,
 		running = false,
+		built = false,
 		toastToken = 0,
 	}, Panel)
-	self:_build()
-	self:setTab("cosmetics", true)
 
 	local player = self.player
 	for _, attribute in ipairs({ "SimpleSoccerMoney", "SimpleSoccerOwned", "SimpleSoccerCosmetic" }) do

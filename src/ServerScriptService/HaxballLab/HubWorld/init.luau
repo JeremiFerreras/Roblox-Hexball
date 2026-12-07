@@ -32,6 +32,7 @@ local C = {
 	leaf = rgb(58, 128, 70),
 	leafLight = rgb(92, 160, 78),
 	planter = rgb(128, 92, 70),
+	marker = rgb(218, 145, 82),
 }
 
 local function folder(parent, name)
@@ -118,9 +119,9 @@ local function buildPaving(hub)
 		for _, z in ipairs({ 38, 48 }) do
 			local x = side * 36
 			solid(block(paving, "Bench", x, FLOOR_TOP + 0.9, z, 7, 0.5, 2, C.planter, Enum.Material.Wood))
-			block(paving, "BenchBack", x, FLOOR_TOP + 1.9, z + 0.9, 7, 1.3, 0.35, C.planter, Enum.Material.Wood)
+			solid(block(paving, "BenchBack", x, FLOOR_TOP + 1.9, z + 0.9, 7, 1.3, 0.35, C.planter, Enum.Material.Wood))
 			for _, leg in ipairs({ -2.8, 2.8 }) do
-				block(paving, "BenchLeg", x + leg, FLOOR_TOP + 0.35, z, 0.5, 0.7, 1.6, C.night)
+				solid(block(paving, "BenchLeg", x + leg, FLOOR_TOP + 0.35, z, 0.5, 0.7, 1.6, C.night))
 			end
 		end
 	end
@@ -205,21 +206,90 @@ local function buildPracticeBall(hub)
 	return ball
 end
 
+-- Reusable footballs and knockable training markers make the plaza respond to player contact.
+-- These are independent server-simulated assemblies, not part of the 2D match physics.
+local function buildRackBall(parent, x, z)
+	local ball = Instance.new("Part")
+	ball.Name = "RackBall"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(1.7, 1.7, 1.7)
+	ball.Position = Vector3.new(x, FLOOR_TOP + 1.33, z)
+	ball.Color = C.line
+	ball.Material = Enum.Material.SmoothPlastic
+	ball.Anchored = false
+	ball.CanCollide = true
+	ball.CanTouch = false
+	ball.CanQuery = true
+	ball.CastShadow = false
+	ball.TopSurface = Enum.SurfaceType.Smooth
+	ball.BottomSurface = Enum.SurfaceType.Smooth
+	ball.Parent = parent
+	return ball
+end
+
+local function buildBallRack(parent, sign)
+	local x = sign * 48
+	local rack = folder(parent, sign < 0 and "RedBallRack" or "BlueBallRack")
+	solid(block(rack, "BallRackBase", x, FLOOR_TOP + 0.24, 0, 3.8, 0.48, 11.2, C.planter, Enum.Material.Wood))
+	solid(block(rack, "BallRackOuterRail", x + sign * 1.7, FLOOR_TOP + 0.92, 0, 0.32, 1.36, 11.2,
+		C.steel, Enum.Material.Metal))
+	for _, z in ipairs({ -5.45, 5.45 }) do
+		solid(block(rack, "BallRackEnd", x, FLOOR_TOP + 0.9, z, 3.8, 1.3, 0.32, C.planter, Enum.Material.Wood))
+	end
+	for _, z in ipairs({ -3.25, 0, 3.25 }) do
+		buildRackBall(rack, x - sign * 0.55, z)
+	end
+end
+
+local function buildTrainingPylon(parent, x, z)
+	local pylon = Instance.new("Part")
+	pylon.Name = "TrainingPylon"
+	pylon.Shape = Enum.PartType.Cylinder
+	pylon.Size = Vector3.new(1.4, 0.72, 0.72)
+	pylon.Position = Vector3.new(x, FLOOR_TOP + 0.7, z)
+	pylon.Orientation = Vector3.new(0, 0, 90)
+	pylon.Color = C.marker
+	pylon.Material = Enum.Material.SmoothPlastic
+	pylon.Anchored = false
+	pylon.CanCollide = true
+	pylon.CanTouch = false
+	pylon.CanQuery = true
+	pylon.CastShadow = false
+	pylon.TopSurface = Enum.SurfaceType.Smooth
+	pylon.BottomSurface = Enum.SurfaceType.Smooth
+	pylon.Parent = parent
+	return pylon
+end
+
+local function buildTrainingEquipment(hub)
+	local equipment = folder(hub, "TrainingEquipment")
+	buildBallRack(equipment, -1)
+	buildBallRack(equipment, 1)
+	for _, side in ipairs({ -1, 1 }) do
+		for _, z in ipairs({ -9, 0, 9 }) do
+			buildTrainingPylon(equipment, side * 26.5, z)
+		end
+	end
+end
+
 local function buildGoal(hub, name, sign, color)
 	local goal = folder(hub, name)
 	local mouth = sign * (PITCH_HALF_Z - 1)
 	local back = sign * (PITCH_HALF_Z + 2.6)
 	local middle = (mouth + back) / 2
 	for _, x in ipairs({ -6, 6 }) do
-		column(goal, "Post", x, FLOOR_TOP + 2.6, mouth, 0.55, 5.2, C.line)
-		column(goal, "BackPost", x, FLOOR_TOP + 2, back, 0.35, 4, color)
-		block(goal, "SideNet", x, FLOOR_TOP + 2.1, middle, 0.12, 4.1, math.abs(back - mouth), C.line).Transparency = 0.62
-		block(goal, "Rail", x, FLOOR_TOP + 4.2, middle, 0.25, 0.25, math.abs(back - mouth), color)
+		solid(column(goal, "Post", x, FLOOR_TOP + 2.6, mouth, 0.55, 5.2, C.line))
+		solid(column(goal, "BackPost", x, FLOOR_TOP + 2, back, 0.35, 4, color))
+		local sideNet = solid(block(goal, "SideNet", x, FLOOR_TOP + 2.1, middle, 0.12, 4.1, math.abs(back - mouth), C.line))
+		sideNet.Transparency = 0.62
+		solid(block(goal, "Rail", x, FLOOR_TOP + 4.2, middle, 0.25, 0.25, math.abs(back - mouth), color))
 	end
-	block(goal, "Crossbar", 0, FLOOR_TOP + 5.2, mouth, 12.55, 0.55, 0.55, C.line)
-	block(goal, "BackBar", 0, FLOOR_TOP + 4.2, back, 12.3, 0.25, 0.25, color)
-	block(goal, "BackNet", 0, FLOOR_TOP + 2.1, back, 12, 4.1, 0.12, C.line).Transparency = 0.62
-	block(goal, "TopNet", 0, FLOOR_TOP + 4.25, middle, 12, 0.1, math.abs(back - mouth), C.line).Transparency = 0.72
+	solid(block(goal, "Crossbar", 0, FLOOR_TOP + 5.2, mouth, 12.55, 0.55, 0.55, C.line))
+	solid(block(goal, "BackBar", 0, FLOOR_TOP + 4.2, back, 12.3, 0.25, 0.25, color))
+	local backNet = solid(block(goal, "BackNet", 0, FLOOR_TOP + 2.1, back, 12, 4.1, 0.12, C.line))
+	backNet.Transparency = 0.62
+	local topNet = solid(block(goal, "TopNet", 0, FLOOR_TOP + 4.25, middle, 12, 0.1, math.abs(back - mouth), C.line))
+	topNet.Transparency = 0.72
 end
 
 local function buildGrandstand(hub, name, sign, color)
@@ -231,8 +301,8 @@ local function buildGrandstand(hub, name, sign, color)
 		local height = step * 1.5
 		solid(block(stand, "Step", x, FLOOR_TOP + height / 2, 0, 3.4, height, length, C.concrete, Enum.Material.Concrete))
 		-- One long bench and one backrest per row; a few white seats break up the colour.
-		block(stand, "Seat", x - sign * 0.2, FLOOR_TOP + height + 0.3, 0, 1.8, 0.6, length - 0.4, color)
-		block(stand, "SeatBack", x + sign * 0.85, FLOOR_TOP + height + 0.95, 0, 0.4, 1.3, length - 0.4, color)
+		solid(block(stand, "Seat", x - sign * 0.2, FLOOR_TOP + height + 0.3, 0, 1.8, 0.6, length - 0.4, color))
+		solid(block(stand, "SeatBack", x + sign * 0.85, FLOOR_TOP + height + 0.95, 0, 0.4, 1.3, length - 0.4, color))
 		for tag = 0, 2 do
 			local z = -length / 2 + 3.2 + ((tag * 5 + step * 3) % 14) * (length - 6.4) / 14
 			block(stand, "SeatTag", x - sign * 0.2, FLOOR_TOP + height + 0.62, z, 1.8, 0.06, 3.1, C.line)
@@ -240,9 +310,9 @@ local function buildGrandstand(hub, name, sign, color)
 		end
 	end
 	local rear = sign * (31 + steps * 3.4 + 2.1)
-	block(stand, "BackWall", rear, FLOOR_TOP + 5.2, 0, 0.8, 10.4, length + 1.6, C.night)
+	solid(block(stand, "BackWall", rear, FLOOR_TOP + 5.2, 0, 0.8, 10.4, length + 1.6, C.night))
 	for _, z in ipairs({ -length / 2 - 0.4, -length / 6, length / 6, length / 2 + 0.4 }) do
-		column(stand, "RoofPost", rear - sign * 0.2, FLOOR_TOP + 7.2, z, 0.7, 14.4, C.steel, Enum.Material.Metal)
+		solid(column(stand, "RoofPost", rear - sign * 0.2, FLOOR_TOP + 7.2, z, 0.7, 14.4, C.steel, Enum.Material.Metal))
 	end
 	block(stand, "Roof", sign * 41.8, FLOOR_TOP + 14.6, 0, 12.5, 0.6, length + 3, C.night)
 	block(stand, "RoofTrim", sign * 35.5, FLOOR_TOP + 14.6, 0, 0.5, 0.9, length + 3.1, color, Enum.Material.Neon)
@@ -266,13 +336,13 @@ local function buildScoreboard(hub)
 	local board = folder(hub, "Scoreboard")
 	local z = -46
 	for _, x in ipairs({ -15, 15 }) do
-		column(board, "Leg", x, FLOOR_TOP + 6.5, z - 0.4, 1.6, 13, C.steel, Enum.Material.Metal)
+		solid(column(board, "Leg", x, FLOOR_TOP + 6.5, z - 0.4, 1.6, 13, C.steel, Enum.Material.Metal))
 	end
-	local screen = block(board, "Screen", 0, FLOOR_TOP + 18, z, 40, 13, 1.4, C.night)
-	block(board, "TopTrim", 0, FLOOR_TOP + 24.8, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
-	block(board, "BottomTrim", 0, FLOOR_TOP + 11.2, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon)
-	block(board, "RedTrim", -20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.red, Enum.Material.Neon)
-	block(board, "BlueTrim", 20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.blue, Enum.Material.Neon)
+	local screen = solid(block(board, "Screen", 0, FLOOR_TOP + 18, z, 40, 13, 1.4, C.night))
+	solid(block(board, "TopTrim", 0, FLOOR_TOP + 24.8, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon))
+	solid(block(board, "BottomTrim", 0, FLOOR_TOP + 11.2, z, 40.8, 0.6, 1.8, C.gold, Enum.Material.Neon))
+	solid(block(board, "RedTrim", -20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.red, Enum.Material.Neon))
+	solid(block(board, "BlueTrim", 20.4, FLOOR_TOP + 18, z, 0.8, 13, 1.8, C.blue, Enum.Material.Neon))
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Title"
 	gui.Face = Enum.NormalId.Back -- the face looking at the plaza (+Z)
@@ -287,8 +357,8 @@ end
 local function buildFloodlight(hub, x, z)
 	local tower = folder(hub, "Floodlight")
 	local yaw = math.deg(math.atan2(x, z))
-	column(tower, "Base", x, FLOOR_TOP + 0.6, z, 3.4, 1.2, C.night)
-	column(tower, "Pole", x, FLOOR_TOP + 14, z, 1.1, 28, C.steel, Enum.Material.Metal)
+	solid(column(tower, "Base", x, FLOOR_TOP + 0.6, z, 3.4, 1.2, C.night))
+	solid(column(tower, "Pole", x, FLOOR_TOP + 14, z, 1.1, 28, C.steel, Enum.Material.Metal))
 	block(tower, "Head", x, FLOOR_TOP + 29.5, z, 9, 5, 1, C.night, nil, yaw)
 	local radians = math.rad(yaw)
 	local inwardX, inwardZ = -math.sin(radians), -math.cos(radians)
@@ -302,7 +372,7 @@ local function buildFloodlight(hub, x, z)
 end
 
 local function buildTree(parent, x, z, scale)
-	column(parent, "Trunk", x, 1 + 3 * scale, z, 1.5 * scale, 6 * scale, C.trunk, Enum.Material.Wood)
+	solid(column(parent, "Trunk", x, 1 + 3 * scale, z, 1.5 * scale, 6 * scale, C.trunk, Enum.Material.Wood))
 	orb(parent, "Crown", x, 1 + 8 * scale, z, 7.5 * scale, C.leaf)
 	orb(parent, "CrownTop", x - 1.1 * scale, 1 + 10.6 * scale, z - 0.6 * scale, 4.6 * scale, C.leafLight)
 end
@@ -330,7 +400,7 @@ local function buildBanners(hub)
 	local banners = folder(hub, "Banners")
 	for index, x in ipairs({ -40, -30, 30, 40 }) do
 		local color = x < 0 and C.red or C.blue
-		column(banners, "Pole", x, FLOOR_TOP + 7, -54, 0.4, 14, C.steel, Enum.Material.Metal)
+		solid(column(banners, "Pole", x, FLOOR_TOP + 7, -54, 0.4, 14, C.steel, Enum.Material.Metal))
 		-- Each cloth flies towards the middle, so the two sides mirror each other.
 		local fly = x < 0 and 2 or -2
 		block(banners, "Cloth", x + fly, FLOOR_TOP + 11.4, -54, 3.6, 4.6, 0.2, color)
@@ -411,12 +481,10 @@ end
 
 local function lightScene()
 	-- Warm late-afternoon sunlight with cooler fill in the shadows.
-	-- Lighting.LightingStyle is not writable from scripts (plugin-only), so it is not touched here.
+	-- LightingStyle and PrioritizeLightingQuality are place-authored properties in
+	-- src/Lighting/instance.json; Roblox restricts runtime writes to these settings.
 	Lighting.ClockTime = 16.7
 	Lighting.Brightness = 2.4
-	pcall(function()
-		Lighting.PrioritizeLightingQuality = true
-	end)
 	Lighting.Ambient = rgb(74, 80, 91)
 	Lighting.OutdoorAmbient = rgb(142, 149, 158)
 	Lighting.ColorShift_Top = rgb(255, 235, 211)
@@ -454,6 +522,7 @@ function HubWorld.build()
 	buildBoundary(hub)
 	buildPitch(hub)
 	buildPracticeBall(hub)
+	buildTrainingEquipment(hub)
 	buildGoal(hub, "NorthGoal", -1, C.gold)
 	buildGoal(hub, "SouthGoal", 1, C.gold)
 	buildGrandstand(hub, "RedStand", -1, C.red)
@@ -489,7 +558,8 @@ function HubWorld.build()
 	end
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
-	hub:SetAttribute("HubGeometryVersion", 3)
+	hub:SetAttribute("HubGeometryVersion", 4)
+	hub:SetAttribute("DynamicPropCount", 13)
 	-- Lighting is cosmetic: a rejected property must never stop the Hub or the game from starting.
 	local lit, lightError = pcall(lightScene)
 	if not lit then
