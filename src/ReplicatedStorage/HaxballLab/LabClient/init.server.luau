@@ -2265,7 +2265,9 @@ RunService.RenderStepped:Connect(function(dt)
 	-- The match renderer and interpolation buffer are hidden during the shared intermission.
 	-- Keep authoritative snapshots, resync pings, lobby movement and MVP updates running above,
 	-- but skip prediction, 2D scene sampling, camera work and hidden HUD writes for this frame.
-	if intermissionActive then
+	if intermissionActive and lobbyGui.Enabled and not matchHud.Enabled then
+		-- Only skip the match renderer once the replacement room is actually mounted.
+		-- If LobbyClient failed to load, keep the old pitch visible as a safe fallback.
 		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
 		local countdown = string.format("SIGUIENTE PARTIDO EN %02d", seconds)
 		if mvpSubtitle.Text ~= countdown then
