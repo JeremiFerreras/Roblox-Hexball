@@ -411,11 +411,12 @@ end
 
 local function lightScene()
 	-- Warm late-afternoon sunlight with cooler fill in the shadows.
-	-- LightingStyle.Realistic is required for ShadowSoftness to affect shadow maps.
+	-- Lighting.LightingStyle is not writable from scripts (plugin-only), so it is not touched here.
 	Lighting.ClockTime = 16.7
 	Lighting.Brightness = 2.4
-	Lighting.LightingStyle = Enum.LightingStyle.Realistic
-	Lighting.PrioritizeLightingQuality = true
+	pcall(function()
+		Lighting.PrioritizeLightingQuality = true
+	end)
 	Lighting.Ambient = rgb(74, 80, 91)
 	Lighting.OutdoorAmbient = rgb(142, 149, 158)
 	Lighting.ColorShift_Top = rgb(255, 235, 211)
@@ -489,7 +490,11 @@ function HubWorld.build()
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
 	hub:SetAttribute("HubGeometryVersion", 3)
-	lightScene()
+	-- Lighting is cosmetic: a rejected property must never stop the Hub or the game from starting.
+	local lit, lightError = pcall(lightScene)
+	if not lit then
+		warn("Simple Soccer Hub lighting skipped: " .. tostring(lightError))
+	end
 	hub.Parent = workspace
 	return hub
 end

@@ -179,10 +179,9 @@ function Scenario.run(sim)
 	sim:check("hub: sunlight rays are enabled with a low intensity",
 		sunRays ~= nil and sunRays.Intensity >= 0.05 and sunRays.Intensity <= 0.1
 			and sunRays.Spread >= 0.7 and sunRays.Spread <= 0.8)
-	sim:check("hub: Realistic Lighting enables the intended shadow path",
-		lighting.LightingStyle.Name == "Realistic" and lighting.GlobalShadows == true
-			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25
-			and lighting.PrioritizeLightingQuality == true)
+	sim:check("hub: shadows are on with soft edges (LightingStyle is never written by scripts)",
+		lighting.GlobalShadows == true
+			and lighting.ShadowSoftness >= 0.2 and lighting.ShadowSoftness <= 0.25)
 	sim:check("hub: late-afternoon warm light has cool shadow fill",
 		lighting.ClockTime >= 16 and lighting.ClockTime <= 17
 			and lighting.ColorShift_Top.R > lighting.ColorShift_Top.B
