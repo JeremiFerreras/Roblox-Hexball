@@ -246,10 +246,15 @@ local shopOptions = {
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
     Art = CosmeticArt,
-    Preview = require(lab:WaitForChild("MenuPreview")),
-    Plays = require(lab:WaitForChild("ShowcasePlays")),
-    physics = require(lab:WaitForChild("ShowcasePhysics")),
-    ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
+    -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
+    loadPreviewDependencies = function()
+        return {
+            Preview = require(lab:WaitForChild("MenuPreview")),
+            Plays = require(lab:WaitForChild("ShowcasePlays")),
+            physics = require(lab:WaitForChild("ShowcasePhysics")),
+            ballSoundGate = require(lab:WaitForChild("BallSoundGate")),
+        }
+    end,
 }
 local shopBuilt, shopPanel = pcall(function()
     return require(lab:WaitForChild("ShopPanel")).new(shopOptions)
@@ -2254,6 +2259,19 @@ RunService.RenderStepped:Connect(function(dt)
         if now >= nextPingAt - 0.05 then
             setBootStage("WAITING_FOR_STATE", "Solicitando sincronización inicial al servidor")
         end
+		return
+	end
+
+	-- The match renderer and interpolation buffer are hidden during the shared intermission.
+	-- Keep authoritative snapshots, resync pings, lobby movement and MVP updates running above,
+	-- but skip prediction, 2D scene sampling, camera work and hidden HUD writes for this frame.
+	if intermissionActive then
+		local seconds = math.ceil((latest.pauseTicksRemaining or 0) / 60)
+		local countdown = string.format("SIGUIENTE PARTIDO EN %02d", seconds)
+		if mvpSubtitle.Text ~= countdown then
+			mvpSubtitle.Text = countdown
+		end
+		renderMvpBoard()
 		return
 	end
 

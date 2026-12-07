@@ -55,10 +55,15 @@ function Scenario.run(sim)
 	local ana = enter("Ana", { userId = 7001 })
 	sim:check("passes: a pass bought before is delivered on entering", owns(ana, "headband") and money(ana) == 0
 		and ana.serverPlayer:GetAttribute("SimpleSoccerCosmetic") == "")
+	sim:check("shop: the 1,300-instance window is not built during startup",
+		sim:findGui(ana, "SimpleSoccerShop") == nil)
 
 	-- The shop, with buttons.
 	sim:tap(ana, ana.menu.shopButton)
 	sim:run(1)
+	local shopGui = sim:findGui(ana, "SimpleSoccerShop")
+	sim:check("shop: first open builds and enables the deferred window",
+		shopGui ~= nil and shopGui.Enabled)
 	local row = sim:findGui(ana, "Row_sprout")
 	sim:tap(ana, row:FindFirstChild("Hit"))
 	sim:run(1)
