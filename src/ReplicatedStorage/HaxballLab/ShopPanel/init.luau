@@ -853,6 +853,11 @@ end
 -- Requests -----------------------------------------------------------------------------------------------------------
 
 function Panel:_say(message, good)
+	-- Startup purchase synchronization can reply before the lazily built shop exists.
+	-- The replicated wallet/ownership state is independent of this optional visual notice.
+	if not self.opened or not self.toast or not self.toast.Parent then
+		return
+	end
 	self.toastToken += 1
 	local token = self.toastToken
 	self.toast.Text = message
