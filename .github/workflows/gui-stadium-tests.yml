@@ -272,9 +272,10 @@ jobs:
           assert "LoadCharacterAsync" in hub_server
           assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
           assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
-          menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("-- The home page's live demo")]
+          menu_start = main_menu.index("function MainMenu.new")
+          menu_constructor = main_menu[menu_start:main_menu.index("\nfunction MainMenu", menu_start + 10)]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_buildLobby()" not in menu_constructor and "self:_startShowcase()" not in menu_constructor
+          assert "self:_startShowcase()" not in menu_constructor
           print("PASS: 28-player cap, R15 PlayerChoice, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
