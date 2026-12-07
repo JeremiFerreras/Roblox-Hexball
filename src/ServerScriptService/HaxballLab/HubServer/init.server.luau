@@ -164,9 +164,22 @@ local function placeCharacter(player, character)
 	character:MoveTo(HubWorld.getSpawnPosition(slot))
 	humanoid.WalkSpeed = 16
 	humanoid.AutoRotate = true
-	character.DescendantAdded:Connect(function()
-		if player:GetAttribute("SimpleSoccerInMatch") == true then
+	character.DescendantAdded:Connect(function(descendant)
+		if player:GetAttribute("SimpleSoccerInMatch") ~= true then
+			return
+		end
+		local saved = visibilityStates[character]
+		if not saved then
+			-- Defensive fallback: if the match state changed before the initial visibility
+			-- pass completed, reconcile the whole rig once.
 			applyMatchVisibility(player, character)
+			return
+		end
+		-- Hide only the newly added object. Re-scanning every accessory and body part for
+		-- each DescendantAdded event turns avatar loading into repeated O(n) walks.
+		saveAndHide(character, descendant, saved)
+		if descendant:IsA("BasePart") and descendant.Name == "HumanoidRootPart" then
+			descendant.Anchored = true
 		end
 	end)
 	applyMatchVisibility(player, character)

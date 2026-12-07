@@ -60,7 +60,9 @@ function MatchSession.new(config)
 	local matchAudioEvents
 	local matchId = 0
 
-	local state = Physics2D.newState()
+	-- Normal 4v4 sessions use PhysicsCore2D. Allocate the legacy state only when a debug
+	-- scenario explicitly selects the retired 2D solver.
+	local state
 	local matchState = MatchRules2D.newMatch()
 	local currentInput = { x = 0, y = 0, kick = false }
 	local currentInputs = { [1] = currentInput }
@@ -676,7 +678,6 @@ function MatchSession.new(config)
 	end
 
 	local function makeCoreState()
-		local legacy = Physics2D.newState()
 		local world = PhysicsCore2D.newWorld({
 			tickRate = Physics2D.Config.tickRate,
 			fieldHalfWidth = Physics2D.Config.fieldHalfWidth,
@@ -739,7 +740,7 @@ function MatchSession.new(config)
 			player2 = players[StadiumProfile2D.PlayersPerTeam + 1],
 			players = players,
 			ball = ball,
-			score = legacy.score,
+			score = { red = 0, blue = 0 },
 			coreWorld = world,
 			stadiumGeometry = stadiumGeometry,
 			spawnPoints = spawnPoints,

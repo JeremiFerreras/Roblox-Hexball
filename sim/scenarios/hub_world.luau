@@ -174,6 +174,14 @@ function Scenario.run(sim)
 		local originalAnchored = root and root.Anchored
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", true)
 		sim:run(0.15)
+		local latePart = sim.system.create(runner, "Part", "LateAccessoryPart")
+		latePart.Transparency = 0.25
+		latePart.CanCollide = true
+		latePart.Anchored = false
+		latePart.Parent = character
+		sim:run(0.05)
+		sim:check("hub: newly added avatar parts are hidden without rescanning the rig",
+			latePart.Transparency == 1 and latePart.CanCollide == false)
 		sim:check("hub: player avatar remains loaded during a 2D match",
 			runner.serverPlayer.Character == character and root ~= nil and root.Parent == character)
 		sim:check("hub: avatar is hidden and frozen during the match",
@@ -183,6 +191,8 @@ function Scenario.run(sim)
 
 		runner.serverPlayer:SetAttribute("SimpleSoccerInMatch", nil)
 		sim:run(0.15)
+		sim:check("hub: newly added avatar parts restore their original properties",
+			latePart.Transparency == 0.25 and latePart.CanCollide == true and latePart.Anchored == false)
 		sim:check("hub: avatar is restored when returning to the Hub",
 			root ~= nil and root.Transparency == originalTransparency
 				and root.Anchored == originalAnchored)
