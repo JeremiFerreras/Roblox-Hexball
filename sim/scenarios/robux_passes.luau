@@ -55,7 +55,7 @@ function Scenario.run(sim)
 	local ana = enter("Ana", { userId = 7001 })
 	sim:check("passes: a pass bought before is delivered on entering", owns(ana, "headband") and money(ana) == 0
 		and ana.serverPlayer:GetAttribute("SimpleSoccerCosmetic") == "")
-	sim:check("shop: the 1,300-instance window is not built during startup",
+	sim:check("shop: early startup replies do not force-build the lazy 1,300-instance window",
 		sim:findGui(ana, "SimpleSoccerShop") == nil)
 
 	-- The shop, with buttons.
