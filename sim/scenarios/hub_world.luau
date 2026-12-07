@@ -18,6 +18,8 @@ function Scenario.run(sim)
 		Base = true, Pole = true, Trunk = true,
 		BallRackBase = true, BallRackOuterRail = true, BallRackEnd = true,
 		PracticeBall = true, RackBall = true, TrainingPylon = true,
+		ClimbStep = true, ClimbPillar = true, ClimbTop = true, FountainBasin = true, FountainPillar = true,
+		FountainBowl = true, KioskCounter = true, KioskBack = true, KioskPost = true, TipPole = true, TipBoard = true,
 	}
 	local dynamicNames = { PracticeBall = true, RackBall = true, TrainingPylon = true }
 	local parts, all, dynamicParts = 0, {}, 0
@@ -35,8 +37,8 @@ function Scenario.run(sim)
 		end
 	end
 	sim:check("hub: server-physics props are present", dynamicParts == 13, "dynamic=" .. tostring(dynamicParts))
-	sim:check("hub: geometry version includes physical lobby props", hub:GetAttribute("HubGeometryVersion") == 4)
-	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 440, "parts=" .. tostring(parts))
+	sim:check("hub: geometry version includes the lobby activities", hub:GetAttribute("HubGeometryVersion") == 5)
+	sim:check("hub: detail stays within part budget", parts >= 250 and parts <= 700, "parts=" .. tostring(parts))
 	-- Roblox keeps a Ball part round whatever size it is given, so a "flattened" one ends up a pebble.
 	for _, item in ipairs(all) do
 		if item:IsA("Part") and item.Shape == sim.enum.PartType.Ball then
@@ -52,7 +54,7 @@ function Scenario.run(sim)
 			sim:check("hub: only big solid pieces cast shadows", math.min(size.X, size.Y, size.Z) >= 0.9, item.Name)
 		end
 	end
-	sim:check("hub: shadow casters stay few", shadowCasters <= 140, tostring(shadowCasters))
+	sim:check("hub: shadow casters stay few", shadowCasters <= 170, tostring(shadowCasters))
 	sim:check("hub: the whole plaza is always streamed",
 		hub.ModelStreamingMode == sim.enum.ModelStreamingMode.Persistent)
 	local floor = hub:FindFirstChild("HubFloor")
@@ -62,6 +64,27 @@ function Scenario.run(sim)
 	for _, name in ipairs({ "Pitch", "NorthGoal", "SouthGoal", "RedStand", "BlueStand", "Scoreboard", "Boundary", "TrainingEquipment" }) do
 		sim:check("hub: plaza has its " .. name, hub:FindFirstChild(name) ~= nil)
 	end
+	local activities = hub:FindFirstChild("Activities")
+	sim:check("hub: plaza has an activities area", activities ~= nil)
+	local climbPads, climbSteps, fountainParts, kiosks, tips, hops, targets = 0, 0, 0, 0, 0, 0, 0
+	for _, item in ipairs(hub:GetDescendants()) do
+		if item.Name == "CelebratePrompt" and item:IsA("ProximityPrompt") then
+			climbPads += 1
+			sim:check("hub: trophy pad prompt is instant and short-range",
+				item.HoldDuration == 0 and item.MaxActivationDistance <= 12 and item.ActionText == "CELEBRAR")
+		elseif item.Name == "ClimbStep" then climbSteps += 1
+		elseif item.Name:sub(1, 8) == "Fountain" then fountainParts += 1
+		elseif item.Name == "KioskCounter" then kiosks += 1
+		elseif item.Name == "TipBoard" then tips += 1
+		elseif item.Name == "HopTile" then hops += 1
+		elseif item.Name == "TargetRing" then targets += 1
+		end
+	end
+	sim:check("hub: two climbs with a trophy pad each", climbPads == 2 and climbSteps == 10,
+		tostring(climbPads) .. "/" .. tostring(climbSteps))
+	sim:check("hub: fountain, two kiosks and two notice boards", fountainParts >= 4 and kiosks == 2 and tips == 2)
+	sim:check("hub: hopscotch squares and goal targets are painted", hops == 12 and targets == 8,
+		tostring(hops) .. "/" .. tostring(targets))
 	local practiceBall = hub:FindFirstChild("PracticeBall")
 	local kickPrompt = practiceBall and practiceBall:FindFirstChildOfClass("ProximityPrompt")
 	local equipment = hub:FindFirstChild("TrainingEquipment")

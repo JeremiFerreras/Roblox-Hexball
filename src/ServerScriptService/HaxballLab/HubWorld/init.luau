@@ -33,6 +33,7 @@ local C = {
 	leafLight = rgb(92, 160, 78),
 	planter = rgb(128, 92, 70),
 	marker = rgb(218, 145, 82),
+	water = rgb(122, 196, 232),
 }
 
 local function folder(parent, name)
@@ -290,6 +291,15 @@ local function buildGoal(hub, name, sign, color)
 	backNet.Transparency = 0.62
 	local topNet = solid(block(goal, "TopNet", 0, FLOOR_TOP + 4.25, middle, 12, 0.1, math.abs(back - mouth), C.line))
 	topNet.Transparency = 0.72
+	-- Bullseyes hung in the top corners of the net: something to aim the practice balls at.
+	for _, x in ipairs({ -3.6, 3.6 }) do
+		for ring, spec in ipairs({ { 3, C.red }, { 1.9, C.line }, { 0.8, C.gold } }) do
+			local target = piece(Enum.PartType.Cylinder, goal, ring == 3 and "TargetCore" or "TargetRing",
+				Vector3.new(x, FLOOR_TOP + 3.1, back - sign * (0.2 + ring * 0.03)), Vector3.new(0.1, spec[1], spec[1]),
+				spec[2])
+			target.Orientation = Vector3.new(0, 90, 0)
+		end
+	end
 end
 
 local function buildGrandstand(hub, name, sign, color)
@@ -453,6 +463,166 @@ local function buildCenterpiece(parent)
 	return motion
 end
 
+-- ---------------------------------------------------------------------------------------------------
+-- Things to do: a climb with a trophy on top, a fountain, kiosks, hopscotch and notice boards.
+-- Every one of them has a twin on the other side of the pitch, like the rest of the plaza.
+-- ---------------------------------------------------------------------------------------------------
+local CLIMB_X, CLIMB_Z = 31, -34
+local CLIMB_RISE, CLIMB_STEPS, CLIMB_RADIUS = 2.4, 5, 6
+local FOUNTAIN_Z = 43
+
+local function buildClimb(parent, sign)
+	local tower = folder(parent, sign < 0 and "RedClimb" or "BlueClimb")
+	local color = sign < 0 and C.red or C.blue
+	local top = CLIMB_RISE * (CLIMB_STEPS + 1)
+	-- A spiral of ever higher blocks around a pillar; a normal jump clears each rise.
+	for step = 1, CLIMB_STEPS do
+		local angle = math.rad(90 + step * 60)
+		local height = CLIMB_RISE * step
+		local stepPart = solid(block(tower, "ClimbStep", sign * (CLIMB_X + math.cos(angle) * CLIMB_RADIUS),
+			FLOOR_TOP + height / 2, CLIMB_Z + math.sin(angle) * CLIMB_RADIUS, 4, height, 4, C.concrete,
+			Enum.Material.Concrete))
+		stepPart.CastShadow = false
+		block(tower, "ClimbMark", sign * (CLIMB_X + math.cos(angle) * CLIMB_RADIUS), FLOOR_TOP + height + 0.04,
+			CLIMB_Z + math.sin(angle) * CLIMB_RADIUS, 3.2, 0.08, 3.2, color)
+	end
+	solid(column(tower, "ClimbPillar", sign * CLIMB_X, FLOOR_TOP + top / 2, CLIMB_Z, 3, top, C.steel,
+		Enum.Material.Metal))
+	local platform = solid(block(tower, "ClimbTop", sign * CLIMB_X, FLOOR_TOP + top - 0.4, CLIMB_Z, 6, 0.8, 6,
+		C.concrete, Enum.Material.Concrete))
+	block(tower, "ClimbTrim", sign * CLIMB_X, FLOOR_TOP + top - 0.62, CLIMB_Z, 6.4, 0.3, 6.4, color,
+		Enum.Material.Neon)
+	column(tower, "TrophyStem", sign * CLIMB_X, FLOOR_TOP + top + 0.9, CLIMB_Z, 0.6, 1.8, C.gold,
+		Enum.Material.Metal)
+	orb(tower, "TrophyCup", sign * CLIMB_X, FLOOR_TOP + top + 2.5, CLIMB_Z, 2.2, C.gold, Enum.Material.Neon)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "CelebratePrompt"
+	prompt.ActionText = "CELEBRAR"
+	prompt.ObjectText = "¡CAMPEÓN DE LA TORRE!"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = platform
+end
+
+local function buildFountain(hub)
+	local fountain = folder(hub, "Fountain")
+	solid(column(fountain, "FountainBasin", 0, FLOOR_TOP + 0.7, FOUNTAIN_Z, 13, 1.4, C.concrete, Enum.Material.Concrete))
+	local water = column(fountain, "FountainWater", 0, FLOOR_TOP + 1.45, FOUNTAIN_Z, 11.6, 0.2, C.water)
+	water.Transparency = 0.35
+	solid(column(fountain, "FountainPillar", 0, FLOOR_TOP + 2.6, FOUNTAIN_Z, 1.6, 4.4, C.steel, Enum.Material.Metal))
+	solid(column(fountain, "FountainBowl", 0, FLOOR_TOP + 4.9, FOUNTAIN_Z, 4.6, 0.8, C.concrete, Enum.Material.Concrete))
+	local spout = column(fountain, "FountainSpray", 0, FLOOR_TOP + 5.6, FOUNTAIN_Z, 1.2, 0.8, C.water, Enum.Material.Neon)
+	spout.Transparency = 0.25
+end
+
+local function buildKiosk(parent, sign)
+	local kiosk = folder(parent, sign < 0 and "RedKiosk" or "BlueKiosk")
+	local color = sign < 0 and C.red or C.blue
+	local x, z = sign * 12, -40
+	solid(block(kiosk, "KioskCounter", x, FLOOR_TOP + 1.1, z, 8, 2.2, 2.4, color))
+	solid(block(kiosk, "KioskBack", x, FLOOR_TOP + 3.2, z - 1.7, 8, 6.4, 0.5, C.night))
+	for index = 1, 4 do
+		block(kiosk, "KioskAwning", x - 3 + (index - 1) * 2, FLOOR_TOP + 6.7, z - 0.3, 2, 0.35, 4.6,
+			index % 2 == 0 and C.line or color)
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		solid(column(kiosk, "KioskPost", x + side * 3.8, FLOOR_TOP + 3.2, z + 1.5, 0.4, 6.4, C.steel, Enum.Material.Metal))
+	end
+	local sign3d = block(kiosk, "KioskSign", x, FLOOR_TOP + 7.7, z - 0.3, 7, 1.5, 0.3, C.night)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Sign"
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0
+	gui.Parent = sign3d
+	signText(gui, "Name", sign < 0 and "HELADOS" or "BEBIDAS", 0.12, 0.76, C.gold, Enum.Font.GothamBlack)
+end
+
+local TIPS = {
+	[-1] = { "¡CALIENTA!", "Patea los balones y apunta a las dianas de las porterías" },
+	[1] = { "¡ESCALA!", "Sube a la cima de la torre y celebra con el trofeo" },
+}
+
+local function buildTipBoard(parent, sign)
+	local x = sign * 36
+	for _, offset in ipairs({ -2.6, 2.6 }) do
+		solid(column(parent, "TipPole", x, FLOOR_TOP + 2.6, FOUNTAIN_Z + offset, 0.5, 5.2, C.steel, Enum.Material.Metal))
+	end
+	local board = solid(block(parent, "TipBoard", x, FLOOR_TOP + 4.5, FOUNTAIN_Z, 0.4, 3.4, 6.4, C.night))
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Tip"
+	gui.Face = sign < 0 and Enum.NormalId.Right or Enum.NormalId.Left -- looks at the plaza centre
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0
+	gui.Parent = board
+	signText(gui, "Title", TIPS[sign][1], 0.08, 0.34, C.gold, Enum.Font.GothamBlack)
+	local body = signText(gui, "Body", TIPS[sign][2], 0.46, 0.46, C.line, Enum.Font.GothamBold)
+	body.TextWrapped = true
+end
+
+-- Painted squares to hop along, the way children do on a pavement.
+local function buildHopscotch(parent, sign)
+	local rows = { { 0 }, { -1.7, 1.7 }, { 0 }, { -1.7, 1.7 } }
+	for index, row in ipairs(rows) do
+		for _, offset in ipairs(row) do
+			block(parent, "HopTile", sign * 19 + offset, FLOOR_TOP + 0.07, 34.5 + index * 3.5, 3, 0.06, 3,
+				index % 2 == 0 and C.gold or C.line)
+		end
+	end
+end
+
+local function buildActivities(hub)
+	local fun = folder(hub, "Activities")
+	for _, sign in ipairs({ -1, 1 }) do
+		buildClimb(fun, sign)
+		buildKiosk(fun, sign)
+		buildTipBoard(fun, sign)
+		buildHopscotch(fun, sign)
+	end
+	buildFountain(fun)
+end
+
+-- Floating things for the client to move: balloons over the entrance, sparkles over each trophy, spray.
+local function buildAmbientMotion(motion)
+	local function drift(part, x, z, baseY, radius, speed, bob, phase)
+		part:SetAttribute("CenterX", x)
+		part:SetAttribute("CenterZ", z)
+		part:SetAttribute("OrbitRadius", radius)
+		part:SetAttribute("BaseY", baseY)
+		part:SetAttribute("OrbitPhase", phase)
+		part:SetAttribute("OrbitSpeed", speed)
+		part:SetAttribute("BobHeight", bob)
+		part:SetAttribute("BobSpeed", 0.9 + phase * 0.1)
+		part:SetAttribute("BobPhase", phase)
+	end
+	local balloonColors = { C.gold, C.line, C.gold }
+	for _, sign in ipairs({ -1, 1 }) do
+		local team = sign < 0 and C.red or C.blue
+		for _, z in ipairs({ 36, 50 }) do
+			for index = 1, 3 do
+				local phase = index * 2.1
+				local balloon = orb(motion, "Balloon", sign * 27.5, FLOOR_TOP + 9, z, 1.7,
+					index == 2 and team or balloonColors[index])
+				drift(balloon, sign * 27.5, z, FLOOR_TOP + 8.5 + index * 0.9, 0.9, 0.35 * sign, 0.5, phase)
+			end
+		end
+		local top = FLOOR_TOP + CLIMB_RISE * (CLIMB_STEPS + 1) + 2.5
+		for index = 1, 3 do
+			local phase = index * math.pi * 2 / 3
+			local spark = orb(motion, "Spark", sign * CLIMB_X, top, CLIMB_Z, 0.5, C.gold, Enum.Material.Neon)
+			drift(spark, sign * CLIMB_X, CLIMB_Z, top, 2.2, 1.1 * sign, 0.5, phase)
+		end
+	end
+	for index = 1, 8 do
+		local phase = index * math.pi / 4
+		local drop = orb(motion, "Droplet", 0, FLOOR_TOP + 7, FOUNTAIN_Z, 0.6, C.water, Enum.Material.Neon)
+		drift(drop, 0, FOUNTAIN_Z, FLOOR_TOP + 6.4 + (index % 3) * 0.5, 2.1, 1.4, 1.1, phase)
+	end
+end
+
 -- Four small arrival clusters around the plaza, not one queue facing a menu.
 -- Seven players can gather at each corner without blocking the practice pitch or one another.
 local SPAWN_OFFSETS = {
@@ -535,8 +705,10 @@ function HubWorld.build()
 	end
 	buildBanners(hub)
 	buildGarden(hub)
+	buildActivities(hub)
 
 	local motion = buildCenterpiece(hub)
+	buildAmbientMotion(motion)
 	motion:SetAttribute("ClientAnimated", true)
 
 	local spawns = folder(hub, "SpawnPoints")
@@ -558,7 +730,7 @@ function HubWorld.build()
 	end
 
 	hub:SetAttribute("SpawnCount", SPAWN_COUNT)
-	hub:SetAttribute("HubGeometryVersion", 4)
+	hub:SetAttribute("HubGeometryVersion", 5)
 	hub:SetAttribute("DynamicPropCount", 13)
 	-- Lighting is cosmetic: a rejected property must never stop the Hub or the game from starting.
 	local lit, lightError = pcall(lightScene)

@@ -57,6 +57,71 @@ if practiceBall and kickPrompt then
 	end)
 end
 
+-- Trophy pads: a short confetti burst for everybody to see. The pieces are loose, short-lived and never touch the match.
+local CONFETTI_COLORS = {
+	Color3.fromRGB(247, 196, 72), Color3.fromRGB(214, 76, 66), Color3.fromRGB(62, 118, 212),
+	Color3.fromRGB(244, 246, 240), Color3.fromRGB(92, 176, 82),
+}
+local CONFETTI_PIECES, CONFETTI_LIFETIME, CONFETTI_LIMIT = 18, 4.5, 72
+local confettiAlive = 0
+local celebrateCooldowns = {}
+
+local function burstConfetti(origin)
+	if confettiAlive + CONFETTI_PIECES > CONFETTI_LIMIT then
+		return
+	end
+	for index = 1, CONFETTI_PIECES do
+		local angle = index * 2.399963 -- golden angle: an even spread without randomness
+		local spread = 6 + (index % 5) * 2.2
+		local bit = Instance.new("Part")
+		bit.Name = "Confetti"
+		bit.Size = Vector3.new(0.45, 0.12, 0.3)
+		bit.Color = CONFETTI_COLORS[(index % #CONFETTI_COLORS) + 1]
+		bit.Material = Enum.Material.Neon
+		bit.CanTouch = false
+		bit.CanQuery = false
+		bit.CastShadow = false
+		bit.Position = origin + Vector3.new(0, 3.5, 0)
+		bit.Parent = hub
+		pcall(function()
+			bit:SetNetworkOwner(nil)
+		end)
+		bit.AssemblyLinearVelocity = Vector3.new(math.cos(angle) * spread, 24 + (index % 4) * 3, math.sin(angle) * spread)
+		bit.AssemblyAngularVelocity = Vector3.new(index % 7, 6, index % 5)
+		confettiAlive += 1
+		task.delay(CONFETTI_LIFETIME, function()
+			confettiAlive -= 1
+			bit:Destroy()
+		end)
+	end
+end
+
+for _, descendant in ipairs(hub:GetDescendants()) do
+	if descendant:IsA("ProximityPrompt") and descendant.Name == "CelebratePrompt" then
+		local pad = descendant.Parent
+		descendant.Triggered:Connect(function(player)
+			if not player.Parent or player:GetAttribute("SimpleSoccerInMatch") == true then
+				return
+			end
+			local now = os.clock()
+			if now - (celebrateCooldowns[player] or 0) < 3 then
+				return
+			end
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if not root or (root.Position - pad.Position).Magnitude > descendant.MaxActivationDistance + 4 then
+				return
+			end
+			celebrateCooldowns[player] = now
+			burstConfetti(pad.Position)
+		end)
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	celebrateCooldowns[player] = nil
+end)
+
 local function claimSlot(player)
 	local existing = slotsByPlayer[player]
 	if existing then
