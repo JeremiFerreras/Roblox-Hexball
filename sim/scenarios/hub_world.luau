@@ -11,7 +11,7 @@ function Scenario.run(sim)
 	local solidNames = {}
 	for name in ("HubFloor Wall Barrier Step Planter Bench BenchBack BenchLeg Seat SeatBack Rail Screen BackBar BackNet BackWall "
 		.. "SideNet TopNet Crossbar RedTrim BlueTrim TopTrim BottomTrim BallRackBase BallRackEnd BallRackOuterRail "
-		.. "PracticeBall RackBall TrainingPylon"):gmatch("%S+") do
+		.. "Post PracticeBall RackBall TrainingPylon"):gmatch("%S+") do
 		solidNames[name] = true
 	end
 	-- Loose training equipment is simulated by the server; everything else is fixed scenery.

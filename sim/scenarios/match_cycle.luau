@@ -78,10 +78,19 @@ function Scenario.run(sim)
 				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
 				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
 		end
-		local ball = sim:findGui(watcher, "Ball")
-		if ball then
-			sim:check("visual: no ball during the intermission", ball.Visible == false or not sim:isShown(ball))
+		-- The waiting room has its own ball on its own pitch; the match pitch must not show one.
+		local matchBallShown = false
+		for _, inst in ipairs(watcher.playerGui:GetDescendants()) do
+			if inst.Name == "Ball" and sim:isShown(inst) then
+				local node, inMatchPitch = inst, false
+				while node ~= nil do
+					if node.Name == "SimpleSoccerStadium2D" then inMatchPitch = true break end
+					node = node.Parent
+				end
+				matchBallShown = matchBallShown or inMatchPitch
+			end
 		end
+		sim:check("visual: no ball on the match pitch during the intermission", not matchBallShown)
 
 		-- The Hub replaces the old 2D lobby: humans are sent back to the Hub menu after the result.
 		local backInHub = sim:waitUntil(20, function()
