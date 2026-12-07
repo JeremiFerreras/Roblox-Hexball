@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 6-dic-2026 — Lobby de vuelta y limpieza (lobby 9/N)
+- El botón **LOBBY** vuelve al Hub (abajo a la izquierda, junto a GESTOS) y abre la sala de espera compartida con balón de práctica y placas de equipo. VOLVER regresa al Hub.
+- El intermedio entre partidas vuelve a ser una visita a esa sala, con el tablero MVP y la cuenta atrás; al terminar, todos regresan al Hub como antes.
+- Se borró la pantalla de inicio vieja y la demo de jugadas del inicio (unas 240 líneas de `MainMenu`). La demo (y su física sellada) sigue solo en la tienda.
+- No se borraron las carpetas de `src/` con solo `instance.json`: son los servicios y remotos del lugar y `tools/place.py` los necesita.
+- **Probar en Studio:** pulsar LOBBY y pisar una placa; terminar un partido y ver la sala con el MVP; que VOLVER no deje la cámara o los controles raros en móvil.
+
 ### 6-dic-2026 — Optimización del lobby (lobby 8/N)
 - La plaza pasó de 603 piezas a 413 (381 visibles): un banco y un respaldo por fila de grada en vez de uno por asiento, menos árboles, menos juntas del suelo y menos segmentos en el círculo central. Se ve igual (comparado con el dibujo previo).
 - Solo las piezas grandes y macizas proyectan sombra (antes todas): se bajó de unas 600 a menos de 140. Es lo que más cuesta al dibujar.
