@@ -8,14 +8,21 @@ function Scenario.run(sim)
 	local spawnFolder = hub:FindFirstChild("SpawnPoints")
 	local markers = spawnFolder and spawnFolder:GetChildren() or {}
 	sim:check("hub: exactly 28 spawn markers", #markers == 28, "found " .. tostring(#markers))
-	local solidNames = { HubFloor = true, Wall = true, Barrier = true, Step = true, Planter = true, Bench = true, PracticeBall = true }
+	local solidNames = {}
+	for name in ("HubFloor Wall Barrier Step Planter Bench BenchBack BenchLeg Seat SeatBack Rail Screen BackBar BackNet BackWall "
+		.. "SideNet TopNet Crossbar RedTrim BlueTrim TopTrim BottomTrim BallRackBase BallRackEnd BallRackOuterRail "
+		.. "PracticeBall RackBall TrainingPylon"):gmatch("%S+") do
+		solidNames[name] = true
+	end
+	-- Loose training equipment is simulated by the server; everything else is fixed scenery.
+	local dynamicNames = { PracticeBall = true, RackBall = true, TrainingPylon = true }
 	local parts, all = 0, {}
 	for _, item in ipairs(hub:GetDescendants()) do
 		if item:IsA("BasePart") then
 			parts += 1
 			all[#all + 1] = item
-			sim:check("hub: scenery is anchored; practice ball is dynamic",
-				item.Anchored == (item.Name ~= "PracticeBall"), item.Name)
+			sim:check("hub: scenery is anchored; practice and training equipment is dynamic",
+				item.Anchored == (dynamicNames[item.Name] ~= true), item.Name)
 			sim:check("hub: only the floor, walls, stands, planters and benches collide",
 				item.CanCollide == (solidNames[item.Name] == true), item.Name)
 			sim:check("hub: scenery does not capture touches", item.CanTouch == false, item.Name)

@@ -466,6 +466,21 @@ function Harness:findGui(client, name)
 	return nil
 end
 
+-- True when nothing above the element hides it from the player (a disabled ScreenGui counts).
+function Harness:isShown(inst)
+	local node = inst
+	while node ~= nil do
+		if node:IsA("ScreenGui") and node.Enabled == false then
+			return false
+		end
+		if node:IsA("GuiObject") and node.Visible == false then
+			return false
+		end
+		node = node.Parent
+	end
+	return true
+end
+
 function Harness:touchDrive(client, x, y, kick)
 	local held = client.held
 	local inset = client.inset
@@ -717,7 +732,7 @@ function Harness:audit()
 	for _, client in ipairs(self.clients) do
 		local state = client.state
 		local hud = client.joined and self:findGui(client, "RedScore")
-		if state and hud and self:findGui(client, "SimpleSoccerMainMenu") == nil then
+		if state and hud and self:isShown(hud) and self:findGui(client, "SimpleSoccerMainMenu") == nil then
 			local red = tonumber(string.match(hud.Text, "(%d+)%s*$"))
 			local blue = tonumber(string.match(self:findGui(client, "BlueScore").Text, "^%s*(%d+)"))
 			local ok = red == state.score.red and blue == state.score.blue

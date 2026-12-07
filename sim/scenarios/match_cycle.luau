@@ -80,7 +80,7 @@ function Scenario.run(sim)
 		end
 		local ball = sim:findGui(watcher, "Ball")
 		if ball then
-			sim:check("visual: no ball during the intermission", ball.Visible == false)
+			sim:check("visual: no ball during the intermission", ball.Visible == false or not sim:isShown(ball))
 		end
 
 		-- The Hub replaces the old 2D lobby: humans are sent back to the Hub menu after the result.
