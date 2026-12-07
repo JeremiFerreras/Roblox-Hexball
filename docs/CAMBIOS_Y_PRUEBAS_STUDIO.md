@@ -9,6 +9,12 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 7-dic-2026 — Auditoría de los cambios de la otra sesión y unificación de ramas
+- Revisados (a mano, sin ejecutar Luau aquí) los 10 commits de carga perezosa (tienda, ajustes, renderer 2D, salas, visibilidad del avatar, estado legado del servidor) y los de Re-Born (buffer de 3 ticks, empuje visual del disco local, código muerto). No se encontró ningún fallo funcional: toda referencia a los elementos diferidos está protegida, el renderer perezoso se crea detrás de la cortina de transición, y el empuje visual no se acumula (se recalcula desde la pose predicha en cada fotograma).
+- Se unieron Re-Born y AI-workspace-simulation en un solo commit. Encontrado y corregido en el simulador: `StarterGui` estaba definido dos veces (la definición estricta tapaba a la permisiva) y `class("StarterGui")` estaba registrada dos veces; en `hub_world` se prefirió la prueba de AI (escenografía v4) a una lista de nombres a mano.
+- Tres suites de Luau (`run-physics-core-collision-tests`, `run-room-browser-tests`, `run-private-room-tests`) existían pero ningún workflow las ejecutaba; ahora corren en CI y pasan.
+- Pendiente de medir en Studio (no se puede aquí): la primera apertura de la tienda construye unas 1.300 instancias de golpe; si se nota un tirón en móvil, construirla en un momento ocioso tras el arranque.
+
 ### 6-dic-2026 — Lobby de vuelta y limpieza (lobby 9/N)
 - El botón **LOBBY** vuelve al Hub (abajo a la izquierda, junto a GESTOS) y abre la sala de espera compartida con balón de práctica y placas de equipo. VOLVER regresa al Hub.
 - El intermedio entre partidas vuelve a ser una visita a esa sala, con el tablero MVP y la cuenta atrás; al terminar, todos regresan al Hub como antes.
