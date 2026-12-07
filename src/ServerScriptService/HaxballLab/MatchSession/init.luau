@@ -684,7 +684,7 @@ function MatchSession.new(config)
 			fieldHalfHeight = Physics2D.Config.fieldHalfHeight,
 			useBounds = false,
 			solverMode = "classicDiscrete",
-			continuousCollisionSubsteps = true,
+			continuousCollisionSubsteps = false,
 			maxSubsteps = Physics2D.Config.maxCollisionSubsteps,
 			-- Must match NetPrediction so the client forecasts the same chase the server simulates.
 			breakawayAssist = StadiumProfile2D.BreakawayAssist,
