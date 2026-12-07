@@ -534,16 +534,22 @@ function SettingsPanel:_layout()
 end
 
 function SettingsPanel.new(options)
-	local self = setmetatable({
+	-- Keep the model and small opening buttons available, but defer the 129-instance dialog
+	-- until the player actually asks to open Settings.
+	return setmetatable({
 		model = options.model or Model.new(),
+		playerGui = options.playerGui,
 		preferenceButtons = {},
 		isOpen = false,
+		built = false,
 		listeners = {},
 		connections = {},
 		token = 0,
 	}, SettingsPanel)
+end
 
-	self.gui = create("ScreenGui", options.playerGui, {
+function SettingsPanel:_build()
+	self.gui = create("ScreenGui", self.playerGui, {
 		Name = "SimpleSoccerSettings",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
@@ -657,7 +663,8 @@ function SettingsPanel.new(options)
 		self:_layout()
 	end))
 	self:_layout()
-	return self
+	self.built = true
+	return true
 end
 
 -- listener(isOpen) is called on every open/close (menu shrinks, touch controls pause...).
@@ -668,6 +675,17 @@ end
 function SettingsPanel:open()
 	if self.isOpen then
 		return
+	end
+	if not self.built then
+		local ok, failure = pcall(self._build, self)
+		if not ok then
+			if self.gui then
+				self.gui:Destroy()
+				self.gui = nil
+			end
+			warn("Simple Soccer settings UI failed to build: " .. tostring(failure))
+			return false
+		end
 	end
 	self.isOpen = true
 	self.token += 1

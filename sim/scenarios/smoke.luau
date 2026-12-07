@@ -28,10 +28,14 @@ function Scenario.run(sim)
 	local gear = mainGui and mainGui:FindFirstChild("SettingsButton", true)
 	sim:check("visual: settings gear has nonzero size",
 		gearHasSize(gear and gear:FindFirstChild("Gear")))
+	sim:check("settings: dialog is not constructed during startup",
+		sim:findGui(a, "SimpleSoccerSettings") == nil)
 
 	sim:tap(a, "SettingsButton")
 	sim:run(1)
 	local settings = sim:findGui(a, "SimpleSoccerSettings")
+	sim:check("settings: first open builds and enables the deferred dialog",
+		settings ~= nil and settings.Enabled)
 	local settingsGear = settings and settings:FindFirstChild("Header", true)
 	sim:check("visual: settings dialog gear has nonzero size",
 		gearHasSize(settingsGear and settingsGear:FindFirstChild("Gear")))
