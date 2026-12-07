@@ -18,6 +18,8 @@ function Scenario.run(sim)
 	end)
 	sim:check("flow: the 3D Hub menu appears", ready)
 	sim:run(1)
+	sim:check("performance: full-screen 2D renderer is not built in the 3D Hub",
+		sim:findGui(a, "SimpleSoccerStadium2D") == nil)
 	sim:screenshot(a, "02-hub-menu")
 
 	local mainGui = sim:findGui(a, "SimpleSoccerMainMenu")
@@ -67,6 +69,9 @@ function Scenario.run(sim)
 		a.menu.page == "home" and sim:findGui(a, "LobbyRoomView") == nil)
 
 	sim:join(a, "red", "play")
+	local matchRenderer = sim:findGui(a, "SimpleSoccerStadium2D")
+	sim:check("performance: full-screen renderer is built when the player enters a match",
+		matchRenderer ~= nil and matchRenderer.Enabled == true)
 	local b = sim:addPlayer("Beto")
 	sim:join(b, "blue", "play")
 	local before = sim.stats.kicks

@@ -1657,8 +1657,9 @@ for _, event in ipairs(earlyStadiumEvents) do
 end
 table.clear(earlyStadiumEvents)
 
--- The menu and live match use the same generated Classic stadium scene and GUI renderer.
-setBootStage("BUILDING_PITCH", "Preparando cancha, simulación local y menú 4v4")
+-- The menu and live match share the same logical Classic stadium scene.
+-- The full-screen GUI renderer is created only when a match or spectator view needs it.
+setBootStage("BUILDING_PITCH", "Preparando Hub, escena lógica y menú 4v4")
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
@@ -1678,17 +1679,32 @@ end
 applyTeamTheme()
 lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
 player:GetAttributeChangedSignal("SimpleSoccerRoomTheme"):Connect(applyTeamTheme)
-local visualOk, visualError = pcall(function()
-    stadiumRenderer = GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
-end)
-if not visualOk then
-    setBootStage("VISUAL_ERROR", "No se pudo construir la cancha", tostring(visualError))
-    warn("Simple Soccer GUI initialization failed: " .. tostring(visualError))
-else
-    -- The full-screen live renderer stays hidden until the player actually joins.
+local rendererFailed = false
+local function ensureStadiumRenderer()
+    if stadiumRenderer and stadiumRenderer.gui then
+        return true
+    end
+    if rendererFailed then
+        return false
+    end
+    local built, result = pcall(function()
+        return GuiStadiumRenderer.new(player:WaitForChild("PlayerGui"), stadiumScene, nil, GuiStadiumScene)
+    end)
+    if not built then
+        rendererFailed = true
+        setBootStage("VISUAL_ERROR", "No se pudo construir la cancha", tostring(result))
+        warn("Simple Soccer GUI initialization failed: " .. tostring(result))
+        return false
+    end
+    stadiumRenderer = result
     if stadiumRenderer.gui then
         stadiumRenderer.gui.Enabled = false
     end
+    return true
+end
+
+-- Lobby and Hub startup do not depend on the not-yet-mounted match renderer.
+do
     local lobbyOk, lobbyFailure = pcall(function()
         local function lobbyRemote(name, className)
             local remote = remotes:WaitForChild(name, 10)
@@ -2143,6 +2159,12 @@ roomClient.openPitch = function(roomId, name)
 		if roomClient.watching ~= roomId then
 			return
 		end
+		if not ensureStadiumRenderer() then
+			roomClient.leaveWanted = true
+			roomClient.watching = nil
+			returnToLobby({ stopped = true })
+			return
+		end
 		if hubPresentation then hubPresentation:setActive(false) end
 		pcall(function() RunService:Set3dRenderingEnabled(false) end)
 		if stadiumRenderer and stadiumRenderer.gui then
@@ -2189,6 +2211,14 @@ RunService.RenderStepped:Connect(function(dt)
 		closingMenu:close(function()
 			-- Switch to the 2D pitch only after the transition curtain covers the screen.
 			local intermissionNow = latest ~= nil and latest.matchPhase == "finished"
+			if not intermissionNow and not ensureStadiumRenderer() then
+				-- Preserve the working Hub and release the seat rather than strand the player
+				-- on an empty match screen if deferred renderer construction fails.
+				if hubPresentation then hubPresentation:setActive(true) end
+				pcall(function() RunService:Set3dRenderingEnabled(true) end)
+				controlRemote:FireServer("leaveMatch")
+				return
+			end
 			if hubPresentation then hubPresentation:setActive(false) end
 			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
@@ -2222,6 +2252,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	elseif lobbyModeVisible then
 		lobbyModeVisible = false
+		if not ensureStadiumRenderer() then
+			controlRemote:FireServer("leaveMatch")
+		end
 		hideIntermissionRoom()
 	end
 	if controlHint and not controlHintShown and ownSlot and latest and latest.matchPhase ~= "finished" then
