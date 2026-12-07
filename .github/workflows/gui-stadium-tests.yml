@@ -287,9 +287,10 @@ jobs:
           assert "Lighting.PrioritizeLightingQuality =" not in hub_world
           assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
           assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
-          menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("-- The home page's live demo")]
+          menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_buildLobby()" not in menu_constructor and "self:_startShowcase()" not in menu_constructor
+          assert "self:_buildLobby()" in menu_constructor, "the returned lobby page must be constructed with the Hub menu"
+          assert "self:_startShowcase()" not in menu_constructor, "the showcase must not start from the menu"
           print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
           PY
