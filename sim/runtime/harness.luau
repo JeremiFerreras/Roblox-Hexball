@@ -716,7 +716,10 @@ end
 function Harness:audit()
 	for _, client in ipairs(self.clients) do
 		local state = client.state
-		local hud = client.joined and self:findGui(client, "RedScore")
+		local matchHud = self:findGui(client, "SimpleSoccerHUD")
+		-- The match scoreboard is intentionally disabled while the shared intermission room is shown.
+		-- Auditing its retained TextLabels there compares an invisible, frozen HUD with the next state.
+		local hud = client.joined and matchHud and matchHud.Enabled == true and self:findGui(client, "RedScore")
 		if state and hud and self:findGui(client, "SimpleSoccerMainMenu") == nil then
 			local red = tonumber(string.match(hud.Text, "(%d+)%s*$"))
 			local blue = tonumber(string.match(self:findGui(client, "BlueScore").Text, "^%s*(%d+)"))

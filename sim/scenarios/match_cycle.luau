@@ -78,10 +78,13 @@ function Scenario.run(sim)
 				x >= 0 and y >= 0 and x + width <= watcher.viewport.X and y + height <= watcher.viewport.Y,
 				string.format("rect %.1f, %.1f, %.1f × %.1f", x, y, width, height))
 		end
-		local ball = sim:findGui(watcher, "Ball")
-		if ball then
-			sim:check("visual: no ball during the intermission", ball.Visible == false)
-		end
+		local matchHud = sim:findGui(watcher, "SimpleSoccerHUD")
+		sim:check("visual: the match HUD is hidden during the intermission",
+			matchHud ~= nil and matchHud.Enabled == false)
+		local lobbyView = sim:findGui(watcher, "LobbyRoomView")
+		local practiceBall = lobbyView and lobbyView:FindFirstChild("Ball", true)
+		sim:check("visual: the shared waiting room keeps its practice ball visible",
+			practiceBall ~= nil and practiceBall.Visible == true)
 
 		-- The Hub replaces the old 2D lobby: humans are sent back to the Hub menu after the result.
 		local backInHub = sim:waitUntil(20, function()

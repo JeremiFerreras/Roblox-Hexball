@@ -47,6 +47,21 @@ function Scenario.run(sim)
 	sim:check("flow: VOLVER restores the Hub HUD",
 		a.menu.page == "home" and a.menu.hubStatus ~= nil)
 
+	-- Exercise the real Hub -> shared waiting room -> Hub path, not only LobbyClient in isolation.
+	sim:tap(a, "LobbyButton")
+	sim:run(1)
+	local lobbyView = sim:findGui(a, "LobbyRoomView")
+	sim:check("flow: LOBBY opens the shared waiting room", lobbyView ~= nil and lobbyView.Visible == true)
+	sim:check("flow: the shared room exposes both team plates and the practice court",
+		lobbyView ~= nil
+			and lobbyView:FindFirstChild("RedLobbyPlate", true) ~= nil
+			and lobbyView:FindFirstChild("BlueLobbyPlate", true) ~= nil
+			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil)
+	sim:tap(a, "LobbyBackButton")
+	sim:run(1)
+	sim:check("flow: VOLVER from LOBBY returns to the Hub and unmounts the room",
+		a.menu.page == "home" and sim:findGui(a, "LobbyRoomView") == nil)
+
 	sim:join(a, "red", "play")
 	local b = sim:addPlayer("Beto")
 	sim:join(b, "blue", "play")
