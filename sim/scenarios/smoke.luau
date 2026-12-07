@@ -20,6 +20,9 @@ function Scenario.run(sim)
 	sim:run(1)
 	sim:check("performance: full-screen 2D renderer is not built in the 3D Hub",
 		sim:findGui(a, "SimpleSoccerStadium2D") == nil)
+	sim:check("performance: room browser and private room views are not built in the Hub",
+		sim:findGui(a, "RoomsPage") == nil and sim:findGui(a, "RoomBrowserPage") == nil
+			and sim:findGui(a, "PrivateRoomPage") == nil and sim:findGui(a, "WaitingPanel") == nil)
 	sim:screenshot(a, "02-hub-menu")
 
 	local mainGui = sim:findGui(a, "SimpleSoccerMainMenu")
@@ -48,6 +51,9 @@ function Scenario.run(sim)
 	sim:run(0.9)
 	sim:screenshot(a, "03-room-browser")
 	sim:check("flow: JUGAR opens the room browser", a.menu.page == "browser")
+	sim:check("performance: JUGAR mounts room views on demand",
+		sim:findGui(a, "RoomsPage") ~= nil and sim:findGui(a, "RoomBrowserPage") ~= nil
+			and sim:findGui(a, "PrivateRoomPage") ~= nil)
 	sim:tap(a, "BrowserBack")
 	sim:run(1)
 	sim:check("flow: VOLVER restores the Hub HUD",
