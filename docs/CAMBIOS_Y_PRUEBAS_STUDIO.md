@@ -9,6 +9,12 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 8-dic-2026 — Fluidez en cancha (fluidez 1/4 a 4/4)
+- Antes, tras subir el ping o tras un tirón del servidor, la imagen se quedaba sin colchón y avanzaba a golpes hasta el siguiente saque. Ahora el reloj se recupera solo.
+- Banco (12 semillas), fotogramas congelados antes → después: jitter 60 ms con 3 % de pérdida 0,69 → 0,04 %; ping 40 → 120 ms 1,30 → 0,25 %; tirones de 300 ms 4,96 → 3,76 % (el propio tirón no se puede ocultar).
+- Coste: unos 5 ms más de retraso con red buena y 17 a 20 ms más con red mala.
+- **Probar en Studio:** pruebas 50 a 52.
+
 ### 7 dic 2026 · Hub 3D: transición suave y cosas que hacer
 - Cámara: al empezar a caminar ya no salta; vuela en ~1.3 s desde el plano de la plaza hasta detrás del avatar y entonces entrega el control. Al volver de una partida entra en ~0.9 s.
 - Nuevas actividades (todas con gemelo en el lado opuesto): torres de escalada con trofeo y confeti (CELEBRAR), fuente central, quioscos, rayuela, carteles de consejos y dianas en las porterías; globos, destellos y gotas animados en cliente. `HubGeometryVersion` = 5.
@@ -181,6 +187,13 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 47 | Dos partidas a la vez más HUB lleno | Sin picos de red ni de CPU del servidor | ➖ |
 | 48 | Mando (Xbox/PlayStation) | Navegar menús, hover en Jugar, mover y chutar | ➖ |
 | 49 | Latencia alta (Studio: Network → Incoming Replication Lag) | La predicción corrige sin tirones | ➖ |
+
+### 3.8 Fluidez en cancha
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 50 | Partido con 2 clientes y Incoming Replication Lag de 0,1 s | Discos y balón avanzan de forma continua | ➖ |
+| 51 | Cambiar el lag a mitad de jugada (0 → 0,1 → 0) | Se recupera en un par de segundos, sin quedarse a golpes | ➖ |
+| 52 | Con diagnósticos activos, mirar «underflows» y «saltos» | Los underflows no suben sin parar con la red estable | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

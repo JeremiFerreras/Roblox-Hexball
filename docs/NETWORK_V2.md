@@ -1,5 +1,19 @@
 # Red v2: formato de paquetes, predicción y reloj
 
+## Estado actual de la cancha (8-dic-2026)
+
+Esto manda sobre las tablas de abajo en lo que difieran.
+
+* El servidor envía el estado a 60 Hz.
+* El partido **no usa predicción**: tu disco, los demás y el balón se dibujan interpolados en la misma línea de tiempo
+  (`SnapshotBuffer`). La sala de espera sí predice. Los atributos `PredictionLeadSeconds` y `PredictionBallBlend` ya no
+  afectan al partido.
+* Reloj: se ancla en la entrega más rápida de los últimos 0,75 s y se mueve a pasos pequeños. Doce paquetes seguidos
+  igual de atrasados se toman como un salto (subida de ping o ticks descartados por el servidor).
+* Colchón: de 2 a 10 ticks, según el tercer paquete más atrasado de los últimos 3 s. Se conserva entre rondas.
+* El cursor corrige cambiando de velocidad entre 0,85x y 1,15x.
+* Medición: `luau tests/luau/smoothness-bench.luau`. Pruebas: `tests/luau/run-smoothness-tests.luau`.
+
 ## Qué cambió
 
 | Área | Antes | Ahora |
