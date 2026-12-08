@@ -3,9 +3,9 @@ local SnapshotBuffer = {}
 SnapshotBuffer.__index = SnapshotBuffer
 
 local RATE = 60
--- 2 ticks (33 ms) of buffer: same delay as the fluid reference build; the 30 Hz stream
--- (2-tick gaps) lines up exactly, and the old solver mode keeps packet cadence stable.
-local MIN_DELAY = 2
+-- One tick (16.7 ms) of minimum buffer for the full 60 Hz state stream.
+-- Jitter raises this automatically; interpolation still samples every rendered frame.
+local MIN_DELAY = 1
 local MAX_DELAY = 8
 local CAPACITY = 32
 local EPSILON = 1e-6

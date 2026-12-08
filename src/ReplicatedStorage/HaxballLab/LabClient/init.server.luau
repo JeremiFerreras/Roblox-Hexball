@@ -109,7 +109,6 @@ local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetInputClient = require(lab:WaitForChild("NetInputClient"))
 local netInput = NetInputClient.new()
 local NetPrediction = require(lab:WaitForChild("NetPrediction"))
-local prediction = NetPrediction.new()
 local SnapshotBuffer = require(lab:WaitForChild("SnapshotBuffer"))
 local presentation = SnapshotBuffer.new()
 local NetMetrics = require(lab:WaitForChild("NetMetrics"))
@@ -134,8 +133,6 @@ local nextPingAt = 0
 local pingNonce = 0
 local pingTimes = {}
 local rtt = 0
--- Seconds the local player is currently predicted ahead of the server timeline (diagnostics).
-local predictionLead = 0
 local function sendWire(b, reliable)
 	networkMetrics:count("inputPackets")
 	networkMetrics:count("inputBytes", buffer.len(b))
@@ -362,7 +359,7 @@ local function buildDiagnostics()
 	predictionLabel.TextXAlignment = Enum.TextXAlignment.Left
 	predictionLabel.TextYAlignment = Enum.TextYAlignment.Top
 	predictionLabel.TextWrapped = true
-	predictionLabel.Text = "Predicción experimental | input delay 0 ms"
+	predictionLabel.Text = "Interpolación autoritativa compartida | estado 60 Hz"
 	predictionLabel.Parent = gui
 	-- Client-local console: PlayerGui.SimpleSoccerDebug.NetworkDiagnostics:Invoke().
 	local networkDiagnostics = Instance.new("BindableFunction")
@@ -381,8 +378,7 @@ local function buildDiagnostics()
 				}
 			or nil
 		report.inputs = { sequence = netInput.seq, acknowledged = netInput.ack, mask = netInput.mask }
-		report.predictedTick = prediction.world and prediction.world.tick or nil
-		report.predictionLeadMs = predictionLead * 1000
+		report.presentationTick = presentation.status and presentation.status.tick or nil
 		report.inputRttMs = (netInput:rttSeconds() or 0) * 1000
 		return report
 	end
@@ -1534,19 +1530,6 @@ local function acceptSnapshot(s)
 			table.clear(delayedInputQueue)
 			resetInputs(s.matchId, s.round, s.players[slot].ack or 0)
 		end
-		if unique or ownSlot ~= slot then
-			prediction:restore(s, slot)
-			if prediction.correctionSample then
-				networkMetrics:add("playerCorrection", prediction.correction)
-				networkMetrics:add("ballCorrection", prediction.ballCorrection)
-				if prediction.correction > 0.01 then
-					networkMetrics:count("playerCorrections")
-				end
-				if prediction.ballCorrection > 0.01 then
-					networkMetrics:count("ballCorrections")
-				end
-			end
-		end
 	elseif netInput.matchId then
 		table.clear(delayedInputQueue)
 		resetInputs(nil, nil, 0)
@@ -1951,10 +1934,7 @@ local function onKickEdge(kick)
 		return
 	end
 	local move = readMove()
-	local command = sendCoreInput(move, kick, os.clock())
-	if command then
-		prediction:recordKickEdge(command.mask)
-	end
+	sendCoreInput(move, kick, os.clock())
 end
 
 kickAction.Pressed:Connect(function()
@@ -1995,8 +1975,6 @@ local debugLineRecords = {
     { color = { 255, 110, 90 } },
 }
 local zeroFocus = { x = 0, y = 0 }
--- Seconds the local player is predicted ahead are capped here (and by the 0.25 s ceiling below).
-local MAX_PREDICTION_LEAD = 0.25
 updateTeamThemeLabels = function()
     redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
     blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
@@ -2078,7 +2056,6 @@ roomClient.resetStream = function()
 	lastSentX, lastSentY, lastSentKick = nil, nil, nil
 	resetInputs(nil, nil, 0)
 	presentation = SnapshotBuffer.new()
-	prediction = NetPrediction.new()
 	cameraFocus = nil
 end
 
@@ -2311,23 +2288,6 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
-	local predictedActor
-	if latest.coreMode and ownSlot and prediction.world and latest.matchPhase == "playing" then
-		-- Predict the local player's control and its immediate ball interaction, ahead of the
-		-- server timeline by the measured round trip. Remote players stay on the buffered Hermite
-		-- timeline. Attribute PredictionLeadSeconds overrides the measured lead (0 disables it).
-		local leadOverride = lab:GetAttribute("PredictionLeadSeconds")
-		local lead = type(leadOverride) == "number" and leadOverride or (netInput:rttSeconds() or 0)
-		lead = math.clamp(lead, 0, MAX_PREDICTION_LEAD)
-		predictionLead = lead
-		local estimatedTick = presentation:estimatedTick(now)
-		prediction:setTiming(estimatedTick and presentation.offset or nil, lead)
-		local targetTick = (estimatedTick or latest.tick) + lead * 60
-		local actor, ball = prediction:advance(targetTick, NetCodec.mask(move.X, move.Y, kick))
-		if actor and ball then
-			predictedActor = prediction:visual(actor, ball, dt)
-		end
-	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
 		networkMetrics:add("snapshotAgeMs", snapshotAge * 1000)
@@ -2350,7 +2310,7 @@ RunService.RenderStepped:Connect(function(dt)
 			lab:GetAttribute("ServerStepMsMax") or 0, lab:GetAttribute("ServerBeatMsMax") or 0)
 		frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 		diagnostics.prediction.Text = string.format(
-			"NET v3 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | correction p95 %s units | input delay %d ms | lead %.0f ms",
+			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | input delay %d ms",
 			(netInput:rttSeconds() or rtt) * 1000,
 			snapshotAge * 1000,
 			report.samples.ackMs.p95 and string.format("%.0f", report.samples.ackMs.p95) or "--",
@@ -2358,9 +2318,8 @@ RunService.RenderStepped:Connect(function(dt)
 			status and status.renderFps or 0,
 			status and status.sourceRateHz or 0,
 			status and status.delayMs or 0,
-			report.samples.playerCorrection.p95 and string.format("%.3f", report.samples.playerCorrection.p95) or "--",
-			syntheticInputDelayMs,
-			predictionLead * 1000
+			status and status.underflows or 0,
+			syntheticInputDelayMs
 		) .. frameLine
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
@@ -2375,9 +2334,6 @@ RunService.RenderStepped:Connect(function(dt)
 			if occupied then
 				local remotePose = poses.players[slot] or disc
 				local px, py = remotePose.x, remotePose.y
-				if predictedActor and slot == ownSlot then
-					px, py = predictedActor.x, predictedActor.y
-				end
 				local actor = playerActorRecords[slot]
 				if not actor then
 					actor = {}

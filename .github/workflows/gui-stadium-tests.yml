@@ -146,6 +146,8 @@ jobs:
           session = Path("src/ServerScriptService/HaxballLab/MatchSession/init.luau").read_text()
           server += "\n" + session  # Phase 2 moves per-match logic into MatchSession
           codec = Path("src/ReplicatedStorage/HaxballLab/NetCodec/init.luau").read_text()
+          net_server = Path("src/ServerScriptService/HaxballLab/NetServer/init.luau").read_text()
+          snapshot_buffer = Path("src/ReplicatedStorage/HaxballLab/SnapshotBuffer/init.luau").read_text()
           allocator = Path("src/ReplicatedStorage/HaxballLab/RosterAllocator/init.luau").read_text()
           profile = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
           menu = Path("src/ReplicatedStorage/HaxballLab/MenuPreview/init.luau").read_text()
@@ -169,12 +171,17 @@ jobs:
           assert client.index("stateStream.OnClientEvent:Connect") < client.index('WaitForChild("SimpleSoccerControls"')
           assert "SimpleSoccerControls" in client and "Simple SoccerGameplay" not in client
           assert client.index("stateStream.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
-          assert "prediction:advance(targetTick" in client and "prediction:visual(actor, ball, dt)" in client
-          assert "predictedActor = prediction:visual(actor, ball, dt)" in client
+          assert "local poses, status = presentation:sample(now)" in client
           assert "local ballPose = poses.ball" in client
-          assert "ballPose = predictedBall" not in client and "blendedBall.x =" not in client
-          assert "PredictionBallBlend" not in client
-          # Match the fluid Sound Phase 7 path: no per-frame catch-up freeze or visual player push.
+          assert "local px, py = remotePose.x, remotePose.y" in client
+          assert "local prediction = NetPrediction.new()" not in client
+          assert "prediction:advance(" not in client and "predictedActor" not in client
+          assert "s.tick - self.lastStateTick >= 1" in net_server
+          assert "s.tick - self.lastStateTick >= 2" not in net_server
+          assert "local MIN_DELAY = 1" in snapshot_buffer
+          assert "continuousCollisionSubsteps = true" in session
+          assert "continuousCollisionSubsteps = true" in prediction
+          # Match all actors on one timestamp to prevent future-predicted local discs overlapping buffered remotes.
           assert "while world.tick < goal do" in prediction
           assert "local maxSteps = clocked and 3 or math.huge" not in prediction
           assert "Push the drawn local disc out" not in client

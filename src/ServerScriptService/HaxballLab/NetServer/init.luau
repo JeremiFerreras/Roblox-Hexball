@@ -97,7 +97,7 @@ function Server:publish(s, reliable, stream)
 		reliable(s)
 		self.stats.controlPackets += 1
 	end
-	if s.tick - self.lastStateTick >= 2 then
+	if s.tick - self.lastStateTick >= 1 then
 		self.lastStateTick = s.tick
 		local b = Codec.encodeStateV2(s)
 		stream(b)

@@ -7,7 +7,7 @@ local function check(name, condition)
 	print("PASS " .. name)
 end
 
-local function addDisc(world, id, x, vx)
+local function addDisc(world, id, x, vx, collisionGroup, collisionMask)
 	return Core.addDisc(world, {
 		id = id,
 		kind = "player",
@@ -19,8 +19,8 @@ local function addDisc(world, id, x, vx)
 		invMass = 1,
 		damping = 1,
 		bCoef = 0.5,
-		collisionGroup = 1,
-		collisionMask = 1,
+		collisionGroup = collisionGroup or 1,
+		collisionMask = collisionMask or 1,
 	})
 end
 
@@ -47,8 +47,9 @@ do
 		maxSubsteps = 128,
 		useBounds = false,
 	})
-	local a = addDisc(world, "fast-a", -60, 120)
-	local b = addDisc(world, "fast-b", 60, -120)
+	-- Actual in-game red/blue flags and player collision mask.
+	local a = addDisc(world, "fast-a", -60, 120, 2, 39)
+	local b = addDisc(world, "fast-b", 60, -120, 4, 39)
 	local _, events, substeps = Core.stepWorld(world, {})
 	local foundContact = false
 	for _, event in ipairs(events) do

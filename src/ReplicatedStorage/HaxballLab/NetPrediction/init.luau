@@ -77,7 +77,7 @@ function Prediction:_world()
 	local w = Core.newWorld({
 		useBounds = false,
 		solverMode = "classicDiscrete",
-		continuousCollisionSubsteps = false,
+		continuousCollisionSubsteps = true,
 		maxSubsteps = Profile.PhysicsBaseline.labSolver.maxSubsteps,
 		breakawayAssist = Profile.BreakawayAssist,
 	})

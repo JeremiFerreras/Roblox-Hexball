@@ -223,4 +223,16 @@ local firstBall = firstPoses.ball
 local secondPoses = reuse:sample(4 / 60)
 check("sampling reuses its pose tables instead of allocating each frame", secondPoses.ball == firstBall and secondPoses == firstPoses)
 
+local smooth = SnapshotBuffer.new()
+local first60 = snapshot(300)
+first60.ball = body(10, 0, 1, 0)
+local second60 = snapshot(301)
+second60.ball = body(11, 0, 1, 0)
+smooth:push(first60, 20)
+smooth:push(second60, 20 + 1 / 60)
+local interpolated, smoothStatus = smooth:sample(20 + 1.5 / 60)
+check("60 Hz state packets produce a 60 Hz interpolation segment", near(smoothStatus.sourceRateHz, 60, 1e-6))
+check("60 Hz interpolation advances the ball between authoritative ticks", near(interpolated.ball.x, 10.5, 1e-3))
+check("60 Hz presentation uses one tick of minimum buffer", near(smoothStatus.delayMs, 1000 / 60, 1e-3))
+
 print(string.format("PASS %d network wire v2 checks", passed))
