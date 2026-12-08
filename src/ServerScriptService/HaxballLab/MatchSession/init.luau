@@ -1748,8 +1748,8 @@ function MatchSession.new(config)
 		if iterations >= 8 and accumulator >= stepDt then
 			accumulator = 0
 		end
-		-- The 4v4 stream runs at 30 Hz: build the (comparatively heavy) snapshot only when it is due.
-		if iterations > 0 and (not state.coreWorld or state.tick - network.lastStateTick >= 2) then
+		-- The compact 4v4 state is sent every 60 Hz simulation tick; clients interpolate it at render rate.
+		if iterations > 0 and (not state.coreWorld or state.tick - network.lastStateTick >= 1) then
 			local current = publishState or snapshot()
 			network:publish(current, function(s)
 				sendToMatch(snapshotRemote, s)

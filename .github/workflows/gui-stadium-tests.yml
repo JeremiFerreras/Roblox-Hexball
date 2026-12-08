@@ -177,6 +177,8 @@ jobs:
           assert "local prediction = NetPrediction.new()" not in client
           assert "prediction:advance(" not in client and "predictedActor" not in client
           assert "s.tick - self.lastStateTick >= 1" in net_server
+          assert "state.tick - network.lastStateTick >= 1" in session
+          assert "state.tick - network.lastStateTick >= 2" not in session
           assert "s.tick - self.lastStateTick >= 2" not in net_server
           assert "local MIN_DELAY = 1" in snapshot_buffer
           assert "continuousCollisionSubsteps = true" in session
