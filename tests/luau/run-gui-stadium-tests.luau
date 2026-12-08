@@ -529,7 +529,7 @@ easingPresentation:push(easingStart, 0)
 easingPresentation:sample(0)
 easingPresentation:push(easingEnd, 2 / 60)
 easingPresentation:sample(2 / 60)
-local eased = easingPresentation:sample(3 / 60)
+local eased = easingPresentation:sample(2 / 60)
 check("Hermite interpolation preserves acceleration instead of forcing linear motion",
     eased ~= nil and near(eased.ball.x, 0.5))
 
@@ -542,7 +542,7 @@ boundedPresentation:push(boundedStart, 0)
 boundedPresentation:sample(0)
 boundedPresentation:push(boundedEnd, 2 / 60)
 boundedPresentation:sample(2 / 60)
-local bounded = boundedPresentation:sample(3 / 60)
+local bounded = boundedPresentation:sample(2 / 60)
 check("collision-direction changes cannot create large spline overshoot",
     bounded ~= nil and bounded.ball.x >= 0 and bounded.ball.x <= 2)
 
@@ -551,7 +551,7 @@ kickoffPresentation:push(presentationState(0, "kickoff"), 0)
 kickoffPresentation:sample(0)
 kickoffPresentation:push(presentationState(2, "kickoff"), 2 / 60)
 kickoffPresentation:sample(2 / 60)
-local kickoffPose = kickoffPresentation:sample(3 / 60)
+local kickoffPose = kickoffPresentation:sample(2 / 60)
 check("kickoff and non-playing phases are interpolated instead of packet-stepped",
     kickoffPose ~= nil and near(kickoffPose.ball.x, 1))
 
