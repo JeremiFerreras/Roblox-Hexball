@@ -7,12 +7,12 @@ predicción en el cliente y toda la imagen hecha con ScreenGui.
 
 | Rama | Uso |
 |---|---|
-| `Sound-Effects-phase-7-(not-finished-phase-6-yet)` | Desarrollo del juego: aquí está lo más reciente. |
-| `AI-workspace-simulation` | Entorno de trabajo: la rama de fase 7 más el simulador (`sim/`). |
+| `Phase-1.-Re-Born-(The-most-Update-branch)` | Desarrollo del juego: aquí está lo más reciente. |
+| `AI-workspace-simulation` | Entorno de pruebas: la rama de desarrollo más las mejoras del simulador y de CI. |
 | `main` | Atrasada. No partir de ella ni mezclarla sin pedirlo. |
 
-Antes de trabajar: `git fetch --all` y comprobar cuál de las dos primeras tiene commits nuevos. Para
-actualizar el entorno: `git merge origin/<rama de fase 7>` dentro de `AI-workspace-simulation`.
+Antes de trabajar: `git fetch --all` y comparar las dos primeras. Para actualizar el entorno:
+`git merge origin/<rama de desarrollo>` dentro de `AI-workspace-simulation`.
 
 ## Dónde está cada cosa
 
