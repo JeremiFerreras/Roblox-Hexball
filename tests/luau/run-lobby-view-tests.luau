@@ -3,6 +3,7 @@
 --   luau tests/luau/run-lobby-view-tests.luau -a dump    also print the node tree as JSON (for a PNG preview)
 local LobbyWorld = require("../../src/ReplicatedStorage/HaxballLab/LobbyWorld")
 local LobbyView = require("../../src/ReplicatedStorage/HaxballLab/LobbyView")
+local ROOM_W, ROOM_H = LobbyWorld.Room.halfWidth * 2, LobbyWorld.Room.halfHeight * 2
 
 local passed = 0
 local function check(name, condition)
@@ -86,8 +87,8 @@ local root = view.container
 
 -- Structure -----------------------------------------------------------------------------------------------
 check("the view mounts one container in the host", #host.Children == 1 and root.Name == "LobbyRoomView")
-check("the container keeps the 840:400 aspect so circles stay round",
-	count(root, function(n) return n.ClassName == "UIAspectRatioConstraint" and n.AspectRatio == 840 / 400 end) == 1)
+check("the container keeps the room aspect so circles stay round",
+	count(root, function(n) return n.ClassName == "UIAspectRatioConstraint" and n.AspectRatio == ROOM_W / ROOM_H end) == 1)
 check("floor, header band, court and both goals exist",
 	find(root, "LobbyFloor") and find(root, "HeaderBand") and find(root, "PracticeCourt")
 		and find(root, "GoalL") and find(root, "GoalR"))
@@ -118,7 +119,7 @@ check("green is only the court, a small part of the room",
 
 -- Proportions: the court is the match pitch, smaller -------------------------------------------------------------
 local cs = find(root, "PracticeCourt").Size
-local courtRatio = (cs.ScaleX * 840) / (cs.ScaleY * 400)
+local courtRatio = (cs.ScaleX * ROOM_W) / (cs.ScaleY * ROOM_H)
 check("the drawn court keeps the match pitch proportions", math.abs(courtRatio - 740 / 340) < 0.08)
 check("the court is smaller than half the room width", cs.ScaleX < 0.5)
 
@@ -170,13 +171,13 @@ check("a held kick shows the kick ring", view.players[2].kickRing.Visible and no
 local p1 = view.players[1].body
 local spawn1 = LobbyWorld.Spawns[1]
 check("world coordinates map into the container (centre = 0.5, y up)",
-	math.abs(p1.Position.ScaleX - (spawn1.x + 420) / 840) < 1e-9 and math.abs(p1.Position.ScaleY - (200 - spawn1.y) / 400) < 1e-9)
+	math.abs(p1.Position.ScaleX - (spawn1.x + LobbyWorld.Room.halfWidth) / ROOM_W) < 1e-9 and math.abs(p1.Position.ScaleY - (LobbyWorld.Room.halfHeight - spawn1.y) / ROOM_H) < 1e-9)
 check("tokens are round: the same size in both axes once the aspect is applied",
-	math.abs(p1.Size.ScaleX * 840 - p1.Size.ScaleY * 400) < 1e-9)
-check("discs have the match's size", math.abs(p1.Size.ScaleX * 840 - 30) < 1e-9)
+	math.abs(p1.Size.ScaleX * ROOM_W - p1.Size.ScaleY * ROOM_H) < 1e-9)
+check("discs have the match's size", math.abs(p1.Size.ScaleX * ROOM_W - 30) < 1e-9)
 local ballFrame = find(root, "Ball")
 check("the ball is drawn on the court centre",
-	math.abs(ballFrame.Position.ScaleX - (LobbyWorld.Court.centerX + 420) / 840) < 1e-9)
+	math.abs(ballFrame.Position.ScaleX - (LobbyWorld.Court.centerX + LobbyWorld.Room.halfWidth) / ROOM_W) < 1e-9)
 check("the ball keeps the match look: white with a dark rim",
 	ballFrame.BackgroundColor3.R == 255 and find(ballFrame, "UIStroke") == nil and count(ballFrame, function(n) return n.ClassName == "UIStroke" and n.Color.R == 5 end) == 1)
 view:render(frameWith({ [1] = true }), 0.032)
@@ -227,7 +228,7 @@ cam:setLocalSlot(1)
 cam:render(edgeFrame(0, 0), 0)
 local centred = { x = cam.room.Position.ScaleX, y = cam.room.Position.ScaleY }
 for step = 1, 120 do
-	cam:render(edgeFrame(-400, 180), step / 30)
+	cam:render(edgeFrame(LobbyWorld.Walk.minX, LobbyWorld.Walk.maxY), step / 30)
 end
 check("the camera follows the player towards a corner", cam.room.Position.ScaleX > centred.x and cam.room.Position.ScaleY > centred.y)
 local zoom = LobbyView.ZOOM
@@ -235,7 +236,7 @@ check("the camera never shows past the room edge",
 	cam.room.Position.ScaleX <= 1e-9 and cam.room.Position.ScaleX >= 1 - zoom - 1e-9
 		and cam.room.Position.ScaleY <= 1e-9 and cam.room.Position.ScaleY >= 1 - zoom - 1e-9)
 for step = 1, 120 do
-	cam:render(edgeFrame(400, -180), 5 + step / 30)
+	cam:render(edgeFrame(LobbyWorld.Walk.maxX, LobbyWorld.Walk.minY), 5 + step / 30)
 end
 check("the camera moves again when the player crosses the room",
 	cam.room.Position.ScaleX < centred.x and cam.room.Position.ScaleY < centred.y)

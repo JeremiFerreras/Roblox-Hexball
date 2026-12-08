@@ -44,8 +44,13 @@ function Client:_resetNet()
 			return (deps.LobbyWorld.newWorld(deps.Core, deps.Profile))
 		end,
 		playerBase = 0,
+		-- Same treadmill push the server applies before each tick.
+		beforeStep = function(world)
+			deps.LobbyWorld.applyBelt(world, self.beltLevel)
+		end,
 	})
 	self.bootstrap, self.latest, self.slot = nil, nil, nil
+	self.beltLevel, self.onBelt, self.localX, self.localY = 1, false, nil, nil
 	self.lastAuthorityAt = 0
 end
 
@@ -177,6 +182,14 @@ function Client:handleControl(kind, value)
 		if self.active and (value == "red" or value == "blue") then
 			self:_notify("onPlate", value)
 		end
+	elseif kind == "belt" then
+		if (self.active or self.entering) and type(value) == "number" then
+			local level = self.deps.LobbyWorld.clampBeltLevel(value)
+			if level ~= self.beltLevel then
+				self.beltLevel = level
+				self:_notify("onBeltLevel", level)
+			end
+		end
 	elseif kind == "busy" then
 		if self.entering then
 			self.entering = false
@@ -197,6 +210,21 @@ function Client:handleState(bytes)
 	if s and (not self.latest or s.matchId ~= self.latest.matchId or s.round ~= self.latest.round or s.tick > self.latest.tick) then
 		self:_accept(s)
 	end
+end
+
+-- E / Q on the treadmill: +1 faster, -1 slower. The server only accepts it from a runner standing on the belt
+-- and answers with the new level to everybody in the room, so this only asks.
+function Client:requestBelt(delta)
+	if not self.active or not self.onBelt or (delta ~= 1 and delta ~= -1) then
+		return false
+	end
+	local now = self.clock()
+	if now - (self.lastBeltRequest or -1) < 0.08 then
+		return false
+	end
+	self.lastBeltRequest = now
+	self.deps.remotes.control:FireServer("belt", delta)
+	return true
 end
 
 function Client:_send(move, kick, now)
@@ -255,6 +283,12 @@ function Client:update(dt, move, kick)
 		if actor and ball then
 			predictedActor, predictedBall = self.prediction:visual(actor, ball, dt)
 		end
+	end
+	-- Where our own disc is drawn this frame: it decides whether E/Q drive the treadmill (and hide JUGAR).
+	local mine = predictedActor or (poses and poses.players[self.slot]) or latest.players[self.slot]
+	if mine then
+		self.localX, self.localY = mine.x, mine.y
+		self.onBelt = self.deps.LobbyWorld.onBelt(mine.x, mine.y)
 	end
 	if self.view and poses then
 		local players = {}

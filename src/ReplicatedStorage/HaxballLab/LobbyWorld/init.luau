@@ -2,15 +2,19 @@
 -- authoritative server and by the client prediction so both simulate exactly the same room.
 -- Pure Luau: no Roblox services. Logical units and orientation match the stadium (y points up).
 --
---   +y  ┌──────────────────────────────────────────────┐  header band (join buttons, not walkable)
---       │ ROJO  AZUL                                   │
---       ├──────────────────────────────────────────────┤  walk.maxY
---       │   open wooden floor              ┌─────────┐ │
---       │   (up to 8 players)            [ ]  cancha  [ ]  <- mini goals
---       │                                  └─────────┘ │
---   -y  └──────────────────────────────────────────────┘  walk.minY
+-- A big open 2D plaza seen from above (the camera follows your disc, it never shows the whole room):
+--
+--   +y  ┌────────────────────────────────────────────────────────────┐
+--       │  [vitrina]        [estatua]  conos             ┌──────────┐ │
+--       │  ┌────────────┐                               [ ]  cancha  [ ]  <- mini goals
+--       │  │ cinta  ← ← │   (open floor)                 └──────────┘ │
+--       │  └────────────┘                                              │
+--       │                 · · · ·  <- waiting spots                    │
+--   -y  └────────────────────────────────────────────────────────────┘
 --
 -- The practice court walls only stop the ball (collision mask 1): players walk in and out freely.
+-- The treadmill is a floor zone: a disc standing on it is pushed backwards (-x) with a strength set by
+-- the belt level (1..10). Obstacles (statue, cones) are fixed discs that stop players and the ball.
 local LobbyWorld = {}
 
 LobbyWorld.PlayerCount = 8
@@ -18,30 +22,88 @@ LobbyWorld.PlayerCount = 8
 LobbyWorld.Id = 1
 LobbyWorld.Round = 0
 
--- Whole view, the same 840x400 box the stadium uses.
-LobbyWorld.Room = { halfWidth = 420, halfHeight = 200 }
+-- Whole room. The camera shows a window of View.HEIGHT units tall, so most of it is off screen at any time.
+LobbyWorld.Room = { halfWidth = 900, halfHeight = 520 }
 
--- Where player discs can stand. Above maxY lies the header band (join buttons live there).
-LobbyWorld.Walk = { minX = -392, maxX = 392, minY = -178, maxY = 150 }
+-- Where player discs can stand (walls, sitting in front of the decorated border).
+LobbyWorld.Walk = { minX = -860, maxX = 860, minY = -480, maxY = 480 }
 
--- Practice court: the match pitch (740x340) at 0.45 scale, so it keeps the original proportions, with a
--- goal pocket at each end (mouth 58 = the same 38% of the height as the real 128 of 340).
+-- Practice court: the match pitch (740x340) at 0.6 scale, so it keeps the original proportions, with a
+-- goal pocket at each end (mouth 78 = the same 38% of the height as the real 128 of 340).
 LobbyWorld.Court = {
-	minX = 28,
-	maxX = 362,
-	minY = -87,
-	maxY = 67,
-	centerX = 195,
-	centerY = -10,
-	goalHalfHeight = 29, -- the goal mouth is 58 units tall
-	goalDepth = 24,
+	minX = 338,
+	maxX = 782,
+	minY = 18,
+	maxY = 222,
+	centerX = 560,
+	centerY = 120,
+	goalHalfHeight = 39, -- the goal mouth is 78 units tall
+	goalDepth = 28,
 }
 
--- Two team plates on the floor at the top centre. Standing on one for a moment joins that team's side
--- of the match (red = the first team, blue = the second; the theme decides the colours).
+-- Treadmill (cinta de correr): the belt carries discs towards -x. Running +x keeps you in place.
+-- Levels 1..10 push with level * step per tick; the runner's own acceleration is 0.1, so level 10
+-- (0.09) leaves almost no room to advance.
+LobbyWorld.Belt = {
+	minX = -720,
+	maxX = -440,
+	minY = 60,
+	maxY = 130,
+	levels = 10,
+	step = 0.009,
+	-- Seconds the belt keeps its level after the last runner left; then it goes back to level 1.
+	idleSeconds = 2,
+}
+
+function LobbyWorld.onBelt(x, y)
+	local belt = LobbyWorld.Belt
+	return x >= belt.minX and x <= belt.maxX and y >= belt.minY and y <= belt.maxY
+end
+
+-- Clamp to a valid belt level (whole number between 1 and Belt.levels).
+function LobbyWorld.clampBeltLevel(level)
+	local belt = LobbyWorld.Belt
+	if type(level) ~= "number" or level ~= level then
+		return 1
+	end
+	return math.clamp(math.floor(level + 0.5), 1, belt.levels)
+end
+
+-- Velocity added each tick (x axis) to a disc standing on the belt at `level`.
+function LobbyWorld.beltPush(level)
+	return -LobbyWorld.clampBeltLevel(level) * LobbyWorld.Belt.step
+end
+
+-- Sets the belt push on every player disc of `world` from its current position. Server and client
+-- prediction both call this right before Core.stepWorld, so they stay identical.
+function LobbyWorld.applyBelt(world, level)
+	local push = LobbyWorld.beltPush(level)
+	for _, disc in ipairs(world.discs) do
+		if disc.kind == "player" then
+			disc.gravityX = LobbyWorld.onBelt(disc.x, disc.y) and push or 0
+		end
+	end
+end
+
+-- Fixed round obstacles: a player statue on its pedestal and a row of training cones.
+-- They are discs with no mass, added after the players, so slot order never changes.
+LobbyWorld.Obstacles = {
+	{ id = "lobby:statue", kind = "statue", x = -80, y = 330, radius = 26 },
+}
+for index = 0, 5 do
+	table.insert(LobbyWorld.Obstacles, {
+		id = "lobby:cone:" .. (index + 1),
+		kind = "cone",
+		x = -380 + index * 100,
+		y = -100,
+		radius = 7,
+	})
+end
+
+-- Two team plates on the floor at the top centre (replaced by the JUGAR button in the new lobby UI).
 LobbyWorld.Plates = {
-	red = { minX = -125, maxX = -15, minY = 82, maxY = 142 },
-	blue = { minX = 15, maxX = 125, minY = 82, maxY = 142 },
+	red = { minX = -125, maxX = -15, minY = 400, maxY = 460 },
+	blue = { minX = 15, maxX = 125, minY = 400, maxY = 460 },
 }
 
 -- "red", "blue" or nil: the plate under a disc centre.
@@ -56,10 +118,10 @@ end
 
 LobbyWorld.BallSpawn = { x = LobbyWorld.Court.centerX, y = LobbyWorld.Court.centerY }
 
--- Eight waiting spots on the rug side of the room. A newcomer takes the freest one.
+-- Eight waiting spots in the middle of the plaza, in two rows of four. A newcomer takes the freest one.
 LobbyWorld.Spawns = {
-	{ x = -320, y = 35 }, { x = -240, y = 35 }, { x = -160, y = 35 }, { x = -80, y = 35 },
-	{ x = -320, y = -85 }, { x = -240, y = -85 }, { x = -160, y = -85 }, { x = -80, y = -85 },
+	{ x = -150, y = -230 }, { x = -50, y = -230 }, { x = 50, y = -230 }, { x = 150, y = -230 },
+	{ x = -150, y = -300 }, { x = -50, y = -300 }, { x = 50, y = -300 }, { x = 150, y = -300 },
 }
 
 -- The ball counts as "in the goal" once its centre is this far past the goal line.
@@ -171,7 +233,7 @@ function LobbyWorld.install(Core, world, Profile)
 	return geometry
 end
 
--- Disc order matters to the solver and to the prediction: the ball first, then the eight players.
+-- Disc order matters to the solver and to the prediction: the ball first, then the eight players, then fixed obstacles.
 -- options.enabled[slot] decides which player discs start active (default: none).
 -- Returns the world and { ball, players, playerBase } where player `slot` is world.discs[playerBase + slot].
 function LobbyWorld.newWorld(Core, Profile, options)
@@ -217,6 +279,21 @@ function LobbyWorld.newWorld(Core, Profile, options)
 			collisionGroup = Profile.CollisionGroups.red,
 			collisionMask = Profile.CollisionMasks.player,
 			enabled = options.enabled ~= nil and options.enabled[slot] == true,
+		})
+	end
+	-- Fixed obstacles come last: they never shift a player's disc index.
+	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
+		Core.addDisc(world, {
+			id = obstacle.id,
+			kind = "post",
+			x = obstacle.x,
+			y = obstacle.y,
+			radius = obstacle.radius,
+			invMass = 0,
+			damping = 1,
+			bCoef = 0.5,
+			collisionGroup = Profile.CollisionGroups.post,
+			collisionMask = Profile.CollisionMasks.post,
 		})
 	end
 	return world, { ball = ball, players = players, playerBase = 1 }
