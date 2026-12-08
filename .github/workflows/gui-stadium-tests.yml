@@ -141,6 +141,7 @@ jobs:
           from pathlib import Path
           import json
           client = Path("src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau").read_text()
+          prediction = Path("src/ReplicatedStorage/HaxballLab/NetPrediction/init.luau").read_text()
           server = Path("src/ServerScriptService/HaxballLab/LabServer/init.server.luau").read_text()
           session = Path("src/ServerScriptService/HaxballLab/MatchSession/init.luau").read_text()
           server += "\n" + session  # Phase 2 moves per-match logic into MatchSession
@@ -169,6 +170,10 @@ jobs:
           assert "SimpleSoccerControls" in client and "Simple SoccerGameplay" not in client
           assert client.index("stateStream.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
           assert "prediction:advance(targetTick" in client and "prediction:visual(actor, ball, dt)" in client
+          # Clocked prediction must cap per-frame catch-up; tick-indexed mode remains uncapped.
+          assert "local maxSteps = clocked and 3 or math.huge" in prediction
+          assert "while world.tick < goal and steps < maxSteps do" in prediction
+          assert "steps += 1" in prediction
           assert client.index("controlRemote.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
           assert client.index("GuiStadiumRenderer.new") < client.index('controlRemote:FireServer("ready")')
           assert 'WaitForChild("Remotes"' in client and 'WaitForChild("Remotes"' in server
