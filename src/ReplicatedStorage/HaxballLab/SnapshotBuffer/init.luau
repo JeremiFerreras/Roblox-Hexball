@@ -6,8 +6,23 @@ local RATE = 60
 -- Two ticks (33.3 ms) keep an interpolation window when Roblox coalesces 60 Hz
 -- state updates into roughly 30 Hz delivery bursts. Jitter raises this automatically.
 local MIN_DELAY = 2
-local MAX_DELAY = 8
+local MAX_DELAY = 10
 local CAPACITY = 32
+-- The clock anchor is the earliest delivery seen in the last ANCHOR_SECONDS, so it can move back when
+-- the ping rises or the server drops ticks. The buffer size covers the lateness of recent packets.
+local ANCHOR_SECONDS = 0.75
+local LATENESS_SECONDS = 3
+local HISTORY = 240
+local ANCHOR_FALL_PER_PACKET = 0.25
+-- Playback speed limits while the cursor converges on its target: it slows down, it never stops.
+local MIN_SPEED = 0.85
+local MAX_SPEED = 1.15
+local SPEED_GAIN = 0.08
+-- This many packets in a row, all late by about the same amount, are a clock step (higher ping, dropped
+-- server ticks), not jitter.
+local SHIFT_PACKETS = 12
+local SHIFT_MIN_TICKS = 2.5
+local SHIFT_SPREAD_TICKS = 3
 local EPSILON = 1e-6
 
 local function pose(d)
@@ -38,11 +53,88 @@ function SnapshotBuffer.new()
     return setmetatable({
         frames = {},
         delayTicks = MIN_DELAY,
-        jitter = 0,
+        targetDelay = MIN_DELAY,
+        -- Fixed-size rings: arrival time, clock sample and lateness of the latest packets.
+        times = {},
+        samples = {},
+        lateness = {},
+        head = 0,
+        shiftCount = 0,
         underflows = 0,
         rebuffers = 0,
         renderFps = nil,
     }, SnapshotBuffer)
+end
+
+-- Detects a clock step. Re-anchors without counting those packets as jitter and returns true.
+function SnapshotBuffer:_shifted(offset)
+    if self.offset - offset < SHIFT_MIN_TICKS then
+        self.shiftCount = 0
+        return false
+    end
+    if self.shiftCount == 0 then
+        self.shiftLow, self.shiftHigh = offset, offset
+    else
+        self.shiftLow = math.min(self.shiftLow, offset)
+        self.shiftHigh = math.max(self.shiftHigh, offset)
+    end
+    self.shiftCount += 1
+    if self.shiftHigh - self.shiftLow > SHIFT_SPREAD_TICKS then
+        self.shiftCount = 0
+        return false
+    end
+    if self.shiftCount < SHIFT_PACKETS then
+        return false
+    end
+    self.offset = self.shiftHigh
+    -- Forget the old clock samples and the lateness measured against the old clock.
+    for back = 0, HISTORY - 1 do
+        local i = (self.head - 1 - back) % HISTORY + 1
+        if not self.times[i] then
+            break
+        end
+        if back < self.shiftCount then
+            self.lateness[i] = 0
+        else
+            self.times[i] = math.min(self.times[i], self.times[self.head] - ANCHOR_SECONDS - 1e-3)
+        end
+    end
+    self.shiftCount = 0
+    return true
+end
+
+-- Records one packet and returns the anchor target. Also updates the buffer size it calls for:
+-- the third latest packet of the window decides, so one or two outliers do not add delay.
+function SnapshotBuffer:_observe(offset, now)
+    local head = self.head % HISTORY + 1
+    self.head = head
+    self.times[head], self.samples[head] = now, offset
+
+    local anchor = offset
+    for i, at in ipairs(self.times) do
+        if now - at <= ANCHOR_SECONDS and self.samples[i] > anchor then
+            anchor = self.samples[i]
+        end
+    end
+    -- Lateness against the clock in use, capped so a stall does not read as endless jitter.
+    self.lateness[head] = math.clamp(math.max(self.offset, anchor) - offset, 0, MAX_DELAY)
+
+    local first, second, third = 0, 0, 0
+    for i, at in ipairs(self.times) do
+        if now - at <= LATENESS_SECONDS then
+            local late = self.lateness[i]
+            if late > first then
+                first, second, third = late, first, second
+            elseif late > second then
+                second, third = late, second
+            elseif late > third then
+                third = late
+            end
+        end
+    end
+    -- One tick between packets, plus how late they come, with no extra margin beyond that.
+    self.targetDelay = math.clamp(1 + third, MIN_DELAY, MAX_DELAY)
+    return anchor
 end
 
 -- Only validated authoritative snapshots enter this buffer.
@@ -64,27 +156,47 @@ function SnapshotBuffer:push(s, now)
     local offset = s.tick - now * RATE
 
     if reset then
+        -- A kickoff or a goal pause does not change the network: keep the learnt buffer size.
+        local sameMatch = self.matchId == s.matchId
         self.frames = {}
         self.cursor = s.tick
-        self.jitter = 0
-        self.delayTicks = MIN_DELAY
+        if not sameMatch then
+            self.delayTicks = MIN_DELAY
+            self.targetDelay = MIN_DELAY
+            table.clear(self.lateness)
+            table.clear(self.times)
+            table.clear(self.samples)
+            self.head = 0
+            self.shiftCount = 0
+        else
+            -- Old clock samples belong to the previous round.
+            for i in ipairs(self.times) do
+                self.times[i] = -math.huge
+            end
+        end
+        self.shiftCount = 0
         self.lastSample = now
         self.started = false
         self.starved = false
         self.offset = offset
+        local head = self.head % HISTORY + 1
+        self.head = head
+        self.times[head], self.samples[head], self.lateness[head] = now, offset, 0
     else
         local gap = now - self.arrivedAt
         local tickGap = s.tick - self.latest.tick
-        local residual = math.abs(gap * RATE - tickGap)
-        self.jitter = self.jitter * 0.9 + math.min(residual, MAX_DELAY) * 0.1
+        local anchor = self:_observe(offset, now)
 
-        -- Late packets do not pull the presentation clock backwards.
-        -- A true authority stall may re-anchor it; ordinary forward corrections are slew-limited.
+        -- A true authority stall re-anchors at once. Otherwise the clock moves by small steps.
         if gap > 0.5 and tickGap < gap * RATE * 0.5 then
             self.offset = offset
-        elseif offset > self.offset then
-            -- One unusually early packet must not move the prediction clock several ticks at once.
-            self.offset = math.min(offset, self.offset + 1)
+        elseif self:_shifted(offset) then
+            self.targetDelay = math.min(self.targetDelay, self.delayTicks)
+        elseif anchor > self.offset then
+            -- One unusually early packet must not move the clock several ticks at once.
+            self.offset = math.min(anchor, self.offset + 1)
+        else
+            self.offset = math.max(anchor, self.offset - ANCHOR_FALL_PER_PACKET)
         end
     end
 
@@ -99,8 +211,8 @@ function SnapshotBuffer:push(s, now)
     return true
 end
 
--- Server tick estimate derived from the presentation anchor. Ordinary packet jitter cannot
--- move it backwards, and forward corrections are limited to one tick per packet (except after
+-- Server tick estimate derived from the presentation anchor. A single late packet cannot move
+-- it backwards, and forward corrections are limited to one tick per packet (except after
 -- a real authority stall). Client prediction uses it as its clock.
 function SnapshotBuffer:estimatedTick(now)
     if not self.latest or not self.offset then
@@ -176,7 +288,7 @@ function SnapshotBuffer:sample(now)
             or measuredFps
     end
 
-    local target = math.clamp(MIN_DELAY + 2 * self.jitter, MIN_DELAY, MAX_DELAY)
+    local target = self.targetDelay
     -- Add buffer quickly when delivery jitter rises; remove it slowly to avoid
     -- continuously moving the presentation clock forward and backward.
     self.delayTicks += math.clamp(target - self.delayTicks, -dt * 0.5, dt * 3)
@@ -190,7 +302,7 @@ function SnapshotBuffer:sample(now)
     if #self.frames == 1 then
         self.cursor = self.latest.tick
     else
-        local desired = math.min(self.latest.tick, estimated - self.delayTicks)
+        local desired = estimated - self.delayTicks
         if self.cursor < self.frames[1].tick then
             self.cursor = self.frames[1].tick
         end
@@ -199,11 +311,14 @@ function SnapshotBuffer:sample(now)
             self.rebuffers += 1
         end
 
-        local delta = desired - self.cursor
-        if delta > 0 then
-            local speed = math.clamp(1 + (delta - dt * RATE) * 0.1, 0.9, 1.1)
-            self.cursor += math.min(delta, dt * RATE * speed)
+        -- Wait for the buffer to fill once; after that keep moving and only adjust the speed.
+        if not self.started and desired > self.cursor then
             self.started = true
+            self.cursor = math.max(self.cursor, math.min(desired, self.latest.tick))
+        elseif self.started then
+            local error_ = desired - (self.cursor + dt * RATE)
+            local speed = math.clamp(1 + error_ * SPEED_GAIN, MIN_SPEED, MAX_SPEED)
+            self.cursor += dt * RATE * speed
         end
     end
 
