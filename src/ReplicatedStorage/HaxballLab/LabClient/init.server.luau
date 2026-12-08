@@ -2416,32 +2416,6 @@ RunService.RenderStepped:Connect(function(dt)
 		playerActors[2] = second
 	end
 
-	-- The local disc is drawn ahead of the server timeline while remote discs are drawn on the
-	-- buffered one, so the two can cross on screen even though the real discs never overlap.
-	-- Push the drawn local disc out of any drawn disc it overlaps (visual only, recomputed every frame).
-	local own = ownSlot and playerActors[ownSlot]
-	if own and latest.coreMode and latest.matchPhase == "playing" then
-		for _ = 1, 2 do
-			for slot, other in pairs(playerActors) do
-				if slot ~= ownSlot and other.visible ~= false then
-					local dx, dy = own.x - other.x, own.y - other.y
-					local minimum = (own.radius or 15) + (other.radius or 15)
-					local distance2 = dx * dx + dy * dy
-					if distance2 < minimum * minimum then
-						if distance2 > 1e-8 then
-							local distance = math.sqrt(distance2)
-							local push = (minimum - distance) / distance
-							own.x += dx * push
-							own.y += dy * push
-						else
-							own.x += minimum
-						end
-					end
-				end
-			end
-		end
-	end
-
 	-- The predicted ball is only drawn while the local player may be touching it; otherwise the
 	-- ball shares the interpolated timeline of the remote players, so an opponent's touch is seen
 	-- when their disc actually reaches the ball. PredictionBallBlend = false restores "always predicted".

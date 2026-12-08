@@ -170,10 +170,13 @@ jobs:
           assert "SimpleSoccerControls" in client and "Simple SoccerGameplay" not in client
           assert client.index("stateStream.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
           assert "prediction:advance(targetTick" in client and "prediction:visual(actor, ball, dt)" in client
-          # Clocked prediction must cap per-frame catch-up; tick-indexed mode remains uncapped.
-          assert "local maxSteps = clocked and 3 or math.huge" in prediction
-          assert "while world.tick < goal and steps < maxSteps do" in prediction
-          assert "steps += 1" in prediction
+          # Match the fluid Sound Phase 7 path: no per-frame catch-up freeze or visual player push.
+          assert "while world.tick < goal do" in prediction
+          assert "local maxSteps = clocked and 3 or math.huge" not in prediction
+          assert "Push the drawn local disc out" not in client
+          assert "own.x += dx * push" not in client
+          # Catch-up remains bounded relative to the latest authoritative state.
+          assert "confirmedTick + (clocked and MAX_AHEAD_TICKS or LEGACY_MAX_AHEAD_TICKS)" in prediction
           assert client.index("controlRemote.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
           assert client.index("GuiStadiumRenderer.new") < client.index('controlRemote:FireServer("ready")')
           assert 'WaitForChild("Remotes"' in client and 'WaitForChild("Remotes"' in server

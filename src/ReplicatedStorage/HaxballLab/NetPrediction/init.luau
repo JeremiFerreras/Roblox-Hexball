@@ -287,12 +287,9 @@ function Prediction:advance(targetTick, mask)
 	local offset, lead = self.tickOffset, self.lead
 	local transitions = self.transitions
 	local baseMask = self.lastMasks[self.slot] or 0
-	-- Clocked match prediction can inherit a large target gap after a hitch or packet burst.
-	-- Carry any remaining gap into later frames instead of simulating an unbounded burst at once.
-	local maxSteps = clocked and 3 or math.huge
-	local steps = 0
-	while world.tick < goal and steps < maxSteps do
-		steps += 1
+	-- The prediction target is bounded by confirmedTick + MAX_AHEAD_TICKS above.
+	-- Advance to that target as the Sound Phase 7 reference does, without a per-frame freeze.
+	while world.tick < goal do
 		local tick = world.tick + 1
 		self.prevAX, self.prevAY, self.prevBX, self.prevBY = actor.x, actor.y, ballBody.x, ballBody.y
 		local localMask
