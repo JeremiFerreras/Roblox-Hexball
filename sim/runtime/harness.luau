@@ -712,8 +712,15 @@ function Harness:step()
 	end
 	local started = os.clock()
 	local serverRun = self.server.service("RunService")
-	system.fire(serverRun, "PreSimulation", DT)
-	system.fire(serverRun, "Heartbeat", DT)
+	-- A stalled server runs no frame; the next one receives the whole elapsed time, as Roblox does.
+	self.owed = (self.owed or 0) + DT
+	if (self.stallFrames or 0) > 0 then
+		self.stallFrames = self.stallFrames - 1
+	else
+		system.fire(serverRun, "PreSimulation", self.owed)
+		system.fire(serverRun, "Heartbeat", self.owed)
+		self.owed = 0
+	end
 	scheduler:flush(self.server)
 	self.stats.serverCpu = self.stats.serverCpu + (os.clock() - started)
 	for _, client in ipairs({ table.unpack(self.clients) }) do
@@ -750,6 +757,15 @@ function Harness:step()
 		emit("FRAME", { kind = "video", video = rec.name, fps = rec.fps, client = rec.client.name,
 			time = scheduler.now, frame = Snapshot.capture(self, rec.client) })
 	end
+end
+
+function Harness:stallServer(seconds)
+	self.stallFrames = math.floor(seconds / DT + 0.5)
+end
+
+-- Changes the connection of a client that is already playing (one-way milliseconds).
+function Harness:setPing(client, delay)
+	self.network.links[client].delay = delay / 1000
 end
 
 function Harness:run(seconds)
