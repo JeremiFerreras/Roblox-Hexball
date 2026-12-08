@@ -78,12 +78,13 @@ function SnapshotBuffer:push(s, now)
         local residual = math.abs(gap * RATE - tickGap)
         self.jitter = self.jitter * 0.9 + math.min(residual, MAX_DELAY) * 0.1
 
-        -- Do not let late packets pull the presentation clock backwards.
-        -- Re-anchor only after a real authority stall, not ordinary packet jitter.
+        -- Late packets do not pull the presentation clock backwards.
+        -- A true authority stall may re-anchor it; ordinary forward corrections are slew-limited.
         if gap > 0.5 and tickGap < gap * RATE * 0.5 then
             self.offset = offset
-        else
-            self.offset = math.max(self.offset, offset)
+        elseif offset > self.offset then
+            -- One unusually early packet must not move the prediction clock several ticks at once.
+            self.offset = math.min(offset, self.offset + 1)
         end
     end
 
@@ -98,9 +99,9 @@ function SnapshotBuffer:push(s, now)
     return true
 end
 
--- Server tick that a packet with the shortest observed delivery time would carry right now.
--- The anchor is a max filter, so unlike "last packet + time since it arrived" it does not
--- move when a single packet is late. Client prediction uses it as its clock.
+-- Server tick estimate derived from the presentation anchor. Ordinary packet jitter cannot
+-- move it backwards, and forward corrections are limited to one tick per packet (except after
+-- a real authority stall). Client prediction uses it as its clock.
 function SnapshotBuffer:estimatedTick(now)
     if not self.latest or not self.offset then
         return nil

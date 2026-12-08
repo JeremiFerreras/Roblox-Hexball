@@ -1,6 +1,7 @@
 -- Network wire v2 (f32 state, occupied slots only, tick-less inputs) and the presentation clock.
 local Codec = require("../../src/ReplicatedStorage/HaxballLab/NetCodec")
 local SnapshotBuffer = require("../../src/ReplicatedStorage/HaxballLab/SnapshotBuffer")
+local Prediction = require("../../src/ReplicatedStorage/HaxballLab/NetPrediction")
 
 local passed = 0
 local function check(name, condition)
@@ -209,7 +210,58 @@ check("the first packet anchors the estimate", near(clock:estimatedTick(10), 100
 clock:push(snapshot(102), 10.1)
 check("a late packet does not move the clock backwards", near(clock:estimatedTick(10.1), 106, 1e-6))
 clock:push(snapshot(120), 10.3)
-check("a packet with a shorter delivery time moves the clock forward", near(clock:estimatedTick(10.3), 120, 1e-6))
+check("an early packet advances the clock anchor by at most one tick",
+    near(clock:estimatedTick(10.3), 119, 1e-6))
+clock:push(snapshot(140), 10.4)
+check("each consecutive early packet advances the clock anchor by at most one tick",
+    near(clock:estimatedTick(10.4), 126, 1e-6))
+
+-- A clocked predictor catches up over multiple frames instead of simulating a large burst.
+local function predictionSnapshot(tick)
+    local players = {}
+    for slot = 1, 8 do
+        players[slot] = {
+            x = slot * 40,
+            y = 0,
+            vx = 0,
+            vy = 0,
+            kickHeld = false,
+            kickArmed = false,
+            kickCooldown = 0,
+            collisionMask = 3,
+            ownerUserId = slot == 1 and 1001 or nil,
+            inputMask = 0,
+            needsKickRelease = false,
+        }
+    end
+    return {
+        matchId = 9,
+        round = 1,
+        tick = tick,
+        matchPhase = "playing",
+        ball = body(0, 0, 0, 0),
+        players = players,
+    }
+end
+
+local clockedPrediction = Prediction.new()
+clockedPrediction:restore(predictionSnapshot(500), 1)
+clockedPrediction:setTiming(500, 0)
+clockedPrediction:advance(509, 0)
+check("clocked prediction advances no more than three ticks in one frame",
+    clockedPrediction.world.tick == 503)
+clockedPrediction:advance(509, 0)
+check("clocked prediction carries the remaining catch-up gap into the next frame",
+    clockedPrediction.world.tick == 506)
+clockedPrediction:advance(509, 0)
+check("clocked prediction fully catches up across subsequent frames",
+    clockedPrediction.world.tick == 509)
+
+local tickIndexedPrediction = Prediction.new()
+tickIndexedPrediction:restore(predictionSnapshot(500), 1)
+tickIndexedPrediction:advance(509, 0)
+check("tick-indexed waiting-room prediction retains its existing stepping behavior",
+    tickIndexedPrediction.world.tick == 509)
 
 local reuse = SnapshotBuffer.new()
 reuse:push(snapshot(0), 0)
