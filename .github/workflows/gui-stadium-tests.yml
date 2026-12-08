@@ -180,7 +180,7 @@ jobs:
           assert "state.tick - network.lastStateTick >= 1" in session
           assert "state.tick - network.lastStateTick >= 2" not in session
           assert "s.tick - self.lastStateTick >= 2" not in net_server
-          assert "local MIN_DELAY = 1" in snapshot_buffer
+          assert "local MIN_DELAY = 2" in snapshot_buffer
           assert "continuousCollisionSubsteps = true" in session
           assert "continuousCollisionSubsteps = true" in prediction
           # Match all actors on one timestamp to prevent future-predicted local discs overlapping buffered remotes.

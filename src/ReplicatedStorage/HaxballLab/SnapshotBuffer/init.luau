@@ -3,9 +3,9 @@ local SnapshotBuffer = {}
 SnapshotBuffer.__index = SnapshotBuffer
 
 local RATE = 60
--- One tick (16.7 ms) of minimum buffer for the full 60 Hz state stream.
--- Jitter raises this automatically; interpolation still samples every rendered frame.
-local MIN_DELAY = 1
+-- Two ticks (33.3 ms) keep an interpolation window when Roblox coalesces 60 Hz
+-- state updates into roughly 30 Hz delivery bursts. Jitter raises this automatically.
+local MIN_DELAY = 2
 local MAX_DELAY = 8
 local CAPACITY = 32
 local EPSILON = 1e-6

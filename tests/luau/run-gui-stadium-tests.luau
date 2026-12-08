@@ -501,13 +501,17 @@ local function presentationState(tick, phase, ballPosition, ballVelocity)
 end
 
 local presentation = SnapshotBuffer.new()
-presentation:push(presentationState(0), 0)
+presentation:push(presentationState(-2), 0)
 presentation:sample(0)
 presentation:sample(1 / 60)
-presentation:push(presentationState(2), 2 / 60)
--- One state packet was lost: the 60 Hz render samples the midpoint of the two-tick gap here.
-local interpolated, interpolationStatus = presentation:sample(2 / 60)
-check("60 Hz rendering interpolates the midpoint across a lost state packet",
+presentation:push(presentationState(0), 2 / 60)
+presentation:sample(2 / 60)
+presentation:sample(3 / 60)
+-- Tick 1 is absent: the client must still render the midpoint of ticks 0 and 2.
+presentation:push(presentationState(2), 4 / 60)
+presentation:sample(4 / 60)
+local interpolated, interpolationStatus = presentation:sample(5 / 60)
+check("60 Hz rendering interpolates the midpoint across a two-tick delivery gap",
     interpolated ~= nil and near(interpolated.ball.x, 1))
 check("all eight player poses interpolate between server states",
     interpolated ~= nil and near(interpolated.players[5].x, 5)
@@ -519,17 +523,34 @@ check("presentation reports actual render cadence and source cadence",
     and interpolationStatus.renderFps < 65 and near(interpolationStatus.sourceRateHz, 30))
 check("live presentation identifies the Hermite interpolation mode",
     interpolationStatus ~= nil and interpolationStatus.interpolation == "cubic-hermite")
+check("presentation holds two ticks so the cursor does not pin to the newest packet",
+    interpolationStatus ~= nil and near(interpolationStatus.delayMs, 2000 / 60, 1e-3))
+
+local function sampleBufferedMidpoint(buffer, startState, endState)
+    local seed = presentationState(startState.tick - 2, startState.matchPhase)
+    seed.ball = {
+        x = startState.ball.x,
+        y = startState.ball.y,
+        vx = startState.ball.vx,
+        vy = startState.ball.vy,
+    }
+    buffer:push(seed, 0)
+    buffer:sample(0)
+    buffer:sample(1 / 60)
+    buffer:push(startState, 2 / 60)
+    buffer:sample(2 / 60)
+    buffer:sample(3 / 60)
+    buffer:push(endState, 4 / 60)
+    buffer:sample(4 / 60)
+    return buffer:sample(5 / 60)
+end
 
 local easingPresentation = SnapshotBuffer.new()
 local easingStart = presentationState(0)
 easingStart.ball.x, easingStart.ball.vx = 0, 0
 local easingEnd = presentationState(2)
 easingEnd.ball.x, easingEnd.ball.vx = 2, 2
-easingPresentation:push(easingStart, 0)
-easingPresentation:sample(0)
-easingPresentation:push(easingEnd, 2 / 60)
-easingPresentation:sample(2 / 60)
-local eased = easingPresentation:sample(2 / 60)
+local eased = sampleBufferedMidpoint(easingPresentation, easingStart, easingEnd)
 check("Hermite interpolation preserves acceleration instead of forcing linear motion",
     eased ~= nil and near(eased.ball.x, 0.5))
 
@@ -538,20 +559,14 @@ local boundedStart = presentationState(0)
 boundedStart.ball.x, boundedStart.ball.vx = 0, -3
 local boundedEnd = presentationState(2)
 boundedEnd.ball.x, boundedEnd.ball.vx = 2, 3
-boundedPresentation:push(boundedStart, 0)
-boundedPresentation:sample(0)
-boundedPresentation:push(boundedEnd, 2 / 60)
-boundedPresentation:sample(2 / 60)
-local bounded = boundedPresentation:sample(2 / 60)
+local bounded = sampleBufferedMidpoint(boundedPresentation, boundedStart, boundedEnd)
 check("collision-direction changes cannot create large spline overshoot",
     bounded ~= nil and bounded.ball.x >= 0 and bounded.ball.x <= 2)
 
 local kickoffPresentation = SnapshotBuffer.new()
-kickoffPresentation:push(presentationState(0, "kickoff"), 0)
-kickoffPresentation:sample(0)
-kickoffPresentation:push(presentationState(2, "kickoff"), 2 / 60)
-kickoffPresentation:sample(2 / 60)
-local kickoffPose = kickoffPresentation:sample(2 / 60)
+local kickoffStart = presentationState(0, "kickoff")
+local kickoffEnd = presentationState(2, "kickoff")
+local kickoffPose = sampleBufferedMidpoint(kickoffPresentation, kickoffStart, kickoffEnd)
 check("kickoff and non-playing phases are interpolated instead of packet-stepped",
     kickoffPose ~= nil and near(kickoffPose.ball.x, 1))
 
