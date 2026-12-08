@@ -23,6 +23,7 @@ sys.path.insert(0, str(SIM))
 import bundle  # noqa: E402
 import render  # noqa: E402
 import report  # noqa: E402
+import sheets  # noqa: E402
 
 
 def run_scenario(name, work, luau, timeout):
@@ -95,6 +96,7 @@ def main():
 
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "report.md").write_text(report.markdown(results), encoding="utf-8")
+    sheets.export(results, out)
     print("report: %s" % (out / "report.md"))
     return 0 if all(result["ok"] for result in results) else 1
 

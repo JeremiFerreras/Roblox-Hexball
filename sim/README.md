@@ -33,6 +33,13 @@ Detalles que conviene saber:
 - `Random` es repetible pero no es el generador de Roblox; `math.random` usa el de Luau.
 - Los jugadores automáticos son sencillos: sirven para mover el partido, no para juzgar la jugabilidad.
 
+## Informe
+
+En `build/sim/report/`: `report.md`, capturas, videos y gráficas. Además:
+
+- `resumen.csv`, `comprobaciones.csv`, `medidas.csv`, `trafico.csv`: se importan en Google Sheets o Excel.
+- `*-hoja.png`: una imagen por video con un fotograma por segundo y su tiempo.
+
 ## Qué comprueba
 
 - Física en cada tick: valores finitos, discos dentro del estadio, velocidades plausibles, sin solapes.
@@ -40,6 +47,10 @@ Detalles que conviene saber:
 - Red: el estado que decodifica cada cliente es idéntico al del servidor en ese tick; nada que Roblox
   descartaría (tablas mixtas, mensajes no fiables de más de 1000 bytes, avalanchas).
 - Interfaz: botones visibles y pulsables, marcador igual al estado, elementos visibles sin tamaño.
+- Fluidez, sobre lo que dibuja cada cliente en partido: fotogramas congelados (≤ 0,5 %), saltos (≤ 0,2 %),
+  retraso p95 (≤ 70 ms) y distancia p95 entre el balón dibujado y el del servidor (≤ 0,5). Un escenario con peor
+  red declara sus límites en `options().smoothness`. Con menos de 300 fotogramas solo se mide.
+- Estados de red de 258 bytes como máximo.
 - Scripts: ningún error, ningún `warn`, ningún `WaitForChild` colgado.
 - API: cada propiedad escrita y cada `Enum` usado existen en Roblox (`validate_api.py`, en CI).
 
@@ -68,6 +79,7 @@ tamaño) se lista en el informe sin fallar.
 | `bot_admin_commands` | permisos de chat y comandos `/v4`, `/v4 a` y `/v4 b` para completar equipos |
 | `bad_network` | 120 ms ± 60 ms por sentido y 8 % de pérdida |
 | `mobile` | Pantalla vertical y horizontal, joystick y botón de tiro |
+| `network_changes` | El ping sube y baja y el servidor da dos tirones de 300 ms; el menú no recibe estados |
 | `physics` | Velocidad, aceleración, frenado, tiro, gol y rebote, con gráficas |
 
 ## Escribir un escenario

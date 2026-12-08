@@ -36,6 +36,7 @@ def parse(name, log, media):
                 result["api"] = data
             elif kind == "DONE":
                 result["done"] = True
+                result["virtual"] = data.get("time", 0)
             elif kind == "SERIES" and media:
                 result["plots"].append(media.plot(name, data))
             elif kind == "FRAME" and media:
@@ -50,6 +51,8 @@ def parse(name, log, media):
         path = video.close()
         if path:
             result["videos"].append(path)
+        if video.sheet:
+            result["videos"].append(video.sheet)
     if media:
         result["fonts"] = media.font_name()
     result["ok"] = result["done"] and not any(check["failed"] for check in result["checks"])
@@ -64,6 +67,26 @@ def number(value):
     if isinstance(value, float) and not value.is_integer():
         return "%.3f" % value if abs(value) < 10 else "%.1f" % value
     return "%d" % value
+
+
+SMOOTH_COLUMNS = ["frames judged", "frozen frames", "jumping frames", "drawing delay p95", "drawn ball error p95",
+                  "drawn ball error max"]
+
+
+def smoothness_rows(results):
+    rows = []
+    for result in results:
+        clients = {}
+        for metric in result["metrics"]:
+            if metric["group"] != "smoothness":
+                continue
+            for column in SMOOTH_COLUMNS:
+                if metric["name"].endswith(" " + column):
+                    clients.setdefault(metric["name"][:-len(column) - 1], {})[column] = metric["value"]
+        for client, values in clients.items():
+            rows.append([result["name"], cell(client)] +
+                        [number(values[c]) if c in values else "" for c in SMOOTH_COLUMNS])
+    return rows
 
 
 def markdown(results):
@@ -89,8 +112,15 @@ def markdown(results):
     if findings:
         lines += ["", "## Hallazgos para revisar (no hacen fallar la ejecución)", ""]
         lines += ["- `%s` %s" % (kind, text) for kind, text in findings]
+    smooth = smoothness_rows(results)
+    if smooth:
+        lines += ["", "## Fluidez dibujada por cliente", "",
+                  "| Escenario | Cliente | Fotogramas | Congelados % | Saltos % | Retraso p95 ms | Error balón p95 | "
+                  "Error balón máx |", "|---|---|---|---|---|---|---|---|"]
+        lines += ["| %s |" % " | ".join(row) for row in smooth]
     for result in results:
-        lines += ["", "## %s" % result["name"], ""]
+        lines += ["", "## %s" % result["name"], "", "Tiempo simulado: %.1f s · real: %.1f s · reproducir: "
+                  "`python3 sim/run.py %s`" % (result.get("virtual", 0), result.get("wall", 0), result["name"]), ""]
         if result.get("crash"):
             lines += ["**La ejecución no terminó** (estado %s)" % result["status"], "", "```", result["crash"], "```", ""]
         lines += ["| Comprobación | | Veces | Detalle |", "|---|---|---|---|"]

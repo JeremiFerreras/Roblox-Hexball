@@ -365,14 +365,27 @@ def shifted(node, dx, dy):
     return copy
 
 
+SHEET_COLUMNS, SHEET_WIDTH, SHEET_MAX = 4, 320, 60
+
+
 class Video:
     def __init__(self, painter, path, fps):
         self.painter, self.path, self.fps = painter, path, fps
         self.process = None
         self.size = None
+        # One small picture per second of video, for the contact sheet.
+        self.count = 0
+        self.stills = []
+        self.sheet = None
 
     def add(self, frame):
         image = self.painter.draw(frame)
+        every = max(1, int(round(self.fps)))
+        if self.count % every == 0 and len(self.stills) < SHEET_MAX:
+            still = image.copy()
+            still.thumbnail((SHEET_WIDTH, SHEET_WIDTH))
+            self.stills.append((self.count / self.fps, still))
+        self.count += 1
         if self.process is None:
             self.size = (image.width // 2 * 2, image.height // 2 * 2)
             self.process = subprocess.Popen(
@@ -385,10 +398,32 @@ class Video:
         if not self.process:
             return None
         self.process.stdin.close()
+        self._write_sheet()
         return self.path.name if self.process.wait() == 0 else None
 
 
+    def _write_sheet(self):
+        """A grid of stills with their time: finds the moment of a problem without playing the video."""
+        if not self.stills:
+            return
+        width = max(still.width for _, still in self.stills)
+        height = max(still.height for _, still in self.stills)
+        rows = (len(self.stills) + SHEET_COLUMNS - 1) // SHEET_COLUMNS
+        sheet = Image.new("RGB", (SHEET_COLUMNS * width, rows * (height + 20)), (24, 24, 24))
+        draw = ImageDraw.Draw(sheet)
+        font = self.painter.fonts.get("Gotham", 14)
+        for index, (seconds, still) in enumerate(self.stills):
+            x, y = (index % SHEET_COLUMNS) * width, (index // SHEET_COLUMNS) * (height + 20)
+            draw.text((x + 6, y + 2), "%.1f s" % seconds, font=font, fill=(255, 255, 255))
+            sheet.paste(still, (x, y + 20))
+        path = self.path.with_name(self.path.stem + "-hoja.png")
+        sheet.save(path)
+        self.sheet = path.name
+
+
 class NoVideo:
+    sheet = None
+
     def add(self, frame):
         pass
 
