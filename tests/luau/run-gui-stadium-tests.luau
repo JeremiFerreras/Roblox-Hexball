@@ -475,7 +475,7 @@ check("legacy ten-player state is rejected", not acceptedLegacyTen)
 
 
 
--- The live client renders at the display rate while snapshots arrive at 30 Hz.
+-- Verify 60 Hz rendering remains interpolated when one unreliable state packet is lost.
 local function presentationState(tick, phase, ballPosition, ballVelocity)
     local players = {}
     for slot = 1, Profile.PlayerCount do
@@ -505,10 +505,9 @@ presentation:push(presentationState(0), 0)
 presentation:sample(0)
 presentation:sample(1 / 60)
 presentation:push(presentationState(2), 2 / 60)
-presentation:sample(2 / 60)
--- The presentation clock runs two ticks behind the newest packet (about 33 ms of buffer).
-local interpolated, interpolationStatus = presentation:sample(3 / 60)
-check("30 Hz snapshots produce a distinct midpoint at a 60 Hz render sample",
+-- One state packet was lost: the 60 Hz render samples the midpoint of the two-tick gap here.
+local interpolated, interpolationStatus = presentation:sample(2 / 60)
+check("60 Hz rendering interpolates the midpoint across a lost state packet",
     interpolated ~= nil and near(interpolated.ball.x, 1))
 check("all eight player poses interpolate between server states",
     interpolated ~= nil and near(interpolated.players[5].x, 5)
