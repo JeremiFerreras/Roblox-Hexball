@@ -2,7 +2,10 @@
 local Scenario = { title = "Red mala: 120 ms por sentido, ±60 ms, 8 % de pérdida" }
 
 function Scenario.options()
-	return { network = { delay = 120, jitter = 60, loss = 0.08 } }
+	return {
+		network = { delay = 120, jitter = 60, loss = 0.08 },
+		smoothness = { frozenPct = 0.6, delayP95Ms = 100 },
+	}
 end
 
 function Scenario.run(sim)

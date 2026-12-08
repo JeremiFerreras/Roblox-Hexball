@@ -158,6 +158,15 @@ function Harness:hook(world, name, module)
 			end
 			return state, failure
 		end
+	elseif world.kind == "client" and name == "SnapshotBuffer" then
+		local sample = module.sample
+		module.sample = function(buffer, now)
+			local poses, status = sample(buffer, now)
+			if poses then
+				self:observeDrawing(world, buffer, now, poses, status)
+			end
+			return poses, status
+		end
 	elseif world.kind == "client" and name == "MainMenu" then
 		local new = module.new
 		module.new = function(...)
@@ -273,6 +282,52 @@ function Harness:observeStep(match, result)
 	end
 end
 
+-- What a client really draws, frame by frame. Only the live match once it has been playing for two
+-- seconds in the same round: the buffer filling up after a kickoff is not stutter.
+local SETTLE_FRAMES = 120
+function Harness:observeDrawing(world, buffer, now, poses, status)
+	if not world.joined or buffer.phase ~= "playing" or not buffer.coreMode then
+		world.drawing = nil
+		return
+	end
+	local key = buffer.matchId .. ":" .. buffer.round
+	local drawing = world.drawing
+	if not drawing or drawing.key ~= key or drawing.buffer ~= buffer or self.frame - drawing.frame > 1 then
+		drawing = { key = key, buffer = buffer, age = 0 }
+		world.drawing = drawing
+	end
+	drawing.frame = self.frame
+	drawing.age = drawing.age + 1
+	local cursor = status.tick
+	if drawing.age > SETTLE_FRAMES and drawing.cursor then
+		local smooth = world.smooth
+		local advance = cursor - drawing.cursor
+		smooth.frames = smooth.frames + 1
+		if advance < 0.5 then
+			smooth.frozen = smooth.frozen + 1
+		elseif advance > 1.5 then
+			smooth.jumps = smooth.jumps + 1
+		end
+		smooth.delay[#smooth.delay + 1] = (buffer:estimatedTick(now) - cursor) / 60 * 1000
+		-- Distance between the drawn ball and the server's ball at that same instant.
+		local low = math.floor(cursor)
+		local before = self.history[buffer.round .. ":" .. low]
+		local after = self.history[buffer.round .. ":" .. (low + 1)]
+		if before and after then
+			local alpha, best = cursor - low, math.huge
+			for _, a in ipairs(before) do
+				for _, b in ipairs(after) do
+					local x, y = a[1] + (b[1] - a[1]) * alpha, a[2] + (b[2] - a[2]) * alpha
+					local dx, dy = poses.ball.x - x, poses.ball.y - y
+					best = math.min(best, math.sqrt(dx * dx + dy * dy))
+				end
+			end
+			smooth.error[#smooth.error + 1] = best
+		end
+	end
+	drawing.cursor = cursor
+end
+
 -- V2 deliberately encodes body coordinates as f32 while the server simulation remains f64.
 -- Compare against the same tick/round with a tolerance below visible stadium precision.
 local WIRE_POSITION_EPSILON = 1e-4
@@ -330,6 +385,7 @@ function Harness:addPlayer(name, config)
 	client.decodeFailures, client.corrections, client.ballCorrections = {}, {}, {}
 	client.compared, client.renderWrites, client.renderFrames, client.maxRenderWrites = 0, 0, 0, 0
 	client.held = { x = 0, y = 0, kick = false }
+	client.smooth = { frames = 0, frozen = 0, jumps = 0, delay = {}, error = {} }
 
 	local serverPlayer = system.create(server, "Player", name)
 	system.setProperty(serverPlayer, "UserId", userId)
@@ -813,6 +869,42 @@ local function percentile(list, p)
 	return sorted[math.max(1, math.ceil(#sorted * p))]
 end
 
+-- Default limits are for a decent connection. A scenario with a worse one states its own in
+-- options().smoothness; it never turns the checks off by accident.
+local SMOOTH_LIMITS = { frozenPct = 0.5, jumpPct = 0.2, delayP95Ms = 70, ballErrorP95 = 0.5, packetBytes = 258 }
+local MIN_JUDGED_FRAMES = 300
+
+function Harness:judgeDrawing(client)
+	local smooth = client.smooth
+	if smooth.frames == 0 then
+		return
+	end
+	local limits = self.options.smoothness or {}
+	local function limit(key)
+		return limits[key] or SMOOTH_LIMITS[key]
+	end
+	local name = client.name
+	local values = {
+		{ "frozenPct", smooth.frozen / smooth.frames * 100, "%", "frozen frames",
+			"smoothness: frozen frames stay under the limit" },
+		{ "jumpPct", smooth.jumps / smooth.frames * 100, "%", "jumping frames",
+			"smoothness: the picture does not jump" },
+		{ "delayP95Ms", percentile(smooth.delay, 0.95), "ms", "drawing delay p95",
+			"smoothness: the drawing delay stays under the limit" },
+		{ "ballErrorP95", percentile(smooth.error, 0.95), "units", "drawn ball error p95",
+			"smoothness: the drawn ball follows the server ball" },
+	}
+	self:metric("smoothness", name .. " frames judged", smooth.frames)
+	for _, item in ipairs(values) do
+		local key, value, unit, label, check = table.unpack(item)
+		self:metric("smoothness", name .. " " .. label, value, unit)
+		if smooth.frames >= MIN_JUDGED_FRAMES then
+			self:check(check, value <= limit(key), string.format("%s: %.2f %s (limit %.2f)", name, value, unit, limit(key)))
+		end
+	end
+	self:metric("smoothness", name .. " drawn ball error max", percentile(smooth.error, 1), "units")
+end
+
 function Harness:finish()
 	local elapsed = self.scheduler.now
 	local all = { self.server }
@@ -896,6 +988,7 @@ function Harness:finish()
 		for reason, count in pairs(client.decodeFailures) do
 			self:metric("network", name .. " packets rejected (" .. reason .. ")", count)
 		end
+		self:judgeDrawing(client)
 		if #client.corrections > 0 then
 			self:metric("prediction", name .. " player correction p50", percentile(client.corrections, 0.5), "units")
 			self:metric("prediction", name .. " player correction p95", percentile(client.corrections, 0.95), "units")
@@ -910,6 +1003,18 @@ function Harness:finish()
 		for sound, count in pairs(plays) do
 			emit("SOUND", { client = name, sound = sound, plays = count })
 		end
+	end
+	local biggest = 0
+	for _, link in pairs(self.network.links) do
+		local meter = link.meter.down.StateStream
+		if meter then
+			biggest = math.max(biggest, meter.largest)
+		end
+	end
+	if biggest > 0 then
+		-- 56 B header plus 25 B for each of 8 slots (docs/NETWORK_V2.md), plus 2 B the meter adds per buffer.
+		local cap = (self.options.smoothness or {}).packetBytes or SMOOTH_LIMITS.packetBytes
+		self:check("network: a state packet stays within its size budget", biggest <= cap, biggest .. " bytes")
 	end
 	local writes, enums = {}, {}
 	for key in pairs(self.system.writes) do
