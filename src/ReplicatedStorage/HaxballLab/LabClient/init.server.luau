@@ -1977,8 +1977,6 @@ local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
 local shownTheme = nil
--- Ball drawn from a blend of the interpolated server ball and the predicted ball (see NetPrediction).
-local blendedBall = { x = 0, y = 0 }
 -- Reuse render payloads and actor records. The renderer consumes them synchronously and never
 -- retains them, so this removes per-frame garbage without changing the presented state.
 local playerActors = {}
@@ -2313,7 +2311,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
-	local predictedActor, predictedBall, ballWeight
+	local predictedActor
 	if latest.coreMode and ownSlot and prediction.world and latest.matchPhase == "playing" then
 		-- Predict the local player's control and its immediate ball interaction, ahead of the
 		-- server timeline by the measured round trip. Remote players stay on the buffered Hermite
@@ -2327,7 +2325,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local targetTick = (estimatedTick or latest.tick) + lead * 60
 		local actor, ball = prediction:advance(targetTick, NetCodec.mask(move.X, move.Y, kick))
 		if actor and ball then
-			predictedActor, predictedBall, ballWeight = prediction:visual(actor, ball, dt)
+			predictedActor = prediction:visual(actor, ball, dt)
 		end
 	end
 	if now >= nextMetricsAt then
@@ -2416,20 +2414,10 @@ RunService.RenderStepped:Connect(function(dt)
 		playerActors[2] = second
 	end
 
-	-- The predicted ball is only drawn while the local player may be touching it; otherwise the
-	-- ball shares the interpolated timeline of the remote players, so an opponent's touch is seen
-	-- when their disc actually reaches the ball. PredictionBallBlend = false restores "always predicted".
+	-- Keep the ball on the authoritative interpolated timeline shared with remote players.
+	-- The local whole-world predictor holds remote inputs between snapshots; its future ball
+	-- forecast can therefore invent, advance, or later correct an opponent/bot contact.
 	local ballPose = poses.ball
-	if predictedBall then
-		local weight = lab:GetAttribute("PredictionBallBlend") == false and 1 or ballWeight or 1
-		if weight >= 1 then
-			ballPose = predictedBall
-		elseif weight > 0 then
-			blendedBall.x = poses.ball.x + (predictedBall.x - poses.ball.x) * weight
-			blendedBall.y = poses.ball.y + (predictedBall.y - poses.ball.y) * weight
-			ballPose = blendedBall
-		end
-	end
 	if showDiagnostics then
 		local first, second, third = debugLineRecords[1], debugLineRecords[2], debugLineRecords[3]
 		first.a, first.b = poses.player, ballPose

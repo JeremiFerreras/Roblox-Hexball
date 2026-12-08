@@ -170,6 +170,10 @@ jobs:
           assert "SimpleSoccerControls" in client and "Simple SoccerGameplay" not in client
           assert client.index("stateStream.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
           assert "prediction:advance(targetTick" in client and "prediction:visual(actor, ball, dt)" in client
+          assert "predictedActor = prediction:visual(actor, ball, dt)" in client
+          assert "local ballPose = poses.ball" in client
+          assert "ballPose = predictedBall" not in client and "blendedBall.x =" not in client
+          assert "PredictionBallBlend" not in client
           # Match the fluid Sound Phase 7 path: no per-frame catch-up freeze or visual player push.
           assert "while world.tick < goal do" in prediction
           assert "local maxSteps = clocked and 3 or math.huge" not in prediction
