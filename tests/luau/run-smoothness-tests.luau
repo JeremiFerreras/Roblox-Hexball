@@ -1,0 +1,76 @@
+-- The presentation clock must keep the drawn motion continuous when delivery is not.
+local SnapshotBuffer = require("../../src/ReplicatedStorage/HaxballLab/SnapshotBuffer")
+
+local passed = 0
+local function check(name, condition, detail)
+    if not condition then error("FAIL " .. name .. " " .. tostring(detail or ""), 2) end
+    passed += 1
+    print("PASS " .. name)
+end
+
+-- One packet per tick for `seconds`, drawn at 60 FPS. `delivery(tick)` gives the one-way delay in
+-- seconds and `serverTick(i)` the tick number carried by the i-th packet.
+local function play(seconds, delivery, serverTick, measureFrom)
+    local buffer = SnapshotBuffer.new()
+    local total = math.floor(seconds * 60)
+    local nextPacket, lastCursor = 1, nil
+    local slowest, fastest = math.huge, -math.huge
+    -- Average ticks received but not drawn yet: near zero means every late packet shows.
+    local headroom, measured = 0, 0
+    for frame = 1, total do
+        local now = frame / 60 + 0.004
+        while nextPacket <= total and nextPacket / 60 + delivery(nextPacket) <= now do
+            local tick = serverTick and serverTick(nextPacket) or nextPacket
+            buffer:push({
+                matchId = 1, round = 1, tick = tick, matchPhase = "playing", coreMode = true,
+                ball = { x = tick, y = 0, vx = 1, vy = 0 }, players = {},
+            }, nextPacket / 60 + delivery(nextPacket))
+            nextPacket += 1
+        end
+        local poses, status = buffer:sample(now)
+        if poses then
+            if lastCursor and now >= measureFrom then
+                local advance = status.tick - lastCursor
+                slowest, fastest = math.min(slowest, advance), math.max(fastest, advance)
+                headroom += buffer.latest.tick - status.tick
+                measured += 1
+            end
+            lastCursor = status.tick
+        end
+    end
+    return buffer, slowest, fastest, headroom / math.max(1, measured)
+end
+
+local steady, slow, fast = play(6, function() return 0.04 end, nil, 2)
+check("a clean stream plays at one tick per frame", slow > 0.97 and fast < 1.03, slow .. " " .. fast)
+check("a clean stream keeps a small buffer", steady.delayTicks < 3, steady.delayTicks)
+
+-- The ping rises by 80 ms for good: after settling there must be a full buffer again.
+local rose, riseSlow, riseFast, riseRoom = play(10, function(i) return i < 240 and 0.04 or 0.12 end, nil, 8)
+check("a higher ping does not leave playback starved", riseSlow > 0.9 and riseFast < 1.1, riseSlow .. " " .. riseFast)
+check("a higher ping is a clock step, not jitter", rose.delayTicks < 4, rose.delayTicks)
+check("a higher ping gets its buffer back", riseRoom > 0.8, riseRoom)
+check("the clock step is counted for diagnostics", rose.clockSteps == 1, rose.clockSteps)
+
+-- The server dropped 10 ticks after a stall: every later packet is that much behind real time.
+local function dropped(i) return i < 240 and i or i - 10 end
+local after, dropSlow, dropFast, dropRoom = play(8, function() return 0.04 end, dropped, 6)
+check("dropped server ticks do not leave playback starved", dropSlow > 0.9 and dropFast < 1.1, dropSlow .. " " .. dropFast)
+check("dropped server ticks get their buffer back", dropRoom > 0.8, dropRoom)
+check("dropped server ticks do not grow the buffer", after.delayTicks < 4, after.delayTicks)
+
+-- Uneven delivery (0 to 50 ms extra): a bigger buffer, and still no frozen frame once learnt.
+local noisy, noisySlow, noisyFast = play(10, function(i) return 0.04 + (i * 7919 % 50) / 1000 end, nil, 4)
+check("jitter enlarges the buffer", noisy.delayTicks > 3 and noisy.delayTicks <= 10, noisy.delayTicks)
+check("jitter never freezes or jumps the picture", noisySlow > 0.8 and noisyFast < 1.2, noisySlow .. " " .. noisyFast)
+
+-- A new round of the same match keeps what was learnt about the network.
+local learnt = noisy.delayTicks
+noisy:push({ matchId = 1, round = 2, tick = 700, matchPhase = "playing", coreMode = true,
+    ball = { x = 0, y = 0 }, players = {} }, 20)
+check("a new round keeps the buffer size", noisy.delayTicks == learnt, noisy.delayTicks)
+noisy:push({ matchId = 2, round = 1, tick = 1, matchPhase = "playing", coreMode = true,
+    ball = { x = 0, y = 0 }, players = {} }, 21)
+check("a new match starts from the smallest buffer", noisy.delayTicks == 2, noisy.delayTicks)
+
+print(string.format("PASS %d smoothness checks", passed))

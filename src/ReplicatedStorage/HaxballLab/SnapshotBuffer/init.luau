@@ -60,6 +60,7 @@ function SnapshotBuffer.new()
         lateness = {},
         head = 0,
         shiftCount = 0,
+        clockSteps = 0,
         underflows = 0,
         rebuffers = 0,
         renderFps = nil,
@@ -87,6 +88,7 @@ function SnapshotBuffer:_shifted(offset)
         return false
     end
     self.offset = self.shiftHigh
+    self.clockSteps += 1
     -- Forget the old clock samples and the lateness measured against the old clock.
     for back = 0, HISTORY - 1 do
         local i = (self.head - 1 - back) % HISTORY + 1
@@ -385,6 +387,7 @@ function SnapshotBuffer:sample(now)
     status.interpolation = "cubic-hermite"
     status.underflows = self.underflows
     status.rebuffers = self.rebuffers
+    status.clockSteps = self.clockSteps
     status.frames = #self.frames
     status.sourceGapTicks = sourceGap
     return result, status

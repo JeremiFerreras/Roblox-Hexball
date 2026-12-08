@@ -2310,7 +2310,7 @@ RunService.RenderStepped:Connect(function(dt)
 			lab:GetAttribute("ServerStepMsMax") or 0, lab:GetAttribute("ServerBeatMsMax") or 0)
 		frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 		diagnostics.prediction.Text = string.format(
-			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | input delay %d ms",
+			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | saltos %d | input delay %d ms",
 			(netInput:rttSeconds() or rtt) * 1000,
 			snapshotAge * 1000,
 			report.samples.ackMs.p95 and string.format("%.0f", report.samples.ackMs.p95) or "--",
@@ -2319,6 +2319,7 @@ RunService.RenderStepped:Connect(function(dt)
 			status and status.sourceRateHz or 0,
 			status and status.delayMs or 0,
 			status and status.underflows or 0,
+			status and status.clockSteps or 0,
 			syntheticInputDelayMs
 		) .. frameLine
 	end
