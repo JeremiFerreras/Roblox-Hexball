@@ -29,8 +29,9 @@ local ballRadius = Profile.PhysicsBaseline.active.ball.radius
 
 -- Layout ---------------------------------------------------------------------------------------
 check("lobby holds exactly eight players", LobbyWorld.PlayerCount == 8 and #LobbyWorld.Spawns == 8)
-check("the lobby is a big plaza: at least twice the stadium in each direction",
-	LobbyWorld.Room.halfWidth >= Profile.Bounds.halfWidth * 2 and LobbyWorld.Room.halfHeight >= Profile.Bounds.halfHeight * 2)
+check("the lobby is a compact plaza: smaller than twice the stadium but with room for the court, belt and spots",
+	LobbyWorld.Room.halfWidth >= 380 and LobbyWorld.Room.halfWidth <= Profile.Bounds.halfWidth * 2
+		and LobbyWorld.Room.halfHeight >= 220 and LobbyWorld.Room.halfHeight <= Profile.Bounds.halfHeight * 2)
 check("walkable area sits inside the view with room for the walls",
 	walk.minX > -LobbyWorld.Room.halfWidth and walk.maxX < LobbyWorld.Room.halfWidth
 		and walk.minY > -LobbyWorld.Room.halfHeight and walk.maxY < LobbyWorld.Room.halfHeight)
@@ -283,14 +284,14 @@ do
 	check("repeated hard kicks in eight directions never push the ball out of the court", contained)
 end
 
--- Treadmill, statue and cones ----------------------------------------------------------------------------------
+-- Treadmill and statue ----------------------------------------------------------------------------------
 do
 	local belt = LobbyWorld.Belt
 	check("the treadmill has ten levels", belt.levels == 10)
 	check("the treadmill is inside the walkable area and away from the court",
 		belt.minX > walk.minX and belt.maxX < walk.maxX and belt.minY > walk.minY and belt.maxY < walk.maxY
 			and belt.maxX < court.minX - court.goalDepth)
-	check("the treadmill is wide enough to run on", belt.maxX - belt.minX >= 200 and belt.maxY - belt.minY >= playerRadius * 2 + 20)
+	check("the treadmill is wide enough to run on", belt.maxX - belt.minX >= 150 and belt.maxY - belt.minY >= playerRadius * 2 + 20)
 	check("level 10 stays just below the runner's own acceleration, so you can still hold your place",
 		-LobbyWorld.beltPush(10) < Profile.PhysicsBaseline.active.player.acceleration and -LobbyWorld.beltPush(10) > 0)
 	check("each level pushes harder than the one before", (function()
@@ -304,8 +305,8 @@ do
 		LobbyWorld.clampBeltLevel(0) == 1 and LobbyWorld.clampBeltLevel(11) == 10 and LobbyWorld.clampBeltLevel(5.4) == 5
 			and LobbyWorld.clampBeltLevel(0 / 0) == 1 and LobbyWorld.clampBeltLevel(nil) == 1 and LobbyWorld.clampBeltLevel("7") == 1)
 	check("onBelt tells the belt from the open floor",
-		LobbyWorld.onBelt(-580, 95) and not LobbyWorld.onBelt(-580, 200) and not LobbyWorld.onBelt(0, 95)
-			and not LobbyWorld.onBelt(belt.maxX + 1, 95))
+		LobbyWorld.onBelt(-245, 25) and not LobbyWorld.onBelt(-245, 120) and not LobbyWorld.onBelt(0, 25)
+			and not LobbyWorld.onBelt(belt.maxX + 1, 25))
 	local spawnsClear = true
 	for _, spawn in ipairs(LobbyWorld.Spawns) do
 		spawnsClear = spawnsClear and not LobbyWorld.onBelt(spawn.x, spawn.y)
@@ -330,7 +331,7 @@ do
 	check("obstacles leave a lane for players on every side", obstaclesOk)
 	check("a player disc can always pass between two obstacles", obstaclesApart)
 	check("obstacles never sit on a waiting spot, the belt or the court", obstaclesClear)
-	check("there is a statue and a row of six cones", #LobbyWorld.Obstacles == 7 and LobbyWorld.Obstacles[1].kind == "statue")
+	check("there is one statue and nothing else in the way", #LobbyWorld.Obstacles == 1 and LobbyWorld.Obstacles[1].kind == "statue")
 
 	local obstacleWorld, obstacleInfo = LobbyWorld.newWorld(Core, Profile)
 	local first = obstacleWorld.discs[1 + LobbyWorld.PlayerCount + 1]
@@ -338,7 +339,7 @@ do
 		#obstacleWorld.discs == 1 + LobbyWorld.PlayerCount + #LobbyWorld.Obstacles and first.kind == "post" and first.invMass == 0
 			and obstacleWorld.discs[obstacleInfo.playerBase + 8] == obstacleInfo.players[8])
 
-	-- A runner walks straight into the statue and the cone line: never through.
+	-- A runner walks straight into the statue: never through.
 	local room = newRoom()
 	local slot = room:join(1)
 	local disc = room.discs[slot]
@@ -350,26 +351,18 @@ do
 		closest = math.min(closest, distance(disc, statue))
 	end
 	check("a player running into the statue is stopped by it", closest >= statue.radius + playerRadius - 1)
-	local cone = LobbyWorld.Obstacles[3]
-	disc.x, disc.y, disc.vx, disc.vy = cone.x, cone.y - 100, 0, 0
-	closest = math.huge
-	for _ = 1, 240 do
-		room:step({ [slot] = { x = 0, y = 1, kick = false } })
-		closest = math.min(closest, distance(disc, cone))
-	end
-	check("a player running into a cone is stopped by it", closest >= cone.radius + playerRadius - 1)
-	-- The ball bounces off a cone too.
+	-- The ball bounces off the statue too.
 	local ballRoom = newRoom()
 	ballRoom:join(1)
 	local ball = ballRoom.ball
-	ball.x, ball.y, ball.vx, ball.vy = cone.x, cone.y - 60, 0, 3
+	ball.x, ball.y, ball.vx, ball.vy = statue.x, statue.y - 60, 0, 3
 	local ballClosest = math.huge
 	for _ = 1, 60 do
 		ballRoom:step({})
-		ballClosest = math.min(ballClosest, distance(ball, cone))
+		ballClosest = math.min(ballClosest, distance(ball, statue))
 		if ball.y < -480 then break end
 	end
-	check("the ball cannot pass through a cone", ballClosest >= cone.radius + ballRadius - 1.5)
+	check("the ball cannot pass through the statue", ballClosest >= statue.radius + ballRadius - 1.5)
 end
 
 do
@@ -490,7 +483,7 @@ do
 	local clientWorld, clientInfo = LobbyWorld.newWorld(Core, Profile)
 	-- Two runners start on the treadmill so the belt push is part of the comparison.
 	for slot = 1, 2 do
-		local spot = { x = LobbyWorld.Belt.maxX - 40 - slot * 5, y = LobbyWorld.Belt.minY + 25 + slot * 18 }
+		local spot = { x = LobbyWorld.Belt.maxX - 40 - slot * 5, y = LobbyWorld.Belt.minY + 15 + slot * 18 }
 		server.discs[slot].x, server.discs[slot].y = spot.x, spot.y
 	end
 	for slot = 1, 4 do

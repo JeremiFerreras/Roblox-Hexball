@@ -2,19 +2,18 @@
 -- authoritative server and by the client prediction so both simulate exactly the same room.
 -- Pure Luau: no Roblox services. Logical units and orientation match the stadium (y points up).
 --
--- A big open 2D plaza seen from above (the camera follows your disc, it never shows the whole room):
+-- A compact 2D plaza seen from above (the camera follows your disc and shows most of the room):
 --
---   +y  ┌────────────────────────────────────────────────────────────┐
---       │  [vitrina]        [estatua]  conos             ┌──────────┐ │
---       │  ┌────────────┐                               [ ]  cancha  [ ]  <- mini goals
---       │  │ cinta  ← ← │   (open floor)                 └──────────┘ │
---       │  └────────────┘                                              │
---       │                 · · · ·  <- waiting spots                    │
---   -y  └────────────────────────────────────────────────────────────┘
+--   +y  ┌──────────────────────────────────────────┐
+--       │  [cinta ←←]      (estatua)    ┌────────┐ │
+--       │  [  cinta  ]                 [ ] cancha [ ]
+--       │                               └────────┘ │
+--       │          · · · ·  <- waiting spots       │
+--   -y  └──────────────────────────────────────────┘
 --
 -- The practice court walls only stop the ball (collision mask 1): players walk in and out freely.
 -- The treadmill is a floor zone: a disc standing on it is pushed backwards (-x) with a strength set by
--- the belt level (1..10). Obstacles (statue, cones) are fixed discs that stop players and the ball.
+-- the belt level (1..10). The statue is a fixed disc that stops players and the ball.
 local LobbyWorld = {}
 
 LobbyWorld.PlayerCount = 8
@@ -22,33 +21,33 @@ LobbyWorld.PlayerCount = 8
 LobbyWorld.Id = 1
 LobbyWorld.Round = 0
 
--- Whole room. The camera shows a window of View.HEIGHT units tall, so most of it is off screen at any time.
-LobbyWorld.Room = { halfWidth = 900, halfHeight = 520 }
+-- Whole room. The camera shows a window of View.HEIGHT units tall and follows the local disc.
+LobbyWorld.Room = { halfWidth = 400, halfHeight = 240 }
 
 -- Where player discs can stand (walls, sitting in front of the decorated border).
-LobbyWorld.Walk = { minX = -860, maxX = 860, minY = -480, maxY = 480 }
+LobbyWorld.Walk = { minX = -370, maxX = 370, minY = -205, maxY = 205 }
 
--- Practice court: the match pitch (740x340) at 0.6 scale, so it keeps the original proportions, with a
--- goal pocket at each end (mouth 78 = the same 38% of the height as the real 128 of 340).
+-- Practice court: the match pitch (740x340) at 0.365 scale, so it keeps the original proportions, with
+-- a goal pocket at each end (mouth 47 = the same 38% of the height as the real 128 of 340).
 LobbyWorld.Court = {
-	minX = 338,
-	maxX = 782,
-	minY = 18,
-	maxY = 222,
-	centerX = 560,
-	centerY = 120,
-	goalHalfHeight = 39, -- the goal mouth is 78 units tall
-	goalDepth = 28,
+	minX = 72,
+	maxX = 342,
+	minY = -20,
+	maxY = 104,
+	centerX = 207,
+	centerY = 42,
+	goalHalfHeight = 23.5, -- the goal mouth is 47 units tall
+	goalDepth = 20,
 }
 
 -- Treadmill (cinta de correr): the belt carries discs towards -x. Running +x keeps you in place.
 -- Levels 1..10 push with level * step per tick; the runner's own acceleration is 0.1, so level 10
 -- (0.09) leaves almost no room to advance.
 LobbyWorld.Belt = {
-	minX = -720,
-	maxX = -440,
-	minY = 60,
-	maxY = 130,
+	minX = -330,
+	maxX = -160,
+	minY = -10,
+	maxY = 60,
 	levels = 10,
 	step = 0.009,
 	-- Seconds the belt keeps its level after the last runner left; then it goes back to level 1.
@@ -85,27 +84,18 @@ function LobbyWorld.applyBelt(world, level)
 	end
 end
 
--- Fixed round obstacles: a player statue on its pedestal and a row of training cones.
--- They are discs with no mass, added after the players, so slot order never changes.
+-- A single fixed obstacle: the player statue on its pedestal. It is a disc with no mass, added after the
+-- players, so slot order never changes.
 LobbyWorld.Obstacles = {
-	{ id = "lobby:statue", kind = "statue", x = -80, y = 330, radius = 26 },
+	{ id = "lobby:statue", kind = "statue", x = -10, y = 135, radius = 22 },
 }
-for index = 0, 5 do
-	table.insert(LobbyWorld.Obstacles, {
-		id = "lobby:cone:" .. (index + 1),
-		kind = "cone",
-		x = -380 + index * 100,
-		y = -160,
-		radius = 7,
-	})
-end
 
 LobbyWorld.BallSpawn = { x = LobbyWorld.Court.centerX, y = LobbyWorld.Court.centerY }
 
--- Eight waiting spots in the middle of the plaza, in two rows of four. A newcomer takes the freest one.
+-- Eight waiting spots at the bottom of the plaza, in two rows of four. A newcomer takes the freest one.
 LobbyWorld.Spawns = {
-	{ x = -150, y = -230 }, { x = -50, y = -230 }, { x = 50, y = -230 }, { x = 150, y = -230 },
-	{ x = -150, y = -300 }, { x = -50, y = -300 }, { x = 50, y = -300 }, { x = 150, y = -300 },
+	{ x = -105, y = -90 }, { x = -35, y = -90 }, { x = 35, y = -90 }, { x = 105, y = -90 },
+	{ x = -105, y = -142 }, { x = -35, y = -142 }, { x = 35, y = -142 }, { x = 105, y = -142 },
 }
 
 -- The ball counts as "in the goal" once its centre is this far past the goal line.

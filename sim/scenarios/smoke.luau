@@ -61,12 +61,11 @@ function Scenario.run(sim)
 
 	-- The lobby is the home page itself: a 2D plaza with the practice court, a treadmill and a statue.
 	local lobbyView = sim:findGui(a, "LobbyRoomView")
-	sim:check("flow: the home page is the 2D lobby (court, treadmill, statue, cones)",
+	sim:check("flow: the home page is the 2D lobby (court, treadmill, statue)",
 		lobbyView ~= nil and lobbyView.Visible == true
 			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil
 			and lobbyView:FindFirstChild("TreadmillBelt", true) ~= nil
-			and lobbyView:FindFirstChild("StatuePedestal", true) ~= nil
-			and lobbyView:FindFirstChild("Cone1", true) ~= nil)
+			and lobbyView:FindFirstChild("StatuePedestal", true) ~= nil)
 	sim:check("flow: no 3D hub controls are left (no LOBBY button, no team plates)",
 		sim:findGui(a, "LobbyButton") == nil and sim:findGui(a, "RedLobbyPlate") == nil)
 	local dock = a.menu.playDock

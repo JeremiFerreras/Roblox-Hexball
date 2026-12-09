@@ -213,7 +213,7 @@ jobs:
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
           assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
-          # The lobby has things to do: a treadmill (ten speeds), a statue and cones. Team plates are gone: JUGAR leads to the rooms.
+          # The lobby has things to do: a treadmill (ten speeds), a statue and a practice court. Team plates are gone: JUGAR leads to the rooms.
           assert '"TreadmillBelt"' in lobby_view and '"StatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
           assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
           assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server

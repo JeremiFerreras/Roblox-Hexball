@@ -1,9 +1,8 @@
--- Draws the 2D lobby with plain GUI frames (no Parts, no TweenService): a big football-training plaza seen
--- from above, with a practice court, a treadmill, a player statue, training cones and some decoration.
+-- Draws the 2D lobby with plain GUI frames (no Parts, no TweenService): a compact football-training plaza
+-- seen from above, with a practice court, a treadmill, a player statue and a few tidy decorations.
 -- Everything lives in one room (LobbyWorld.Room) and is placed with scale coordinates inside it, so the room is
--- built once and never re-laid out. The room is far bigger than the screen: only View.HEIGHT world units
--- are visible vertically and the camera follows the local disc, which makes the discs large and the lobby feel
--- spacious. `ui` is injectable so the whole view runs headless in tests.
+-- built once and never re-laid out. Only View.HEIGHT world units are visible vertically and the
+-- camera follows the local disc. `ui` is injectable so the whole view runs headless in tests.
 --
 -- The JUGAR button and the treadmill controls are not drawn here (see LobbyHud); this view only draws the world.
 local View = {}
@@ -54,9 +53,9 @@ local PLAZA = {
 }
 local DISC_FILL = { 200, 205, 196 } -- nobody is on a team yet
 
--- World units visible from top to bottom of the screen. The old waiting room showed 229; fewer units
--- on screen means bigger discs, which is the point of this lobby.
-View.HEIGHT = 190
+-- World units visible from top to bottom of the screen: a bit tighter than the old waiting room (229 was
+-- the whole pitch), so discs read well while the room still feels like one place.
+View.HEIGHT = 280
 local CAMERA_EASE = 7 -- higher follows the player more tightly
 local GOAL_FLASH_SECONDS = 1.2
 -- Belt stripes: spacing in world units and how many world units per second each belt level scrolls.
@@ -209,31 +208,15 @@ end
 -- Training turf with wide mowing stripes and a big centre-circle emblem where players arrive.
 local function buildFloor(ui, room)
 	rect(ui, room, "LobbyFloor", -ROOM.halfWidth, -ROOM.halfHeight, ROOM.halfWidth, ROOM.halfHeight, PLAZA.turfA, 1)
-	local stripeWidth = 100
+	local stripeWidth = 80
 	local index = 0
 	for x = -ROOM.halfWidth, ROOM.halfWidth - stripeWidth, stripeWidth * 2 do
 		index += 1
 		rect(ui, room, "Mow" .. index, x + stripeWidth, -ROOM.halfHeight, x + stripeWidth * 2, ROOM.halfHeight, PLAZA.turfB, 1)
 	end
 	-- Welcome emblem under the waiting spots.
-	local cx, cy = 0, -265
-	disc(ui, room, "WelcomeCircle", cx, cy, 190, nil, 2, { stroke = PLAZA.marking, strokeWidth = 2.4, strokeTransparency = 0.35 })
-	disc(ui, room, "WelcomeDot", cx, cy, 5, PLAZA.marking, 2, { transparency = 0.35 })
-
-	-- Floor markings near the arrival area, so the first screen is never bare turf: an agility ladder, a
-	-- shooting target and a few loose balls. They are only drawn; nothing here collides.
-	for rung = 0, 9 do
-		local x = 200 + rung * 18
-		rect(ui, room, "LadderRung" .. (rung + 1), x, -292, x + 9, -246, PLAZA.marking, 3, { transparency = 0.3 })
-	end
-	rect(ui, room, "LadderSideA", 200, -294, 371, -290, PLAZA.marking, 3, { transparency = 0.3 })
-	rect(ui, room, "LadderSideB", 200, -248, 371, -244, PLAZA.marking, 3, { transparency = 0.3 })
-	for index, radius in ipairs({ 34, 22, 10 }) do
-		disc(ui, room, "TargetRing" .. index, -330, -270, radius, nil, 3, { stroke = PLAZA.marking, strokeWidth = 2.2, strokeTransparency = 0.3 })
-	end
-	for index, spot in ipairs({ { -250, -330 }, { -285, -300 }, { 250, -340 } }) do
-		disc(ui, room, "LooseBall" .. index, spot[1], spot[2], 9, PITCH.ball, 4, { stroke = PITCH.rim, strokeWidth = 1.4 })
-	end
+	disc(ui, room, "WelcomeCircle", 0, -116, 62, nil, 2, { stroke = PLAZA.marking, strokeWidth = 2.4, strokeTransparency = 0.4 })
+	disc(ui, room, "WelcomeDot", 0, -116, 4, PLAZA.marking, 2, { transparency = 0.4 })
 end
 
 -- Dark walls around the walkable floor with a trim line and a row of advertising boards on every side.
@@ -249,15 +232,14 @@ local function buildBorder(ui, room)
 	rect(ui, room, "TrimLeft", walk.minX, walk.minY, walk.minX + 3, walk.maxY, PLAZA.wallTrim, 6, { transparency = 0.4 })
 	rect(ui, room, "TrimRight", walk.maxX - 3, walk.minY, walk.maxX, walk.maxY, PLAZA.wallTrim, 6, { transparency = 0.4 })
 
-	-- Advertising boards, alternating the two team colours, on the top and bottom walls.
-	local slogans = { "GOL", "SIMPLE SOCCER", "JUEGA", "FUTBOL", "EQUIPO", "SIMPLE SOCCER", "GOL", "CAMPEONES" }
-	local boardWidth, gap = 170, 30
+	-- Advertising boards, alternating the two team colours, along the top wall (the bottom edge stays clear for the JUGAR button).
+	local slogans = { "GOL", "SIMPLE SOCCER", "JUEGA", "FUTBOL", "EQUIPO", "CAMPEONES" }
+	local boardWidth, gap = 100, 24
 	local startX = -(#slogans * boardWidth + (#slogans - 1) * gap) / 2
 	for index, slogan in ipairs(slogans) do
 		local x = startX + (index - 1) * (boardWidth + gap)
 		local fill = index % 2 == 1 and PITCH.red or PITCH.blue
-		board(ui, room, "AdTop" .. index, slogan, x, walk.maxY + 8, x + boardWidth, walk.maxY + 32, fill, { 246, 248, 240 }, 6, { corner = 0.2 })
-		board(ui, room, "AdBottom" .. index, slogan, x, walk.minY - 32, x + boardWidth, walk.minY - 8, index % 2 == 1 and PITCH.blue or PITCH.red, { 246, 248, 240 }, 6, { corner = 0.2 })
+		board(ui, room, "AdTop" .. index, slogan, x, walk.maxY + 7, x + boardWidth, walk.maxY + 29, fill, { 246, 248, 240 }, 6, { corner = 0.2 })
 	end
 end
 
@@ -302,16 +284,17 @@ local function buildCourt(ui, room)
 		disc(ui, room, "PostTop" .. tag, edge, mouthTop, 4, PITCH.post, 13, { stroke = PITCH.rim, strokeWidth = 1.6 })
 		disc(ui, room, "PostBottom" .. tag, edge, mouthBottom, 4, PITCH.post, 13, { stroke = PITCH.rim, strokeWidth = 1.6 })
 	end
-	board(ui, room, "CourtSign", "CANCHA DE PRACTICA", c.minX + 40, c.maxY + 14, c.maxX - 40, c.maxY + 40, PLAZA.wall, PLAZA.paper, 8, { corner = 0.25 })
+	board(ui, room, "CourtSign", "CANCHA DE PRACTICA", c.minX + 50, c.maxY + 8, c.maxX - 50, c.maxY + 24, PLAZA.wall, PLAZA.paper, 8, { corner = 0.25 })
 	return nets
 end
 
--- The treadmill: grey mat, a belt whose bars scroll with the level, rails and a wall sign with ten LEDs.
+-- The treadmill: a grey frame with a roller at each end, a belt whose bars scroll with the level, side rails
+-- and a small console above with ten LEDs.
 local function buildTreadmill(ui, room)
 	local b = BELT
 	local belt = {}
-	rect(ui, room, "TreadmillShadow", b.minX - 8, b.minY - 18, b.maxX + 8, b.maxY - 6, PLAZA.shadow, 6, { transparency = 0.7, corner = 0.1 })
-	rect(ui, room, "TreadmillMat", b.minX - 14, b.minY - 12, b.maxX + 14, b.maxY + 12, PLAZA.mat, 7, { corner = 0.08 })
+	rect(ui, room, "TreadmillShadow", b.minX - 6, b.minY - 14, b.maxX + 10, b.maxY - 4, PLAZA.shadow, 6, { transparency = 0.7, corner = 0.12 })
+	rect(ui, room, "TreadmillMat", b.minX - 10, b.minY - 8, b.maxX + 10, b.maxY + 8, PLAZA.mat, 7, { corner = 0.12 })
 	belt.surface = rect(ui, room, "TreadmillBelt", b.minX, b.minY, b.maxX, b.maxY, PLAZA.belt, 8)
 	belt.surface.ClipsDescendants = true
 	local length = b.maxX - b.minX
@@ -321,72 +304,68 @@ local function buildTreadmill(ui, room)
 		belt.bars[index] = create(ui, "Frame", belt.surface, {
 			Name = "BeltBar" .. index,
 			AnchorPoint = ui.vector(0, 0),
-			Size = ui.scale(8 / length, 1),
+			Size = ui.scale(5 / length, 1),
 			Position = ui.scale(0, 0),
 			BackgroundColor3 = rgb(ui, PLAZA.beltBar),
+			BackgroundTransparency = 0.35,
 			BorderSizePixel = 0,
 			ZIndex = 9,
 		})
 	end
 	belt.length = length
 	belt.phase = 0
-	rect(ui, room, "TreadmillRailTop", b.minX - 12, b.maxY, b.maxX + 12, b.maxY + 8, PLAZA.rail, 9, { corner = 0.5 })
-	rect(ui, room, "TreadmillRailBottom", b.minX - 12, b.minY - 8, b.maxX + 12, b.minY, PLAZA.rail, 9, { corner = 0.5 })
-	text(ui, room, "TreadmillArrows", "<<<  <<<  <<<", b.minX + 20, b.minY + 18, b.minX + 130, b.maxY - 18, { 200, 206, 214 }, 10, PLAZA.belt).TextTransparency = 0.45
+	rect(ui, room, "TreadmillRollerL", b.minX - 4, b.minY - 2, b.minX + 8, b.maxY + 2, PLAZA.rail, 10, { corner = 0.5 })
+	rect(ui, room, "TreadmillRollerR", b.maxX - 8, b.minY - 2, b.maxX + 4, b.maxY + 2, PLAZA.rail, 10, { corner = 0.5 })
+	rect(ui, room, "TreadmillRailTop", b.minX - 10, b.maxY, b.maxX + 10, b.maxY + 6, PLAZA.rail, 9, { corner = 0.5 })
+	rect(ui, room, "TreadmillRailBottom", b.minX - 10, b.minY - 6, b.maxX + 10, b.minY, PLAZA.rail, 9, { corner = 0.5 })
 
-	-- Wall sign above the belt: title, ten LEDs (green, yellow, red) and the keys.
-	local signMinX, signMaxX = b.minX + 20, b.minX + 260
-	local signMinY, signMaxY = b.maxY + 26, b.maxY + 84
-	rect(ui, room, "TreadmillSign", signMinX, signMinY, signMaxX, signMaxY, PLAZA.wall, 8, { corner = 0.12, stroke = PLAZA.rail, strokeWidth = 1.4 })
-	text(ui, room, "TreadmillTitle", "CINTA DE CORRER", signMinX + 10, signMaxY - 17, signMaxX - 80, signMaxY - 4, PLAZA.paper, 9, PLAZA.wall)
-	belt.levelLabel = text(ui, room, "TreadmillLevel", "NIVEL 1/" .. b.levels, signMaxX - 76, signMaxY - 17, signMaxX - 8, signMaxY - 4, PLAZA.ledLow, 9, PLAZA.wall)
+	-- Console above the belt: title, level, ten LEDs (green, yellow, red) and the keys.
+	local signMinX, signMaxX = b.minX, b.maxX
+	local signMinY, signMaxY = b.maxY + 16, b.maxY + 66
+	rect(ui, room, "TreadmillSign", signMinX, signMinY, signMaxX, signMaxY, PLAZA.wall, 8, { corner = 0.1, stroke = PLAZA.rail, strokeWidth = 1.2 })
+	text(ui, room, "TreadmillTitle", "CINTA DE CORRER", signMinX + 8, signMaxY - 16, signMaxX - 62, signMaxY - 4, PLAZA.paper, 9, PLAZA.wall)
+	belt.levelLabel = text(ui, room, "TreadmillLevel", "NIVEL 1/" .. b.levels, signMaxX - 60, signMaxY - 16, signMaxX - 6, signMaxY - 4, PLAZA.ledLow, 9, PLAZA.wall)
 	belt.leds = {}
-	local ledWidth = (signMaxX - signMinX - 20 - (b.levels - 1) * 3) / b.levels
+	local ledWidth = (signMaxX - signMinX - 16 - (b.levels - 1) * 3) / b.levels
 	for level = 1, b.levels do
-		local x = signMinX + 10 + (level - 1) * (ledWidth + 3)
-		belt.leds[level] = rect(ui, room, "TreadmillLed" .. level, x, signMinY + 20, x + ledWidth, signMinY + 32, PLAZA.ledOff, 9, { corner = 0.25 })
+		local x = signMinX + 8 + (level - 1) * (ledWidth + 3)
+		belt.leds[level] = rect(ui, room, "TreadmillLed" .. level, x, signMinY + 18, x + ledWidth, signMinY + 28, PLAZA.ledOff, 9, { corner = 0.25 })
 	end
-	text(ui, room, "TreadmillKeys", "E: MAS RAPIDO    Q: MAS LENTO", signMinX + 10, signMinY + 5, signMaxX - 10, signMinY + 17, { 176, 184, 192 }, 9, PLAZA.wall)
+	text(ui, room, "TreadmillKeys", "E: MAS RAPIDO   Q: MAS LENTO", signMinX + 8, signMinY + 4, signMaxX - 8, signMinY + 14, { 176, 184, 192 }, 9, PLAZA.wall)
 	return belt
 end
 
--- A football-player statue on a pedestal, six training cones, a bench, a ball cart and a trophy case.
+-- A football-player statue on a pedestal, a bench, a ball cart and a trophy case: a few tidy things along
+-- the walls, nothing lying around.
 local function buildProps(ui, room)
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
 		if obstacle.kind == "statue" then
 			local x, y, r = obstacle.x, obstacle.y, obstacle.radius
-			disc(ui, room, "StatueShadow", x + 4, y - 5, r, PLAZA.shadow, 14, { transparency = 0.68 })
+			disc(ui, room, "StatueShadow", x + 3, y - 4, r, PLAZA.shadow, 14, { transparency = 0.68 })
 			disc(ui, room, "StatuePedestal", x, y, r, PLAZA.pedestal, 15, { stroke = PITCH.rim, strokeWidth = 2 })
-			disc(ui, room, "StatueRing", x, y, r - 6, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.6 })
-			disc(ui, room, "StatueBody", x, y, 14, PLAZA.gold, 17, { stroke = PITCH.rim, strokeWidth = 1.6 })
-			disc(ui, room, "StatueBall", x + 15, y - 7, 6, PITCH.ball, 18, { stroke = PITCH.rim, strokeWidth = 1.4 })
-			text(ui, room, "StatueNumber", "10", x - 11, y - 8, x + 11, y + 8, PITCH.ink, 18, PLAZA.gold)
-			board(ui, room, "StatuePlaque", "LA LEYENDA", x - 34, y - r - 20, x + 34, y - r - 6, PLAZA.wall, PLAZA.gold, 15, { corner = 0.25 })
-		elseif obstacle.kind == "cone" then
-			disc(ui, room, "Cone" .. obstacle.id:match("%d+$"), obstacle.x, obstacle.y, obstacle.radius, PLAZA.cone, 15, { stroke = PITCH.line, strokeWidth = 1.6 })
+			disc(ui, room, "StatueRing", x, y, r - 5, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.4 })
+			disc(ui, room, "StatueBody", x, y, 11, PLAZA.gold, 17, { stroke = PITCH.rim, strokeWidth = 1.4 })
+			text(ui, room, "StatueNumber", "10", x - 9, y - 6, x + 9, y + 6, PITCH.ink, 18, PLAZA.gold)
+			board(ui, room, "StatuePlaque", "LA LEYENDA", x - 30, y - r - 17, x + 30, y - r - 5, PLAZA.wall, PLAZA.gold, 15, { corner = 0.25 })
 		end
 	end
-	text(ui, room, "ConesSign", "SLALOM", -400, -150, -250, -134, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.3
 
-	-- Bench with three substitutes waiting.
-	rect(ui, room, "BenchSeat", -780, -430, -650, -410, PLAZA.wood, 8, { corner = 0.3, stroke = PITCH.rim, strokeWidth = 1.4 })
+	-- Bench with three substitutes waiting, bottom left.
+	rect(ui, room, "BenchSeat", -350, -196, -250, -182, PLAZA.wood, 8, { corner = 0.3, stroke = PITCH.rim, strokeWidth = 1.2 })
 	for index = 1, 3 do
-		disc(ui, room, "BenchPlayer" .. index, -765 + index * 35, -420, 11, index == 2 and PITCH.blue or PITCH.red, 9, { stroke = PITCH.rim, strokeWidth = 1.6 })
+		disc(ui, room, "BenchPlayer" .. index, -350 + index * 25, -189, 8, index == 2 and PITCH.blue or PITCH.red, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
 	end
-	text(ui, room, "BenchSign", "BANQUILLO", -775, -404, -655, -388, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.25
 
-	-- Ball cart: a frame full of balls.
-	rect(ui, room, "BallCart", 660, -440, 790, -400, PLAZA.pedestal, 8, { corner = 0.2, stroke = PITCH.rim, strokeWidth = 1.4 })
+	-- Ball cart, bottom right: a frame with four balls.
+	rect(ui, room, "BallCart", 250, -198, 350, -178, PLAZA.pedestal, 8, { corner = 0.2, stroke = PITCH.rim, strokeWidth = 1.2 })
 	for index = 1, 4 do
-		disc(ui, room, "CartBall" .. index, 650 + index * 29, -420, 9, PITCH.ball, 9, { stroke = PITCH.rim, strokeWidth = 1.4 })
+		disc(ui, room, "CartBall" .. index, 250 + index * 20, -188, 7, PITCH.ball, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
 	end
-	text(ui, room, "CartSign", "BALONES", 665, -396, 785, -380, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.25
 
-	-- Trophy case.
-	rect(ui, room, "TrophyCase", 420, -450, 540, -380, PLAZA.glass, 8, { transparency = 0.45, corner = 0.1, stroke = PLAZA.rail, strokeWidth = 1.6 })
-	disc(ui, room, "TrophyCup", 480, -410, 13, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.6 })
-	rect(ui, room, "TrophyBase", 466, -434, 494, -424, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.4 })
-	text(ui, room, "TrophySign", "COPA", 440, -378, 520, -362, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.25
+	-- Trophy case against the top wall, between the treadmill and the statue.
+	rect(ui, room, "TrophyCase", -140, 150, -80, 196, PLAZA.glass, 8, { transparency = 0.45, corner = 0.1, stroke = PLAZA.rail, strokeWidth = 1.4 })
+	disc(ui, room, "TrophyCup", -110, 176, 9, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.4 })
+	rect(ui, room, "TrophyBase", -119, 158, -101, 164, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
 end
 
 -- Moving parts ---------------------------------------------------------------------------------------------
@@ -535,7 +514,7 @@ function View.new(host, options)
 		viewHeight = math.max(60, options.viewHeight or View.HEIGHT),
 		fallbackSize = options.viewSize or { X = 1280, Y = 720 },
 		camX = 0, -- camera centre in world units
-		camY = -200,
+		camY = -90,
 		cameraReady = false,
 		playerRadius = options.playerRadius or 15,
 		ballRadius = options.ballRadius or 10,
