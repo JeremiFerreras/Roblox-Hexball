@@ -35,8 +35,8 @@ local Color = {
 Panel.Colors = Color
 
 local TABS = {
-	{ id = "cosmetics", label = "COSMÉTICOS" },
-	{ id = "passes", label = "PASES" },
+	{ id = "cosmetics", label = "Cosméticos" },
+	{ id = "passes", label = "Pases" },
 }
 
 local WINDOW_W, WINDOW_H = 780, 480
@@ -128,7 +128,7 @@ function Panel:button(parent, options)
 	round(button, 12)
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
-	local text = label(button, "Label", "TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+	local text = label(button, "Label", "Tienda", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
 	-- A narrow button with the key hint gets a smaller icon, text and hint so nothing overlaps.
 	local width = options.Size and options.Size.X.Offset or 150
 	local compact = width < 150 and UserInputService.KeyboardEnabled
@@ -213,7 +213,7 @@ end
 -- Building ---------------------------------------------------------------------------------------------------------------
 
 function Panel:_buildHeader(window)
-	local title = label(window, "Title", "TIENDA", 34, Color.ink, Enum.Font.GothamBlack)
+	local title = label(window, "Title", "Tienda", 34, Color.ink, Enum.Font.GothamBlack)
 	title.Position = UDim2.fromOffset(26, 0)
 	title.Size = UDim2.fromOffset(280, 56)
 
@@ -348,7 +348,7 @@ function Panel:_buildPassesPage(body)
 		Size = UDim2.fromOffset(300, 48),
 		BackgroundColor3 = Color.green,
 		BorderSizePixel = 0,
-		Text = "REVISAR COMPRAS",
+		Text = "Revisar compras",
 		TextColor3 = Color.white,
 		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
@@ -752,22 +752,22 @@ function Panel:_refreshRows()
 		local isOwned = owned[id] == true
 		local isEquipped = equipped == id
 		if isEquipped then
-			row.tag.Text = "EN USO"
+			row.tag.Text = "En uso"
 			row.tag.TextColor3 = Color.green
 		elseif isOwned then
-			row.tag.Text = "TUYO"
+			row.tag.Text = "Tuyo"
 			row.tag.TextColor3 = Color.blue
 		else
 			row.tag.Text = "$" .. money(self, price)
 			row.tag.TextColor3 = balance >= price and Color.greenDark or Color.muted
 		end
 		if isEquipped then
-			row.action.Text = "QUITAR"
+			row.action.Text = "Quitar"
 			row.action.BackgroundColor3 = Color.redSoft
 			row.actionStroke.Color = Color3.fromRGB(130, 60, 50)
 			row.action.BackgroundTransparency = 0
 		elseif isOwned then
-			row.action.Text = "EQUIPAR"
+			row.action.Text = "Equipar"
 			row.action.BackgroundColor3 = Color.blue
 			row.actionStroke.Color = Color3.fromRGB(40, 70, 130)
 			row.action.BackgroundTransparency = 0
@@ -796,16 +796,16 @@ function Panel:_refreshPreviewInfo()
 	local pass = self.catalog.passFor(id)
 	self.robuxButton.Visible = pass ~= nil and self:_owned()[id] ~= true
 	if pass then
-		self.robuxButton.Text = "COMPRAR CON ROBUX · " .. pass.robux
+		self.robuxButton.Text = "Comprar con Robux · " .. pass.robux
 	end
 	self.previewName.Text = item.name
 	self.previewBlurb.Text = item.blurb
 	local owned, equipped = self:_owned(), self:_equipped()
 	if equipped == id then
-		self.previewPriceText.Text = "EN USO"
+		self.previewPriceText.Text = "En uso"
 		self.previewPrice.BackgroundColor3 = Color.greenDark
 	elseif owned[id] then
-		self.previewPriceText.Text = "TUYO"
+		self.previewPriceText.Text = "Tuyo"
 		self.previewPrice.BackgroundColor3 = Color.blue
 	else
 		self.previewPriceText.Text = "$" .. money(self, item.price)

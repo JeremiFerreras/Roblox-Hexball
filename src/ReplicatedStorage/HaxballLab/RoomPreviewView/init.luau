@@ -78,13 +78,13 @@ function RoomPreviewView.new(options)
 	outline(self.ball, palette.buttonText, 0, 1.5)
 	self.ball.Visible = false
 
-	local full = button(panel, "PreviewFull", "VER PARTIDO", 0.7, 0.915, 0.48, 0.11, palette, "primary", 16)
+	local full = button(panel, "PreviewFull", "Ver partido", 0.7, 0.915, 0.48, 0.11, palette, "primary", 16)
 	full.Activated:Connect(function()
 		if options.onFull then
 			options.onFull()
 		end
 	end)
-	local close = button(panel, "PreviewClose", "VOLVER", 0.24, 0.915, 0.36, 0.11, palette, "quiet", 16)
+	local close = button(panel, "PreviewClose", "Volver", 0.24, 0.915, 0.36, 0.11, palette, "quiet", 16)
 	close.Activated:Connect(function()
 		if options.onClose then
 			options.onClose()
@@ -153,8 +153,8 @@ function RoomPreviewView:_accept(picture)
 	self.ballTrack = self.ballTrack or { frame = self.ball }
 	retarget(self.ballTrack, picture.ball.x, picture.ball.y)
 	self.ball.Visible = true
-	self.score.Text = string.format("%s  %d - %d  %s", mono and "NEGRO" or "ROJO", picture.red or 0,
-		picture.blue or 0, mono and "BLANCO" or "AZUL")
+	self.score.Text = string.format("%s  %d - %d  %s", mono and "Negro" or "Rojo", picture.red or 0,
+		picture.blue or 0, mono and "Blanco" or "Azul")
 	local seconds = picture.seconds or 0
 	self.status.Text = string.format("%02d:%02d  ·  %s", seconds // 60, seconds % 60,
 		PHASES[picture.phase] or "En vivo")
