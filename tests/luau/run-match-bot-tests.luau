@@ -11,8 +11,10 @@ local function check(name, condition, detail)
 	print("PASS " .. name .. (detail and (" — " .. detail) or ""))
 end
 
-local function newAI()
-	return BotAI.new(Profile, { analyticTrajectory = true })
+-- Keep legacy keeper coverage explicit; production BotAI.new defaults to keeperless play.
+local function newAI(options)
+	local useKeeper = options == nil or options.useKeeper ~= false
+	return BotAI.new(Profile, { analyticTrajectory = true, useKeeper = useKeeper })
 end
 
 local function frame(players, ball, tick)
@@ -650,6 +652,139 @@ do
 	local pressedError = pressedAI:aimError(pressedAI.bots[5], 1)
 	check("aiming: close pressure increases the error envelope",
 		math.abs(pressedError) > math.abs(quietError))
+end
+
+-- Keeperless team shape: production defaults to a libero-led back line, not a fixed goalkeeper.
+do
+	local production = BotAI.new(Profile, { analyticTrajectory = true })
+	check("team shape: production defaults to no dedicated goalkeeper", production.useKeeper == false)
+end
+
+local function teamShapeFrame(tick, score, ball)
+	local f = frame({
+		[1] = disc(1, "red", -265, -24, true),
+		[2] = disc(2, "red", -125, 58, true),
+		[3] = disc(3, "red", -75, -62, true),
+		[4] = disc(4, "red", 122, 0, true),
+		[5] = disc(5, "blue", 250, 26, false),
+		[6] = disc(6, "blue", 280, -42, false),
+	}, ball or { x = 105, y = 0 }, tick)
+	f.score = score or { red = 0, blue = 0 }
+	return f
+end
+
+-- Four bots form a diamond with one deep libero, two midfielders and one forward.
+do
+	local ai = newAI({ useKeeper = false })
+	for slot = 1, 4 do
+		ai:AddBot(slot, "red", -slot)
+	end
+	local f = teamShapeFrame(30)
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local counts = { libero = 0, medio = 0, delantero = 0 }
+	for _, entry in pairs(plan.shape.members) do
+		counts[entry.role] += 1
+	end
+	check("team shape: four bots use a 1-2-1 diamond without a keeper",
+		plan.keeperSlot == nil and plan.shape.formation == "rombo"
+			and counts.libero == 1 and counts.medio == 2 and counts.delantero == 1,
+		string.format("l=%d m=%d d=%d", counts.libero, counts.medio, counts.delantero))
+	local spots, minimumGap = {}, math.huge
+	for _, spot in pairs(plan.shape.spots) do
+		table.insert(spots, spot)
+	end
+	for i = 1, #spots do
+		for j = i + 1, #spots do
+			minimumGap = math.min(minimumGap,
+				math.sqrt((spots[i].x - spots[j].x)^2 + (spots[i].y - spots[j].y)^2))
+		end
+	end
+	check("team shape: free bots receive distinct support spots",
+		#spots >= 2 and minimumGap >= 55, string.format("%d spots, closest %.1f", #spots, minimumGap))
+
+	-- Crossing in the midfield must not make the same bots swap jobs every think.
+	local rolesBefore = {}
+	for slot, entry in pairs(plan.shape.members) do
+		rolesBefore[slot] = entry.role
+	end
+	local crossed = teamShapeFrame(36)
+	crossed.players[2].x, crossed.players[3].x = 15, -115
+	ai:prepareFrame(crossed)
+	local stable = true
+	for slot, role in pairs(rolesBefore) do
+		if crossed.plans.red.shape.members[slot].role ~= role then
+			stable = false
+		end
+	end
+	check("team shape: role identity stays stable through brief position crossings", stable)
+
+	-- When a sub-role expires it changes, but never immediately repeats itself.
+	local member = ai.teamState.red.shape.members[1]
+	local previousSub = member.sub
+	member.subUntil = 50
+	local rotated = teamShapeFrame(60)
+	ai:prepareFrame(rotated)
+	local nextSub = ai.teamState.red.shape.members[1].sub
+	check("team shape: expired sub-roles rotate without repeating the previous one",
+		nextSub ~= previousSub, tostring(previousSub) .. " -> " .. tostring(nextSub))
+end
+
+-- Formation changes need a sustained tactical reason: a team that is two goals down
+-- stretches into a pyramid, but the switch is confirmed instead of flipping instantly.
+do
+	local ai = newAI({ useKeeper = false })
+	for slot = 1, 4 do
+		ai:AddBot(slot, "red", -slot)
+	end
+	local initial = teamShapeFrame(30, { red = 0, blue = 2 })
+	ai:prepareFrame(initial)
+	local shape = ai.teamState.red.shape
+	shape.formationLockUntil = 0
+	shape.nextFormationCheck = 700
+	local first = teamShapeFrame(700, { red = 0, blue = 2 })
+	ai:prepareFrame(first)
+	local held = shape.formation == "rombo" and shape.formationCandidate == "piramide"
+	local second = teamShapeFrame(880, { red = 0, blue = 2 })
+	ai:prepareFrame(second)
+	check("team shape: a trailing team confirms an attacking formation before switching",
+		held and shape.formation == "piramide", tostring(shape.formation))
+end
+
+-- Passing threshold is contextual: pressure creates an early outlet, while an unpressured
+-- carrier can keep the ball briefly and a longer hold increases the wish to pass.
+do
+	local function configure(ai, rivalX, heldTicks, score)
+		local carrier = disc(1, "red", -20, 0, true)
+		local receiver = disc(2, "red", 120, 35, true)
+		local rival = disc(5, "blue", rivalX, 0, false)
+		local f = frame({ [1] = carrier, [2] = receiver, [5] = rival }, { x = 0, y = 0 }, 100)
+		local bot = ai.bots[1]
+		bot.possessionSince = f.tick - heldTicks
+		ai.selectShot = function()
+			return 0, 0, 0, Profile.Goals.rightX
+		end
+		ai.findPass = function()
+			return { x = receiver.x, y = receiver.y, receiverSlot = 2, isBot = true }, score
+		end
+		ai.approachBall = function()
+			return { x = 0, y = 0, kick = false }
+		end
+		ai:attack(f, carrier, bot, 1, { carrier, receiver }, { rival })
+		return bot.attackIntent and bot.attackIntent.kind
+	end
+	local pressuredAI = newAI({ useKeeper = false })
+	pressuredAI:AddBot(1, "red", -1)
+	local pressured = configure(pressuredAI, 50, 20, 32)
+	local calmAI = newAI({ useKeeper = false })
+	calmAI:AddBot(1, "red", -1)
+	local calm = configure(calmAI, 150, 20, 32)
+	local heldAI = newAI({ useKeeper = false })
+	heldAI:AddBot(1, "red", -1)
+	local held = configure(heldAI, 150, 55, 36)
+	check("team play: nearby pressure opens an earlier passing option", pressured == "pass")
+	check("team play: the same marginal pass is not forced without pressure", calm ~= "pass")
+	check("team play: holding possession longer makes a good outlet more attractive", held == "pass")
 end
 
 print(string.format("PASS %d match bot checks", passed))

@@ -43,6 +43,60 @@ local JOCKEY_DISTANCE = 40
 local SHOT_BLOCK_DEPTH = 230
 local MARK_REASSIGN_TICKS = 45
 
+-- Team shape: stable positional roles with contextual, slow formation changes.
+-- The shape is a guide, not a rigid grid; every spot is scored against live space and passing lanes.
+local SUBROLE_MIN_TICKS = 360 -- 6 seconds
+local SUBROLE_MAX_TICKS = 540 -- 9 seconds
+local FORMATION_MIN_TICKS = 600 -- 10 seconds
+local FORMATION_MAX_TICKS = 960 -- 16 seconds
+local FORMATION_CONFIRM_TICKS = 180 -- keep a tactical change for 3 seconds before committing
+local FORMATION_HOLD_TICKS = 480 -- avoid switching back immediately
+local SPOT_MIN_SPACING = 92 -- soft planning distance; not a hard separation wall
+local FORMATIONS = {
+	rombo = {
+		[2] = { "libero", "medio" },
+		[3] = { "libero", "medio", "delantero" },
+		[4] = { "libero", "medio", "medio", "delantero" },
+	},
+	piramide = {
+		[2] = { "libero", "delantero" },
+		[3] = { "libero", "delantero", "delantero" },
+		[4] = { "libero", "medio", "delantero", "delantero" },
+	},
+	bloque = {
+		[2] = { "libero", "medio" },
+		[3] = { "libero", "libero", "medio" },
+		[4] = { "libero", "libero", "medio", "delantero" },
+	},
+}
+local ROLE_DEPTH = { libero = 1, medio = 2, delantero = 3 }
+local ROLE_PRIORITY = { delantero = 1, medio = 2, libero = 3 }
+local SUBROLES = {
+	libero = { "barrendero", "contencion", "constructor" },
+	medio = { "organizador", "banda", "interior" },
+	delantero = { "punta", "falso9", "extremo", "desmarque" },
+}
+-- Progress is measured from our own goal toward the rival goal. Bands stop the
+-- libero wandering forward and stop the delantero dropping into the goal area.
+local SUBROLE_SHAPE = {
+	barrendero = { band = { -310, -85 }, attack = { dp = -185, y = "follow", yk = 0.20 }, defend = { dp = -145, y = "goal" } },
+	contencion = { band = { -295, -55 }, attack = { dp = -155, y = "follow", yk = 0.30 }, defend = { dp = -105, y = "goal" } },
+	constructor = { band = { -280, 45 }, attack = { dp = -105, y = "weak", yw = 72 }, defend = { dp = -135, y = "follow", yk = 0.38 } },
+	organizador = { band = { -210, 170 }, attack = { dp = -42, y = "weak", yw = 82 }, defend = { dp = -72, y = "follow", yk = 0.52 } },
+	banda = { band = { -175, 220 }, attack = { dp = 32, y = "side", yw = 126 }, defend = { dp = -52, y = "side", yw = 100 } },
+	interior = { band = { -145, 235 }, attack = { dp = 58, y = "half", yw = 66 }, defend = { dp = -38, y = "half", yw = 56 } },
+	punta = { band = { -35, 300 }, attack = { dp = 122, y = "centre" }, defend = { dp = 62, y = "weak", yw = 42 } },
+	falso9 = { band = { -90, 260 }, attack = { dp = 28, y = "centre" }, defend = { dp = 22, y = "follow", yk = 0.34 } },
+	extremo = { band = { -45, 300 }, attack = { dp = 112, y = "side", yw = 128 }, defend = { dp = 55, y = "side", yw = 108 } },
+	desmarque = { band = { -65, 290 }, attack = { dp = 92, y = "weak", yw = 98 }, defend = { dp = 48, y = "weak", yw = 78 } },
+}
+-- Eleven nearby alternatives let each player find a lane without snapping to a distant waypoint.
+local SPOT_OFFSETS = {
+	{ 0, 0 }, { 38, 0 }, { -38, 0 }, { 0, 46 }, { 0, -46 },
+	{ 38, 46 }, { 38, -46 }, { -38, 46 }, { -38, -46 }, { 0, 82 }, { 0, -82 },
+}
+
+
 -- Match the eight legal digital directions accepted by NetCodec from keyboard users.
 local DIGITAL_INPUT = true
 local DIGITAL_DEAD_ZONE = 0.15
@@ -220,6 +274,7 @@ function BotAI.new(profile, deps)
 
 	return setmetatable({
 		profile = profile,
+		useKeeper = deps.useKeeper == true,
 		bots = {},
 		history = {},
 		nextTeamThink = 0,
@@ -269,6 +324,10 @@ function BotAI:AddBot(slot, team, identity)
 		lastKickTick = -1000,
 		lane = TEAM_LANES[teamSlotIndex(slot)],
 		role = "support",
+		teamRole = nil,
+		subRole = nil,
+		formation = nil,
+		possessionSince = nil,
 		attackIntent = nil,
 		attackIntentAt = nil,
 		attackIntentUntil = 0,
@@ -597,10 +656,441 @@ function BotAI:prepareFrame(frame)
 	}
 end
 
+-- Stable team-wide random source. It is only used to break symmetry and rotate sub-roles.
+function BotAI:teamRandom(sticky)
+	sticky.seed = ((sticky.seed or 7331) * 48271) % 2147483647
+	return sticky.seed / 2147483647
+end
+
+-- The shape, not the scoreboard alone, decides the formation. Protect a real lead or
+-- a dangerous deep phase; only stretch the team when we need a goal and can attack.
+function BotAI:desiredFormation(frame, team, attack, lead)
+	local progress = frame.ball.x * attack
+	local ownPossession = frame.possessionTeam == team
+	local rivalPossession = frame.possessionTeam ~= nil and not ownPossession
+	if lead <= -2 and (ownPossession or progress > -60) then
+		return "piramide"
+	elseif lead == -1 and ownPossession and progress > 5 then
+		return "piramide"
+	elseif lead >= 2 and (rivalPossession or progress < 85) then
+		return "bloque"
+	elseif rivalPossession and progress < -115 and lead >= -1 then
+		return "bloque"
+	end
+	return "rombo"
+end
+
+-- The libero should not abandon the back line to chase a ball that is already away from goal.
+-- This is a preference, not a prohibition: a clear interception advantage can still send them.
+function BotAI:pressPenalty(sticky, slot, frame, attack)
+	local shape = sticky.shape
+	local entry = shape and shape.members and shape.members[slot]
+	if entry and entry.role == "libero" and frame.ball.x * attack > -140 then
+		return 18
+	end
+	return 0
+end
+
+function BotAI:assignShapeRoles(shape, sticky, tick, ordered, roles, possessionChanged)
+	local previous = shape.members or {}
+	local members, usedSub, usedSide = {}, {}, {}
+
+	-- Keep a sub-role while it is still fresh. Duplicate sub-roles in the same line
+	-- are rotated out, which creates natural width without assigning fixed left/right bots.
+	for index, bot in ipairs(ordered) do
+		local role = roles[index]
+		local old = previous[bot.slot]
+		local pool = SUBROLES[role]
+		local forceRotate = possessionChanged and self:teamRandom(sticky) < 0.35
+		if old and old.role == role and tick < (old.subUntil or 0) and not forceRotate
+			and table.find(pool, old.sub) and not usedSub[role .. ":" .. old.sub] then
+			members[bot.slot] = old
+			usedSub[role .. ":" .. old.sub] = true
+			if old.side then
+				usedSide[old.side] = true
+			end
+		end
+	end
+
+	for index, bot in ipairs(ordered) do
+		if not members[bot.slot] then
+			local role = roles[index]
+			local old = previous[bot.slot]
+			local pool = SUBROLES[role]
+			local options = {}
+			for _, name in ipairs(pool) do
+				local repeated = old and old.role == role and old.sub == name
+				if not usedSub[role .. ":" .. name] and not repeated then
+					table.insert(options, name)
+				end
+			end
+			if #options == 0 then
+				for _, name in ipairs(pool) do
+					if not usedSub[role .. ":" .. name] then
+						table.insert(options, name)
+					end
+				end
+			end
+			if #options == 0 then
+				options = pool
+			end
+			local sub = options[math.floor(self:teamRandom(sticky) * #options) + 1]
+			usedSub[role .. ":" .. sub] = true
+
+			local side
+			if old and old.role == role and old.side and not usedSide[old.side] then
+				side = old.side
+			elseif usedSide[1] and not usedSide[-1] then
+				side = -1
+			elseif usedSide[-1] and not usedSide[1] then
+				side = 1
+			else
+				side = self:teamRandom(sticky) < 0.5 and -1 or 1
+			end
+			usedSide[side] = true
+			members[bot.slot] = {
+				role = role,
+				sub = sub,
+				side = side,
+				subUntil = tick + SUBROLE_MIN_TICKS
+					+ math.floor(self:teamRandom(sticky) * (SUBROLE_MAX_TICKS - SUBROLE_MIN_TICKS)),
+			}
+		end
+	end
+	shape.members = members
+	shape.rolesFormation = shape.formation
+end
+
+-- Sub-roles rotate independently of the main role. The slot keeps its tactical identity
+-- through brief position crossings; only formation changes are allowed to reassign the line.
+function BotAI:refreshShapeSubroles(shape, sticky, tick, possessionChanged)
+	local ordered = {}
+	for slot, entry in pairs(shape.members or {}) do
+		table.insert(ordered, { slot = slot, entry = entry })
+	end
+	table.sort(ordered, function(a, b)
+		local pa, pb = ROLE_PRIORITY[a.entry.role], ROLE_PRIORITY[b.entry.role]
+		if pa ~= pb then
+			return pa < pb
+		end
+		return a.slot < b.slot
+	end)
+
+	local used = {}
+	for _, item in ipairs(ordered) do
+		local entry = item.entry
+		local role = entry.role
+		local pool = SUBROLES[role]
+		local key = role .. ":" .. tostring(entry.sub)
+		local duplicate = used[key] == true
+		local forceRotate = possessionChanged and self:teamRandom(sticky) < 0.35
+		if duplicate or tick >= (entry.subUntil or 0) or forceRotate then
+			local options = {}
+			for _, name in ipairs(pool) do
+				if name ~= entry.sub and not used[role .. ":" .. name] then
+					table.insert(options, name)
+				end
+			end
+			if #options == 0 then
+				for _, name in ipairs(pool) do
+					if not used[role .. ":" .. name] then
+						table.insert(options, name)
+					end
+				end
+			end
+			if #options > 0 then
+				entry.sub = options[math.floor(self:teamRandom(sticky) * #options) + 1]
+				entry.subUntil = tick + SUBROLE_MIN_TICKS
+					+ math.floor(self:teamRandom(sticky) * (SUBROLE_MAX_TICKS - SUBROLE_MIN_TICKS))
+			end
+			key = role .. ":" .. tostring(entry.sub)
+		end
+		used[key] = true
+	end
+end
+
+function BotAI:shapeAnchor(attack, entry, phase, ballProgress, ball, ownGoalProgress)
+	local profile = SUBROLE_SHAPE[entry.sub]
+	local rule = phase == "attack" and profile.attack or profile.defend
+	local progress = clamp(ballProgress + rule.dp, profile.band[1], profile.band[2])
+	local y
+	if rule.y == "follow" then
+		y = ball.y * (rule.yk or 0.3)
+	elseif rule.y == "goal" then
+		local span = math.max(60, ballProgress - ownGoalProgress)
+		local t = clamp((ballProgress - progress) / span, 0, 1)
+		y = ball.y * (1 - t)
+	elseif rule.y == "weak" then
+		local weakSide = math.abs(ball.y) > 25 and (ball.y > 0 and -1 or 1) or entry.side
+		y = weakSide * (rule.yw or 80)
+	elseif rule.y == "side" then
+		y = entry.side * (rule.yw or 120)
+	elseif rule.y == "half" then
+		y = entry.side * (rule.yw or 60) + ball.y * 0.25
+	else
+		y = ball.y * 0.18
+	end
+	return clamp(progress * attack, -FIELD_X + 48, FIELD_X - 48),
+		clamp(y, -FIELD_Y + 32, FIELD_Y - 32), profile.band
+end
+
+function BotAI:pickShapeSpot(frame, team, attack, band, desiredX, desiredY, source, taken, mode, last)
+	local desiredProgress = desiredX * attack
+	local best, bestValue
+	for _, offset in ipairs(SPOT_OFFSETS) do
+		local progress = clamp(desiredProgress + offset[1], band[1], band[2])
+		local cx = clamp(progress * attack, -FIELD_X + 48, FIELD_X - 48)
+		local cy = clamp(desiredY + offset[2], -FIELD_Y + 32, FIELD_Y - 32)
+		local value = -dist(cx - desiredX, cy - desiredY) * (mode == "attack" and 0.42 or 0.58)
+
+		if mode == "attack" and source then
+			local lx, ly = cx - source.x, cy - source.y
+			local length = dist(lx, ly)
+			local ux, uy = unit(lx, ly)
+			local laneClearance, rivalSpace = 78, 160
+			for _, other in pairs(frame.players) do
+				if other.team ~= team then
+					if length > 1 then
+						local ox, oy = other.x - source.x, other.y - source.y
+						local along = ox * ux + oy * uy
+						if along > 0 and along < length then
+							local across = math.abs(ox * uy - oy * ux)
+							laneClearance = math.min(laneClearance, across - (other.radius or 15) - 12)
+						end
+					end
+					rivalSpace = math.min(rivalSpace, dist(other.x - cx, other.y - cy))
+				end
+			end
+			value += clamp(laneClearance, -35, 70) * 0.62
+				+ clamp(rivalSpace, 0, 130) * 0.34
+			if length < 68 then
+				value -= (68 - length) * 0.75
+			elseif length > 245 then
+				value -= (length - 245) * 0.42
+			end
+		end
+
+		-- Spacing is deliberately a soft cost: teammates may come close for a one-two,
+		-- but the planner prefers a free lane when two spots are otherwise equivalent.
+		for _, point in ipairs(taken) do
+			local gap = dist(point.x - cx, point.y - cy)
+			if gap < SPOT_MIN_SPACING then
+				value -= (SPOT_MIN_SPACING - gap) * 0.95
+			end
+		end
+		if last then
+			value -= dist(cx - last.x, cy - last.y) * 0.075
+		end
+		if bestValue == nil or value > bestValue then
+			best, bestValue = { x = cx, y = cy }, value
+		end
+	end
+	return best.x, best.y
+end
+
+function BotAI:buildShape(frame, team, attack, plan, sticky)
+	local bots = plan.bots
+	local count = #bots
+	if count < 2 or count > 4 then
+		sticky.shape = nil
+		return nil
+	end
+	if sticky.seed == nil then
+		sticky.seed = team == "red" and 7331 or 9137
+	end
+
+	local tick = frame.tick
+	local ball = frame.ball
+	local ballProgress = ball.x * attack
+	local ownGoalX = attack == 1 and self.profile.Goals.leftX or self.profile.Goals.rightX
+	local ownGoalProgress = ownGoalX * attack
+	local otherTeam = team == "red" and "blue" or "red"
+	local lead = (frame.score[team] or 0) - (frame.score[otherTeam] or 0)
+	local scoreKey = (frame.score.red or 0) .. ":" .. (frame.score.blue or 0)
+	local slots = {}
+	for _, bot in ipairs(bots) do
+		table.insert(slots, bot.slot)
+	end
+	local rosterKey = table.concat(slots, ",")
+
+	local shape = sticky.shape
+	if shape == nil or shape.rosterKey ~= rosterKey or shape.scoreKey ~= scoreKey then
+		shape = {
+			formation = "rombo",
+			formationLockUntil = tick + FORMATION_HOLD_TICKS,
+			nextFormationCheck = tick + FORMATION_MIN_TICKS
+				+ math.floor(self:teamRandom(sticky) * (FORMATION_MAX_TICKS - FORMATION_MIN_TICKS)),
+			members = {},
+			spots = {},
+			rosterKey = rosterKey,
+			scoreKey = scoreKey,
+			lastPossession = frame.possessionTeam,
+		}
+		sticky.shape = shape
+	else
+		shape.spots = shape.spots or {}
+		if tick >= (shape.nextFormationCheck or 0) then
+			local wanted = self:desiredFormation(frame, team, attack, lead)
+			if wanted == shape.formation then
+				shape.formationCandidate = nil
+				shape.formationCandidateSince = nil
+				shape.nextFormationCheck = tick + FORMATION_MIN_TICKS
+					+ math.floor(self:teamRandom(sticky) * (FORMATION_MAX_TICKS - FORMATION_MIN_TICKS))
+			elseif tick < (shape.formationLockUntil or 0) then
+				shape.formationCandidate = wanted
+				shape.formationCandidateSince = tick
+				shape.nextFormationCheck = shape.formationLockUntil
+			elseif shape.formationCandidate == wanted
+				and tick - (shape.formationCandidateSince or tick) >= FORMATION_CONFIRM_TICKS then
+				shape.formation = wanted
+				shape.formationCandidate = nil
+				shape.formationCandidateSince = nil
+				shape.formationLockUntil = tick + FORMATION_HOLD_TICKS
+				shape.nextFormationCheck = tick + FORMATION_MIN_TICKS
+					+ math.floor(self:teamRandom(sticky) * (FORMATION_MAX_TICKS - FORMATION_MIN_TICKS))
+			else
+				shape.formationCandidate = wanted
+				shape.formationCandidateSince = tick
+				shape.nextFormationCheck = tick + FORMATION_CONFIRM_TICKS
+			end
+		end
+	end
+
+	local ordered = {}
+	for _, bot in ipairs(bots) do
+		table.insert(ordered, bot)
+	end
+	table.sort(ordered, function(a, b)
+		local ap, bp = a.x * attack, b.x * attack
+		if math.abs(ap - bp) > 1e-4 then
+			return ap < bp
+		end
+		return a.slot < b.slot
+	end)
+
+	local possessionChanged = false
+	if frame.possessionTeam ~= nil then
+		possessionChanged = shape.lastPossession ~= nil and shape.lastPossession ~= frame.possessionTeam
+		shape.lastPossession = frame.possessionTeam
+	end
+	if shape.rolesFormation ~= shape.formation or shape.members == nil then
+		local roles = table.clone(FORMATIONS[shape.formation][count])
+		table.sort(roles, function(a, b) return ROLE_DEPTH[a] < ROLE_DEPTH[b] end)
+		self:assignShapeRoles(shape, sticky, tick, ordered, roles, false)
+	else
+		self:refreshShapeSubroles(shape, sticky, tick, possessionChanged)
+	end
+
+	local rivalHasBall = plan.possessionTeam ~= nil and plan.possessionTeam ~= team
+	if rivalHasBall and plan.carrier then
+		local carrierDepth = (plan.carrier.x - ownGoalX) * attack
+		if carrierDepth < SHOT_BLOCK_DEPTH then
+			local bestLibero, bestGoalGap
+			for slot, entry in pairs(shape.members) do
+				local player = frame.players[slot]
+				if entry.role == "libero" and player and slot ~= plan.pressSlot then
+					local goalGap = dist(player.x - ownGoalX, player.y)
+					if bestGoalGap == nil or goalGap < bestGoalGap then
+						bestLibero, bestGoalGap = slot, goalGap
+					end
+				end
+			end
+			if bestLibero then
+				plan.blockerSlot = bestLibero
+			end
+		end
+	end
+
+	local phase = plan.possessionTeam == team and "attack"
+		or rivalHasBall and "defend"
+		or (ballProgress > -55 and "attack" or "defend")
+	local source = plan.possessionTeam == team and plan.carrier or ball
+	local taken = {}
+	local function reserve(player)
+		if player then
+			table.insert(taken, { x = player.x, y = player.y })
+		end
+	end
+	if plan.possessionTeam == team then
+		reserve(plan.carrier)
+	end
+	reserve(plan.pressSlot and frame.players[plan.pressSlot])
+	reserve(plan.passReceiverSlot and frame.players[plan.passReceiverSlot])
+	reserve(plan.blockerSlot and frame.players[plan.blockerSlot])
+	for _, member in ipairs(plan.members) do
+		if not member.isBot then
+			reserve(member)
+		end
+	end
+
+	local queue = {}
+	for _, bot in ipairs(bots) do
+		local entry = shape.members[bot.slot]
+		local busy = bot.slot == plan.pressSlot
+			or bot.slot == plan.passReceiverSlot
+			or (plan.possessionTeam == team and plan.carrier ~= nil and plan.carrier.slot == bot.slot)
+			or (phase == "defend" and bot.slot == plan.blockerSlot)
+		if entry and not busy then
+			table.insert(queue, { bot = bot, entry = entry })
+		end
+	end
+	table.sort(queue, function(a, b)
+		local pa, pb = ROLE_PRIORITY[a.entry.role], ROLE_PRIORITY[b.entry.role]
+		if pa ~= pb then
+			return pa < pb
+		end
+		return a.bot.slot < b.bot.slot
+	end)
+
+	local previousSpots = shape.spots or {}
+	local spots = {}
+	for _, item in ipairs(queue) do
+		local anchorX, anchorY, band = self:shapeAnchor(attack, item.entry, phase, ballProgress, ball, ownGoalProgress)
+		local desiredX, desiredY = anchorX, anchorY
+		local mode = phase == "attack" and "attack" or "defend"
+		if phase == "defend" then
+			local mark = plan.marks[item.bot.slot]
+			if rivalHasBall and plan.carrier and mark and plan.blockerSlot ~= item.bot.slot
+				and dist(mark.x - ball.x, mark.y - ball.y) <= 260 then
+				local carrier = plan.carrier
+				local lx = carrier.x + (mark.x - carrier.x) * 0.62
+				local ly = carrier.y + (mark.y - carrier.y) * 0.62
+				local goalSide = mark.x - attack * 20
+				if (lx - goalSide) * attack > 0 then
+					lx = goalSide
+				end
+				desiredX = clamp(clamp(lx * attack, band[1], band[2]) * attack,
+					-FIELD_X + 48, FIELD_X - 48)
+				desiredY = clamp(ly, -FIELD_Y + 32, FIELD_Y - 32)
+			end
+		end
+		local x, y = self:pickShapeSpot(frame, team, attack, band, desiredX, desiredY,
+			source, taken, mode, previousSpots[item.bot.slot])
+		spots[item.bot.slot] = { x = x, y = y }
+		table.insert(taken, { x = x, y = y })
+	end
+
+	shape.spots = spots
+	shape.phase = phase
+	return shape
+end
+
+function BotAI:shapeTarget(frame, me, bot, plan)
+	local shape = plan.shape
+	if not shape then
+		bot.teamRole, bot.subRole, bot.formation = nil, nil, nil
+		return nil
+	end
+	local entry = shape.members and shape.members[me.slot]
+	if entry then
+		bot.teamRole, bot.subRole, bot.formation = entry.role, entry.sub, shape.formation
+	end
+	return shape.spots and shape.spots[me.slot]
+end
+
 -- Return one shared tactical plan for every bot on a team.
--- The last bot slot is the goalkeeper when at least two bots are available.
--- A single remaining bot is still allowed to press. The plan is the "radio":
--- who presses, who keeps goal, who marks whom and who is about to receive a pass.
+-- Production uses no dedicated goalkeeper; the deepest libero owns the last defensive line.
+-- A keeper remains available through useKeeper for alternate modes and regression coverage.
 function BotAI:teamPlan(frame, team, attack)
 	local members, bots, humans, opponents = {}, {}, {}, {}
 	for _, player in pairs(frame.players) do
@@ -626,13 +1116,14 @@ function BotAI:teamPlan(frame, team, attack)
 		return a.slot < b.slot
 	end)
 
-	local keeperSlot = #bots >= 2 and bots[#bots].slot or nil
+	local sticky = self.teamState[team]
+	local keeperSlot = self.useKeeper and #bots >= 2 and bots[#bots].slot or nil
 	local passReceiverSlot = nil
 	local goals = self.profile.Goals
 	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
 	local rivalHasBall = frame.possessionTeam ~= nil and frame.possessionTeam ~= team
 
-	-- Keep the intended receiver active while a bot-to-bot pass is in flight.
+	-- Keep the intended receiver active while a bot-to-bot pass is travelling on its lane.
 	if frame.possessionTeam == nil or frame.possessionTeam == team then
 		local ballSpeed = dist(frame.ball.vx or 0, frame.ball.vy or 0)
 		if ballSpeed > 1.2 then
@@ -647,14 +1138,10 @@ function BotAI:teamPlan(frame, team, attack)
 					if receiver and receiver.team == team and receiver.isBot
 						and receiver.slot ~= keeperSlot
 						and (not frame.carrier or receiver.slot ~= frame.carrier.slot) then
-						local targetX = clamp(
-							receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
-							-self.playerBoundX, self.playerBoundX
-						)
-						local targetY = clamp(
-							receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
-							-self.playerBoundY, self.playerBoundY
-						)
+						local targetX = clamp(receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
+							-self.playerBoundX, self.playerBoundX)
+						local targetY = clamp(receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
+							-self.playerBoundY, self.playerBoundY)
 						local sourceX = intent.sourceX or frame.ball.x
 						local sourceY = intent.sourceY or frame.ball.y
 						local routeX, routeY = targetX - sourceX, targetY - sourceY
@@ -666,8 +1153,8 @@ function BotAI:teamPlan(frame, team, attack)
 							local laneError = math.abs(travelledX * uy - travelledY * ux)
 							local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
 							local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
-							if travelled > 6 and laneError <= 26
-								and along > 1.0 and across <= math.max(1.2, along * 0.45) then
+							if travelled > 6 and laneError <= 26 and along > 1.0
+								and across <= math.max(1.2, along * 0.45) then
 								passReceiverSlot = receiver.slot
 								break
 							end
@@ -678,10 +1165,9 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
-	-- The keeper owns any loose or own ball inside the box when it can win the
-	-- race; nobody else is sent into the same crowded corner.
+	-- Only a configured keeper owns the box as a permanent role. Without one, the
+	-- team shares the defensive work and the libero becomes the last line as needed.
 	local keeperEngaged = false
-	local sticky = self.teamState[team]
 	local wasEngaged = sticky.keeperEngaged == true
 	if keeperSlot and not rivalHasBall then
 		local keeper = frame.players[keeperSlot]
@@ -700,14 +1186,12 @@ function BotAI:teamPlan(frame, team, attack)
 
 	local pressCandidate, pressTarget, pressTick, pressEta
 	local bestPressScore = math.huge
-
-	-- Compare actual estimated arrival times at future ball positions rather
-	-- than raw distance. Only one bot can own the press role.
 	if frame.possessionTeam ~= team and not passReceiverSlot and not keeperEngaged then
 		for _, player in ipairs(bots) do
 			if player.slot ~= keeperSlot then
 				local target, sampleTick, eta = self:findInterception(frame, player)
 				local score = eta + sampleTick * 0.035
+					+ self:pressPenalty(sticky, player.slot, frame, attack)
 				if score < bestPressScore - 1e-4
 					or (math.abs(score - bestPressScore) <= 1e-4
 						and (not pressCandidate or player.slot < pressCandidate.slot)) then
@@ -721,19 +1205,19 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
-	-- Sticky press: the current presser keeps the job for a while and is replaced only by a
-	-- clearly faster teammate. Without this two similar runners swap press/cover every think,
-	-- which looks like one bot walking up to the ball and away again.
+	-- Keep one presser through near-equal races; swap only when another bot has a real advantage.
 	if pressCandidate and sticky.pressSlot and sticky.pressSlot ~= pressCandidate.slot then
 		local incumbent
 		for _, player in ipairs(bots) do
 			if player.slot == sticky.pressSlot and player.slot ~= keeperSlot then
 				incumbent = player
+				break
 			end
 		end
 		if incumbent then
 			local target, sampleTick, eta = self:findInterception(frame, incumbent)
 			local score = eta + sampleTick * 0.035
+				+ self:pressPenalty(sticky, incumbent.slot, frame, attack)
 			local margin = (frame.tick - (sticky.pressSince or -1000) < ROLE_HOLD_TICKS)
 				and math.huge or PRESS_SWITCH_MARGIN
 			if score <= bestPressScore + margin then
@@ -751,9 +1235,7 @@ function BotAI:teamPlan(frame, team, attack)
 		sticky.pressSlot = nil
 	end
 
-	-- Let a human take the interception when their estimated arrival is close
-	-- to or faster than the bot's. A human already moving to the ball should
-	-- not have a bot cut across their line.
+	-- A human teammate who is already on a realistic interception line keeps priority.
 	local humanHasPriority = false
 	local humanPressSlot = nil
 	local humanBestEta = math.huge
@@ -768,7 +1250,6 @@ function BotAI:teamPlan(frame, team, attack)
 			humanPressSlot = human.slot
 		end
 	end
-
 	if humanPressSlot and humanBestDistance <= PRESSURE_RADIUS + 25
 		and (pressEta == nil or humanBestEta <= pressEta + (sticky.humanPriority and 14 or 6)) then
 		humanHasPriority = true
@@ -780,8 +1261,8 @@ function BotAI:teamPlan(frame, team, attack)
 		pressSlot = pressCandidate.slot
 	end
 
-	-- Mark the most goal-side opponents first. The rival carrier is never a mark:
-	-- the presser already owns that duel, and two bots on one man leave another free.
+	-- Mark the most goal-side opponents first. The presser handles the carrier;
+	-- the remaining bots cover runners instead of all collapsing on the ball.
 	local markable = {}
 	for _, opponent in ipairs(opponents) do
 		if not (rivalHasBall and frame.carrier and opponent.slot == frame.carrier.slot) then
@@ -794,7 +1275,6 @@ function BotAI:teamPlan(frame, team, attack)
 			table.insert(coverBots, player)
 		end
 	end
-
 	local dangerous = {}
 	for index = 1, math.min(#markable, #coverBots + 1) do
 		dangerous[index] = markable[index]
@@ -815,7 +1295,7 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
-	return {
+	local plan = {
 		members = members,
 		bots = bots,
 		opponents = opponents,
@@ -834,6 +1314,10 @@ function BotAI:teamPlan(frame, team, attack)
 		marks = marks,
 		blockerSlot = blockerSlot,
 	}
+	if not self.useKeeper then
+		plan.shape = self:buildShape(frame, team, attack, plan, sticky)
+	end
+	return plan
 end
 
 function BotAI:assignMarks(sticky, coverBots, dangerous, tick)
@@ -1245,9 +1729,16 @@ function BotAI:coverTarget(frame, me, bot, attack, plan)
 		local gx, gy = unit(ownGoalX - carrier.x, -carrier.y)
 		local goalDistance = dist(ownGoalX - carrier.x, -carrier.y)
 		local standOff = clamp(goalDistance * 0.45, 62, 120)
+		local targetX = carrier.x + gx * standOff
+		local targetY = carrier.y + gy * standOff
+		local entry = plan.shape and plan.shape.members and plan.shape.members[me.slot]
+		local roleProfile = entry and SUBROLE_SHAPE[entry.sub]
+		if roleProfile then
+			targetX = clamp(targetX * attack, roleProfile.band[1], roleProfile.band[2]) * attack
+		end
 		return {
-			x = clamp(carrier.x + gx * standOff, -FIELD_X + 48, FIELD_X - 48),
-			y = clamp(carrier.y + gy * standOff, -FIELD_Y + 32, FIELD_Y - 32),
+			x = clamp(targetX, -FIELD_X + 48, FIELD_X - 48),
+			y = clamp(targetY, -FIELD_Y + 32, FIELD_Y - 32),
 		}
 	end
 
@@ -1450,8 +1941,15 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	end
 
 	if refreshIntent then
+		local rivalGap = math.huge
+		for _, rival in ipairs(opponents) do
+			rivalGap = math.min(rivalGap, dist(rival.x - ball.x, rival.y - ball.y))
+		end
+		local heldFor = frame.tick - (bot.possessionSince or frame.tick)
+		local pressured = rivalGap < 78
+		local passThreshold = stuck and 24 or pressured and 30 or heldFor > 48 and 34 or 40
 		local shouldPass = pass and passScore
-			and passScore > (stuck and 24 or 43)
+			and passScore > passThreshold
 			and (stuck or goalDistance > 185 or shotClearance <= 8 or shotScore < 8)
 		if shouldPass then
 			bot.attackIntent = {
@@ -1771,6 +2269,11 @@ function BotAI:decide(frame, bot)
 	local isKeeper = plan.keeperSlot == bot.slot
 	local isPresser = plan.pressSlot == bot.slot
 	local isCarrier = ourPossession and carrier and carrier.slot == bot.slot
+	if isCarrier then
+		bot.possessionSince = bot.possessionSince or frame.tick
+	else
+		bot.possessionSince = nil
+	end
 	if not isPresser and not isCarrier then
 		bot.engaged = false
 	end
@@ -1801,6 +2304,8 @@ function BotAI:decide(frame, bot)
 		+ (bot.pressure - 0.25) * 0.10, 0.42, 0.58)
 	bot.skill += (desiredSkill - bot.skill) * 0.045
 
+	self:shapeTarget(frame, me, bot, plan)
+
 	if frame.kickoffTeam and frame.kickoffTeam ~= team then
 		if isKeeper then
 			bot.role = "keeper"
@@ -1830,6 +2335,10 @@ function BotAI:decide(frame, bot)
 			return self:keeperPlay(frame, me, bot, attack, plan)
 		end
 		bot.role = "support"
+		local spot = self:shapeTarget(frame, me, bot, plan)
+		if spot then
+			return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+		end
 		return self:moveTo(frame, me, bot,
 			self:supportTarget(frame, me, bot, attack, carrier), 0.9)
 	end
@@ -1844,6 +2353,11 @@ function BotAI:decide(frame, bot)
 			return self:pressOpponent(frame, me, bot, attack, carrier, plan)
 		end
 		bot.role = "cover"
+		local spot = plan.blockerSlot ~= bot.slot and self:shapeTarget(frame, me, bot, plan) or nil
+		if spot then
+			return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+		end
+		self:shapeTarget(frame, me, bot, plan)
 		return self:moveTo(frame, me, bot,
 			self:coverTarget(frame, me, bot, attack, plan), 0.7)
 	end
@@ -1868,11 +2382,16 @@ function BotAI:decide(frame, bot)
 				break
 			end
 		end
+		local spot = self:shapeTarget(frame, me, bot, plan)
 		return self:moveTo(frame, me, bot,
-			target or self:supportTarget(frame, me, bot, attack, nil), 0.9)
+			spot or target or self:supportTarget(frame, me, bot, attack, nil), 0.42, 0.48)
 	end
 
 	bot.role = "shape"
+	local spot = self:shapeTarget(frame, me, bot, plan)
+	if spot then
+		return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+	end
 	return self:moveTo(frame, me, bot,
 		self:coverTarget(frame, me, bot, attack, plan), 0.8)
 end
