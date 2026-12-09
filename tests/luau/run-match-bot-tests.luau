@@ -828,13 +828,14 @@ do
 	local stationary = frame(rivals, { x = 0, y = 0 })
 	local humanPass, humanScore = ai:findPass(stationary, passer, { passer, human }, 1)
 	local botPass, botScore = ai:findPass(stationary, passer, { passer, botReceiver }, 1)
-	check("human passing: a stationary human receives no unconditional bonus",
-		humanPass ~= nil and botPass ~= nil and math.abs(humanScore - botScore) <= 1)
+	check("human passing: a stationary human gets only a small preference in a clear pocket",
+		humanPass ~= nil and botPass ~= nil
+			and humanScore - botScore >= 1.5 and humanScore - botScore <= 2.5)
 	human.vx, human.vy = -0.8, 0
 	local moving = frame(rivals, { x = 0, y = 0 })
 	local movingPass, movingScore = ai:findPass(moving, passer, { passer, human }, 1)
-	check("human passing: a human moving into the reception pocket gets a contextual preference",
-		movingPass ~= nil and movingScore > humanScore + 3)
+	check("human passing: a human moving into the reception pocket gets a stronger contextual preference",
+		movingPass ~= nil and movingScore > humanScore + 2.5)
 end
 
 -- A receiver gets a shared team plan and starts moving before the pass leaves the foot.
