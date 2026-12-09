@@ -329,6 +329,38 @@ do
 		"first movement tick " .. tostring(firstMovingTick))
 end
 
+-- The configured vision delay is 3 ticks (50 ms at 60 Hz); command delivery remains 2 ticks.
+-- Verify the source observation is exactly 3 ticks old and the queued input still applies 2 ticks later.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	ai.nextTeamThink = 5 -- make the observation boundary deterministic
+	local observedTick
+	ai.decide = function(_, observedFrame)
+		observedTick = observedFrame.tick
+		return { x = 1, y = 0, kick = false }
+	end
+	local state = {
+		tick = 0,
+		score = { red = 0, blue = 0 },
+		ball = { x = 0, y = 0, vx = 0, vy = 0, radius = 10, enabled = true },
+		players = { [5] = disc(5, "blue", 120, 0, true) },
+	}
+	local appliedTick
+	for tick = 1, 7 do
+		state.tick = tick
+		local input = ai:Step(state, tick, { phase = "playing" })[5]
+		if input.x ~= 0 then
+			appliedTick = tick
+			break
+		end
+	end
+	check("latency: vision observes the frame exactly 3 ticks behind", observedTick == 2,
+		"decision at tick 5 used observation tick " .. tostring(observedTick))
+	check("latency: command delay remains exactly 2 ticks", appliedTick == 7,
+		"input applied at tick " .. tostring(appliedTick))
+end
+
 -- Expired delayed frames are recycled only after they leave the observation window.
 do
 	local ai = newAI()
@@ -475,22 +507,22 @@ do
 	local f = frame({ [5] = me, [1] = rival }, { x = 0, y = 50, vx = 3, vy = 0 }, 40)
 	ai:prepareFrame(f)
 	local view = ai:lagView(f, bot)
-	check("latency: own position is advanced to command arrival",
-		view.players[5].x > 10 and view.players[5].x < 14,
+	check("latency: own position is advanced across 5 ticks to command arrival",
+		view.players[5].x > 8.8 and view.players[5].x < 9.6,
 		string.format("x=%.1f", view.players[5].x))
-	check("latency: other players coast forward with damping",
-		view.players[1].x < 92 and view.players[1].x > 84,
+	check("latency: other players coast forward with damping for 5 ticks",
+		view.players[1].x < 91.5 and view.players[1].x > 90,
 		string.format("x=%.1f", view.players[1].x))
-	check("latency: the ball forecast is shifted by the same delay",
-		view.ball.x > 15 and view.ball.x < 25,
+	check("latency: ball forecast advances 5 ticks to command arrival",
+		view.ball.x > 14.5 and view.ball.x < 14.9,
 		string.format("x=%.1f", view.ball.x))
 	check("latency: predicted plans use projected player positions",
 		view.plans.blue.members[1].x == view.players[5].x
 			and view.plans.blue.opponents[1].x == view.players[1].x)
 	check("latency: shared observation is not mutated",
 		f.tick == 40 and f.ball.x == 0 and f.players[5].x == 0)
-	check("latency: command frame and observation frame remain distinguishable",
-		view.tick == 40 + 7 and view.observationTick == 40)
+	check("latency: 3-tick vision plus 2-tick command delay is projected",
+		view.tick == 40 + 5 and view.observationTick == 40)
 end
 
 -- A defender next to the ball can tackle immediately instead of orbiting to line up a shot.

@@ -5,8 +5,8 @@
 local BotAI = {}
 BotAI.__index = BotAI
 
-local OBSERVATION_DELAY = 5 -- about 83 ms
-local COMMAND_DELAY = 2     -- about 33 ms
+local OBSERVATION_DELAY = 3 -- nearest 60 Hz tick to 52 ms: 50 ms
+local COMMAND_DELAY = 2     -- about 33 ms; intentionally unchanged
 local THINK_MIN = 4         -- next decision in 4-6 fixed ticks
 local HISTORY = 20
 local KICK_RETRY = 5
@@ -37,7 +37,7 @@ local CHARGE_TICKS = 24
 local KICKOFF_SPOTS = { { -110, -72 }, { -110, 72 }, { -190, 0 }, { -245, 0 } }
 
 -- The AI observes a delayed frame and its orders take additional ticks to reach physics.
-local LAG_TICKS = OBSERVATION_DELAY + COMMAND_DELAY
+local LAG_TICKS = OBSERVATION_DELAY + COMMAND_DELAY -- 5 ticks (about 83 ms) to command application
 local APPLIED_RING = 16 -- must be larger than LAG_TICKS
 local JOCKEY_DISTANCE = 40
 local SHOT_BLOCK_DEPTH = 230
