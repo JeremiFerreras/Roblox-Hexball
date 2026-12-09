@@ -210,7 +210,9 @@ local cosmeticView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld 
 cosmeticView:setLocalSlot(1)
 cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0)
 local function partsOn(token)
-	return count(token.cosmetic, function(n) return n.Name == "CosmeticPart" and not n.Destroyed end)
+	return count(token.cosmetic, function(n)
+		return n.Name == "CosmeticPart" and not n.Destroyed and n.Visible ~= false
+	end)
 end
 check("a player wearing a cosmetic is drawn with it", partsOn(cosmeticView.players[2]) == Art.frameCount("crown"))
 check("players without one stay plain", partsOn(cosmeticView.players[1]) == 0)
