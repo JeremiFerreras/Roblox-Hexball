@@ -889,9 +889,13 @@ do
 				and plan.humanSupportTarget ~= nil)
 		local supportSlot = plan.humanSupportSlot
 		local input = ai:decide(f, ai.bots[supportSlot])
-		check(string.format("human support: %d bots can move to an outlet without occupying the human's space", botCount),
-			ai.bots[supportSlot].role == "human-outlet"
-				and (input.x ~= 0 or input.y ~= 0))
+		local outlet = ai.bots[supportSlot].lastZoneTarget
+		local outletOffset = outlet and testDistance(outlet.x - plan.humanFocus.x,
+			outlet.y - plan.humanFocus.y) or 0
+		local withinZone = outlet and testDistance(outlet.x - outlet.centerX,
+			outlet.y - outlet.centerY) <= outlet.radius + 1
+		check(string.format("human support: %d bots occupy a useful outlet without crowding the human", botCount),
+			ai.bots[supportSlot].role == "human-outlet" and outletOffset >= 60 and withinZone)
 		if botCount >= 2 then
 			local otherBotsKeepShape = 0
 			for _, slot in ipairs(botSlots) do
