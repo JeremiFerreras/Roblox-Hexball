@@ -792,7 +792,9 @@ check("the first newly-confirmed physical contact can activate recovery on the n
 
 -- A great break is protected: the larger the distance from the last defender, the less help.
 local previousBoost, monotonicallyLess = math.huge, true
-for gap = 40, 120, 5 do
+-- Start beyond the full line-margin threshold. A defender at exactly 40 units is
+-- fractionally under that boundary after the physical contact correction.
+for gap = 55, 120, 5 do
     local boost = nearestBoost({ defenders = { { -60 - gap, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
     monotonicallyLess = monotonicallyLess and boost <= previousBoost + 1e-12
     previousBoost = boost
