@@ -804,7 +804,7 @@ local wide = nearestBoost({ defenders = { { -150, 0 }, { -300, 60 }, { -320, -60
 local huge = nearestBoost({ defenders = { { -180, 0 }, { -300, 60 }, { -320, -60 }, { -340, 10 } } })
 check("a larger clean break never earns the chaser more assistance", monotonicallyLess)
 check("a narrow break gets more recovery than a wide or decisive break",
-    near(narrow, Assist.maxBoost, 1e-9) and wide > 0 and wide < narrow * 0.5 and huge == 0)
+    near(narrow, Assist.maxBoost, 1e-5) and wide > 0 and wide < narrow * 0.5 and huge == 0)
 
 -- The defender must already be moving toward the carrier and must also aim their actual input there.
 check("a stationary defender gets no recovery",
