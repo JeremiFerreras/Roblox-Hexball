@@ -298,7 +298,7 @@ jobs:
           assert lighting_values.get("PrioritizeLightingQuality") == "true"
           menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_buildLobby()" in menu_constructor, "the returned lobby page must be constructed with the Hub menu"
+          assert "self:_mountLobby()" in menu_constructor, "the returned lobby page must be mounted with the Hub menu"
           assert "self:_startShowcase()" not in menu_constructor, "the showcase must not start from the menu"
           print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
