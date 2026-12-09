@@ -78,12 +78,20 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	create("UITextSizeConstraint", item, { MinTextSize = 10, MaxTextSize = maxSize or 16 })
 	item:SetAttribute("Enabled", true)
 	local scale = create("UIScale", item, { Scale = 1 })
+	local scaleTween, colorTween
 	local function animate(size, color)
 		local enabled = item:GetAttribute("Enabled")
-		local goal = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(scale, goal, { Scale = enabled and size or 1 }):Play()
+		if scaleTween then scaleTween:Cancel() end
+		scaleTween = TweenService:Create(scale,
+			TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+			{ Scale = enabled and size or 1 })
+		scaleTween:Play()
 		if enabled then
-			item.BackgroundColor3 = color
+			if colorTween then colorTween:Cancel() end
+			colorTween = TweenService:Create(item,
+				TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ BackgroundColor3 = color })
+			colorTween:Play()
 		end
 	end
 	item.MouseEnter:Connect(function()
@@ -100,7 +108,17 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	end)
 	return item, function(enabled)
 		item:SetAttribute("Enabled", enabled)
-		item.BackgroundColor3 = enabled and idle or palette.disabled
+		if not enabled then
+			if scaleTween then scaleTween:Cancel() end
+			scaleTween = TweenService:Create(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				Scale = 1,
+			})
+			scaleTween:Play()
+			if colorTween then colorTween:Cancel() end
+			item.BackgroundColor3 = palette.disabled
+		else
+			item.BackgroundColor3 = idle
+		end
 		item.TextTransparency = enabled and 0 or 0.35
 	end
 end
