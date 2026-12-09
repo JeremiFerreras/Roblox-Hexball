@@ -36,6 +36,18 @@ local CHARGE_TICKS = 24
 -- circle for the side that does not take the kickoff.
 local KICKOFF_SPOTS = { { -110, -72 }, { -110, 72 }, { -190, 0 }, { -245, 0 } }
 
+-- The AI observes a delayed frame and its orders take additional ticks to reach physics.
+local LAG_TICKS = OBSERVATION_DELAY + COMMAND_DELAY
+local APPLIED_RING = 16 -- must be larger than LAG_TICKS
+local JOCKEY_DISTANCE = 40
+local SHOT_BLOCK_DEPTH = 230
+local MARK_REASSIGN_TICKS = 45
+
+-- Match the eight legal digital directions accepted by NetCodec from keyboard users.
+local DIGITAL_INPUT = true
+local DIGITAL_DEAD_ZONE = 0.15
+local DIGITAL_THRESHOLD = 0.3827 -- sin(22.5 degrees), sector boundary for eight directions
+
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
 end
@@ -51,6 +63,25 @@ local function unit(x, y)
 		return 0, 0
 	end
 	return x / d, y / d
+end
+
+-- Humans send eight digital directions. PhysicsCore normalises diagonals, so the
+-- bot only has to select the same sectors and release input inside the dead zone.
+local function digitalize(x, y)
+	local magnitude = dist(x, y)
+	if magnitude < DIGITAL_DEAD_ZONE then
+		return 0, 0
+	end
+	local nx, ny = x / magnitude, y / magnitude
+	return nx > DIGITAL_THRESHOLD and 1 or nx < -DIGITAL_THRESHOLD and -1 or 0,
+		ny > DIGITAL_THRESHOLD and 1 or ny < -DIGITAL_THRESHOLD and -1 or 0
+end
+
+local function finalInput(x, y)
+	if DIGITAL_INPUT then
+		return digitalize(x, y)
+	end
+	return x, y
 end
 
 -- Dependencies are resolved only when a controller is built, so the module also
@@ -234,6 +265,8 @@ function BotAI:AddBot(slot, team, identity)
 		command = { x = 0, y = 0 },
 		output = { x = 0, y = 0, kick = false },
 		kickUntil = -1,
+		applied = {},
+		lastKickTick = -1000,
 		lane = TEAM_LANES[teamSlotIndex(slot)],
 		role = "support",
 		attackIntent = nil,
@@ -280,7 +313,10 @@ end
 -- Small, bounded aiming error. Weaker moods (the bot is ahead or relaxed) miss by a
 -- little more, but never enough to turn a shot at goal into a clear miss.
 function BotAI:aimError(bot, scale)
-	local amplitude = (3 + (0.58 - bot.skill) * 60) * (scale or 1)
+	local base = (2.4 + (0.58 - bot.skill) * 48) * (scale or 1)
+	local gap = bot.rivalGap or 200
+	local heat = clamp((70 - gap) / 70, 0, 1)
+	local amplitude = base * (1 + heat * 1.3)
 	return (self:random(bot) - 0.5) * 2 * amplitude
 end
 
@@ -752,7 +788,6 @@ function BotAI:teamPlan(frame, team, attack)
 			table.insert(markable, opponent)
 		end
 	end
-	local marks = {}
 	local coverBots = {}
 	for _, player in ipairs(bots) do
 		if player.slot ~= keeperSlot and player.slot ~= pressSlot then
@@ -760,10 +795,23 @@ function BotAI:teamPlan(frame, team, attack)
 		end
 	end
 
-	for index, player in ipairs(coverBots) do
-		local opponent = markable[index]
-		if opponent then
-			marks[player.slot] = opponent
+	local dangerous = {}
+	for index = 1, math.min(#markable, #coverBots + 1) do
+		dangerous[index] = markable[index]
+	end
+	local marks = self:assignMarks(sticky, coverBots, dangerous, frame.tick)
+
+	local blockerSlot = nil
+	if rivalHasBall and frame.carrier then
+		local carrierDepth = (frame.carrier.x - ownGoalX) * attack
+		if carrierDepth < SHOT_BLOCK_DEPTH then
+			local bestGap = math.huge
+			for _, player in ipairs(coverBots) do
+				local gap = dist(player.x - ownGoalX, player.y)
+				if gap < bestGap then
+					bestGap, blockerSlot = gap, player.slot
+				end
+			end
 		end
 	end
 
@@ -783,9 +831,59 @@ function BotAI:teamPlan(frame, team, attack)
 		passReceiverSlot = passReceiverSlot,
 		humanHasPriority = humanHasPriority,
 		humanPressSlot = humanPressSlot,
-		humanPressSlot = humanPressSlot,
 		marks = marks,
+		blockerSlot = blockerSlot,
 	}
+end
+
+function BotAI:assignMarks(sticky, coverBots, dangerous, tick)
+	if tick - (sticky.marksSince or -1000) >= MARK_REASSIGN_TICKS then
+		sticky.marks = nil
+		sticky.marksSince = tick
+	end
+	local previous = sticky.marks or {}
+	local marks, taken = {}, {}
+
+	for _, player in ipairs(coverBots) do
+		local keptSlot = previous[player.slot]
+		if keptSlot then
+			for _, opponent in ipairs(dangerous) do
+				if opponent.slot == keptSlot and not taken[keptSlot] then
+					marks[player.slot] = opponent
+					taken[keptSlot] = true
+					break
+				end
+			end
+		end
+	end
+
+	-- Greedily assign the closest remaining bot/opponent pair.
+	while true do
+		local bestPlayer, bestOpponent, bestGap
+		for _, player in ipairs(coverBots) do
+			if not marks[player.slot] then
+				for _, opponent in ipairs(dangerous) do
+					if not taken[opponent.slot] then
+						local gap = dist(opponent.x - player.x, opponent.y - player.y)
+						if bestGap == nil or gap < bestGap then
+							bestPlayer, bestOpponent, bestGap = player, opponent, gap
+						end
+					end
+				end
+			end
+		end
+		if not bestPlayer then
+			break
+		end
+		marks[bestPlayer.slot] = bestOpponent
+		taken[bestOpponent.slot] = true
+	end
+
+	sticky.marks = {}
+	for slot, opponent in pairs(marks) do
+		sticky.marks[slot] = opponent.slot
+	end
+	return marks
 end
 
 function BotAI:separateTarget(frame, me, target, strength)
@@ -866,8 +964,117 @@ end
 -- along that vector, not along an abstract aim direction. A bot that is level with
 -- or past the ball swings around it first, so it never shoves the ball the wrong
 -- way (or into its own goal) on the way to the kicking spot.
-function BotAI:approachBall(frame, me, bot, targetX, targetY)
+function BotAI:approachBall(frame, me, bot, targetX, targetY, mode)
 	local ball = frame.ball
+	local ux, uy = unit(targetX - ball.x, targetY - ball.y)
+	if ux == 0 and uy == 0 then
+		ux = me.team == "red" and 1 or -1
+	end
+	local attackDir = me.team == "red" and 1 or -1
+
+	local back = me.radius + ball.radius + 2
+	local dx, dy = ball.x - me.x, ball.y - me.y
+	local gap = dist(dx, dy)
+	local forward = dx * ux + dy * uy
+	local lateral = math.abs(dx * uy - dy * ux)
+	local reach = me.radius + ball.radius + 4
+
+	local rivalGap = math.huge
+	for _, other in pairs(frame.players) do
+		if other.team ~= me.team then
+			rivalGap = math.min(rivalGap, dist(other.x - ball.x, other.y - ball.y))
+		end
+	end
+	local contested = rivalGap < 48
+
+	-- A short recovery charge breaks a genuine standoff without changing kick strength or speed.
+	if gap < 90 then
+		if not bot.chaseStart or frame.tick - (bot.lastApproachTick or -100) > 15 then
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		end
+		bot.lastApproachTick = frame.tick
+		if dist(ball.x - bot.chaseBallX, ball.y - bot.chaseBallY) > 30 then
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		elseif frame.tick - bot.chaseStart >= FRUSTRATION_TICKS then
+			bot.chargeUntil = frame.tick + CHARGE_TICKS
+			bot.swingSide = nil
+			bot.chaseStart, bot.chaseBallX, bot.chaseBallY = frame.tick, ball.x, ball.y
+		end
+	else
+		bot.chaseStart = nil
+	end
+
+	local tackle = mode == "tackle" and gap < 46
+	local charging = tackle or (bot.chargeUntil ~= nil and frame.tick < bot.chargeUntil)
+	local carrying = mode == "carry" and not charging and not contested
+
+	-- Keep the chosen swing side stable so the bot cannot orbit the ball by flipping sides.
+	if bot.swingSide ~= nil and (forward >= SWING_EXIT_FORWARD or frame.tick > (bot.swingUntil or 0)) then
+		bot.swingSide = nil
+	end
+	if bot.swingSide == nil and forward < 4 and not charging then
+		local cross = dx * uy - dy * ux
+		bot.swingSide = cross > 0.5 and 1 or cross < -0.5 and -1 or (me.slot % 2 == 0 and 1 or -1)
+		bot.swingUntil = frame.tick + SWING_HOLD_TICKS
+	end
+
+	local target
+	if charging then
+		target = { x = ball.x - ux * 4, y = ball.y - uy * 4 }
+	elseif bot.swingSide ~= nil then
+		local side = bot.swingSide
+		local swing = me.radius + ball.radius + 14
+		target = {
+			x = clamp(ball.x - uy * side * swing - ux * (back - 11), -self.playerBoundX, self.playerBoundX),
+			y = clamp(ball.y + ux * side * swing - uy * (back - 11), -self.playerBoundY, self.playerBoundY),
+		}
+	elseif carrying and forward > 8 and lateral <= math.max(9, forward * 0.4) then
+		-- Run through the ball; let the player-ball collision carry it instead of a long kick.
+		target = {
+			x = clamp(ball.x + ux * 46, -self.playerBoundX, self.playerBoundX),
+			y = clamp(ball.y + uy * 46, -self.playerBoundY, self.playerBoundY),
+		}
+	else
+		target = {
+			x = clamp(ball.x - ux * back, -self.playerBoundX, self.playerBoundX),
+			y = clamp(ball.y - uy * back, -self.playerBoundY, self.playerBoundY),
+		}
+	end
+
+	local ballSpeed = dist(ball.vx or 0, ball.vy or 0)
+	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
+		and ((ball.vx or 0) * ux + (ball.vy or 0) * uy) > 2.8
+
+	local aligned
+	if charging then
+		-- A tackle may touch the ball immediately, but not send it back towards our own goal.
+		aligned = gap > 1e-6 and (dx * attackDir) >= -0.3 * gap
+	elseif contested then
+		aligned = forward > 6 and lateral <= forward * 0.6
+	else
+		aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
+	end
+
+	local observedTick = frame.observationTick or frame.tick
+	local kickVisible = observedTick - (bot.lastKickTick or -1000) > 1
+	local kick = gap <= reach
+		and aligned
+		and not carrying
+		and frame.tick >= bot.nextKick
+		and kickVisible
+		and (charging or not alreadyTravelling)
+
+	if kick then
+		bot.nextKick = frame.tick + KICK_RETRY
+		bot.chaseStart = nil
+	end
+
+	local x, y = self:steer(me, target, bot, frame.tick)
+	return { x = x, y = y, kick = kick }
+end
+
+-- Safe clearance: forward and out to the wing, never across the goal mouth.
+function BotAI:clearanceTarget(frame, attack, opponents)
 	local ux, uy = unit(targetX - ball.x, targetY - ball.y)
 	if ux == 0 and uy == 0 then
 		ux = me.team == "red" and 1 or -1
@@ -991,10 +1198,19 @@ function BotAI:keeperSpot(frame, me, attack)
 	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
 	local maxY = (goals.halfHeight or 64) - (me.radius or 15) - 3
 	local ballDepth = (ball.x - ownGoalX) * attack
-	local depth = clamp(34 + ballDepth * 0.06, 34, 58)
+	local keeperPlan = frame.plans and frame.plans[me.team]
+	local rivalHasBall = keeperPlan ~= nil and keeperPlan.possessionTeam ~= nil
+		and keeperPlan.possessionTeam ~= me.team
+	local depth
+	if rivalHasBall and ballDepth >= 0 and ballDepth < 200 then
+		depth = clamp(ballDepth * 0.38, 34, 84)
+	else
+		depth = clamp(34 + ballDepth * 0.06, 34, 58)
+	end
 	local sideways = ball.y * depth / math.max(depth, ballDepth)
 	local targetX = ownGoalX + attack * depth
-	local targetY = clamp(sideways * 1.15, -maxY, maxY)
+	local reachY = depth > 58 and maxY + 22 or maxY
+	local targetY = clamp(sideways * 1.15, -reachY, reachY)
 
 	local path = frame.ballTrajectory
 	if path and (ball.vx or 0) * attack < -0.5 then
@@ -1118,10 +1334,39 @@ function BotAI:humanOutletTarget(frame, me, bot, attack, human)
 end
 
 function BotAI:coverTarget(frame, me, bot, attack, plan)
+	local goals = self.profile.Goals
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local rivalHasBall = plan.possessionTeam ~= nil and plan.possessionTeam ~= me.team
+	local carrier = plan.carrier and frame.players[plan.carrier.slot] or nil
+
+	-- A designated defender blocks the shooting lane between the carrier and our goal.
+	if rivalHasBall and carrier and plan.blockerSlot == me.slot then
+		local gx, gy = unit(ownGoalX - carrier.x, -carrier.y)
+		local goalDistance = dist(ownGoalX - carrier.x, -carrier.y)
+		local standOff = clamp(goalDistance * 0.45, 62, 120)
+		return {
+			x = clamp(carrier.x + gx * standOff, -FIELD_X + 48, FIELD_X - 48),
+			y = clamp(carrier.y + gy * standOff, -FIELD_Y + 32, FIELD_Y - 32),
+		}
+	end
+
 	local marked = plan.marks[me.slot]
+	if marked then
+		marked = frame.players[marked.slot] or marked
+	end
 	if marked and dist(marked.x - frame.ball.x, marked.y - frame.ball.y) <= 220 then
-		-- Defend the lane in front of the marked opponent instead of following
-		-- them all the way into a corner or stacking on the goal line.
+		if rivalHasBall and carrier then
+			local lx = carrier.x + (marked.x - carrier.x) * 0.62
+			local ly = carrier.y + (marked.y - carrier.y) * 0.62
+			local goalSide = marked.x - attack * 20
+			if (lx - goalSide) * attack > 0 then
+				lx = goalSide
+			end
+			return {
+				x = clamp(lx, -FIELD_X + 48, FIELD_X - 48),
+				y = clamp(ly, -FIELD_Y + 32, FIELD_Y - 32),
+			}
+		end
 		return {
 			x = clamp(marked.x - attack * 38, -FIELD_X + 48, FIELD_X - 48),
 			y = clamp(marked.y * 0.58 + bot.lane * 0.18, -FIELD_Y + 32, FIELD_Y - 32),
@@ -1195,13 +1440,13 @@ end
 -- Score five legal goal-mouth lanes against the actual opponent positions.
 -- An empty center lane wins deterministically; a shot is moved to a side only
 -- when a defender really blocks the more central trajectory.
-function BotAI:selectShot(frame, me, attack, opponents)
+function BotAI:selectShot(frame, me, attack, opponents, bot)
 	local goals = self.profile.Goals
 	local goalX = attack == 1 and goals.rightX or goals.leftX
 	local ball = frame.ball
 	local half = math.max(12, (goals.halfHeight or 64) - (goals.postRadius or 8) - ball.radius - 5)
 	local candidates = { 0, -half * 0.48, half * 0.48, -half * 0.84, half * 0.84 }
-	local bestY, bestScore, bestClearance = 0, -math.huge, -math.huge
+	local bestY, bestScore, bestClearance, bestRank = 0, -math.huge, -math.huge, -math.huge
 
 	for _, goalY in ipairs(candidates) do
 		local dx, dy = goalX - ball.x, goalY - ball.y
@@ -1224,8 +1469,10 @@ function BotAI:selectShot(frame, me, attack, opponents)
 		local score = math.min(clearance, 80)
 			- math.abs(goalY) * 0.12
 			- math.abs(goalY - ball.y) * 0.035
-		if score > bestScore then
-			bestScore, bestY, bestClearance = score, goalY, clearance
+		-- Randomness only breaks near-ties; a blocked lane still loses decisively.
+		local rank = score + (bot and (self:random(bot) - 0.5) * 16 or 0)
+		if rank > bestRank then
+			bestRank, bestScore, bestY, bestClearance = rank, score, goalY, clearance
 		end
 	end
 
@@ -1262,9 +1509,12 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local ball = frame.ball
 	local goalX = attack == 1 and self.profile.Goals.rightX or self.profile.Goals.leftX
 	local goalDistance = math.abs(goalX - ball.x)
-	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents)
+	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents, bot)
 	local pass, passScore = self:findPass(frame, me, mates, attack)
 	local shotLimit = (self.profile.Goals.halfHeight or 64) - (self.profile.Goals.postRadius or 8) - ball.radius - 3
+	local otherTeam = me.team == "red" and "blue" or "red"
+	local lead = (frame.score[me.team] or 0) - (frame.score[otherTeam] or 0)
+	local shotRange = lead <= -2 and 275 or lead >= 2 and 195 or 225
 
 	-- Detect a carrier that keeps circling a nearly stationary ball without
 	-- making progress. The recovery either finds a pass or changes the dribble lane.
@@ -1311,7 +1561,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 				noiseX = self:aimError(bot, 0.6),
 				noiseY = self:aimError(bot, 0.6),
 			}
-		elseif goalDistance <= 225 and shotClearance > 12 then
+		elseif goalDistance <= shotRange and shotClearance > 12 then
 			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
 		elseif goalDistance <= 155 and shotClearance > -12 then
 			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
@@ -1350,19 +1600,22 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 
 	local preferredSide = intent and intent.side or nil
 	local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
-	return self:approachBall(frame, me, bot, dribble.x, dribble.y)
+	return self:approachBall(frame, me, bot, dribble.x, dribble.y, "carry")
 end
 
 function BotAI:pressTarget(frame, me, bot, attack, carrier)
 	if carrier then
 		local predictedX = carrier.x + clamp((carrier.vx or 0) * 6, -24, 24)
 		local predictedY = carrier.y + clamp((carrier.vy or 0) * 6, -24, 24)
-		-- Approach from the goal side to cut off the carrier's forward lane;
-		-- don't aim at the exact same center as the carrier.
-		local sideBias = clamp((me.y - predictedY) * 0.18, -20, 20)
+		local goals = self.profile.Goals
+		local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+		local gx, gy = unit(ownGoalX - predictedX, -predictedY)
+		if gx == 0 and gy == 0 then
+			gx = -attack
+		end
 		return {
-			x = clamp(predictedX - attack * 25, -FIELD_X, FIELD_X),
-			y = clamp(predictedY + sideBias, -FIELD_Y + 25, FIELD_Y - 25),
+			x = clamp(predictedX + gx * JOCKEY_DISTANCE, -FIELD_X, FIELD_X),
+			y = clamp(predictedY + gy * JOCKEY_DISTANCE, -FIELD_Y + 25, FIELD_Y - 25),
 		}
 	end
 
@@ -1400,13 +1653,172 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 			local clearX, clearY = self:clearanceTarget(frame, attack, plan.opponents)
 			return self:approachBall(frame, me, bot, clearX, clearY)
 		end
-		local shotY, _, _, goalX = self:selectShot(frame, me, attack, plan.opponents)
-		return self:approachBall(frame, me, bot, goalX, shotY)
+		local shotY, _, _, goalX = self:selectShot(frame, me, attack, plan.opponents, bot)
+		return self:approachBall(frame, me, bot, goalX, shotY, "tackle")
 	end
 	return self:moveTo(frame, me, bot, target, 0.35, 0.75)
 end
 
+-- Build the state at the tick where a newly issued command will be applied.
+-- The observation and command delays remain intact: only the bot's estimate is advanced.
+-- Its own inputs are replayed exactly; other players coast on their observed momentum.
+-- The original shared observation is never modified.
+function BotAI:lagView(frame, bot)
+	local observedTick = frame.tick
+	if not frame.players[bot.slot] then
+		return frame
+	end
+
+	local players = {}
+	local damping = self.playerDamping
+	local acceleration = self.playerAcceleration
+	for slot, p in pairs(frame.players) do
+		local x, y, vx, vy = p.x, p.y, p.vx or 0, p.vy or 0
+		if slot == bot.slot then
+			for tick = frame.tick, frame.tick + LAG_TICKS - 1 do
+				local record = bot.applied and bot.applied[tick % APPLIED_RING]
+				local ix, iy
+				if record and record.tick == tick then
+					ix, iy = record.x, record.y
+				else
+					-- The next command cannot arrive until COMMAND_DELAY ticks later.
+					ix, iy = finalInput(bot.command.x or 0, bot.command.y or 0)
+				end
+				local magnitude = dist(ix, iy)
+				if magnitude > 1 then
+					ix, iy = ix / magnitude, iy / magnitude
+				end
+				vx += ix * acceleration
+				vy += iy * acceleration
+				if self.playerHardMaxSpeed then
+					local currentSpeed = dist(vx, vy)
+					if currentSpeed > self.playerHardMaxSpeed then
+						local factor = self.playerHardMaxSpeed / currentSpeed
+						vx, vy = vx * factor, vy * factor
+					end
+				end
+				x += vx
+				y += vy
+				vx *= damping
+				vy *= damping
+			end
+		else
+			for _ = 1, LAG_TICKS do
+				x += vx
+				y += vy
+				vx *= damping
+				vy *= damping
+			end
+		end
+
+		players[slot] = {
+			slot = p.slot or slot,
+			team = p.team,
+			isBot = p.isBot,
+			ownerUserId = p.ownerUserId,
+			x = clamp(x, -self.playerBoundX, self.playerBoundX),
+			y = clamp(y, -self.playerBoundY, self.playerBoundY),
+			vx = vx,
+			vy = vy,
+			radius = p.radius,
+			kickArmed = p.kickArmed,
+			kickHeld = p.kickHeld,
+			kickCooldown = p.kickCooldown,
+		}
+	end
+
+	local path = frame.ballTrajectory or { [0] = frame.ball }
+	local predictedBall = {
+		x = frame.ball.x,
+		y = frame.ball.y,
+		vx = frame.ball.vx or 0,
+		vy = frame.ball.vy or 0,
+		radius = frame.ball.radius,
+		enabled = frame.ball.enabled,
+	}
+	local latestIndex = LAG_TICKS
+	while latestIndex > 0 and path[latestIndex] == nil do
+		latestIndex -= 1
+	end
+	local latest = path[latestIndex] or path[0]
+	if latest then
+		predictedBall.x, predictedBall.y = latest.x, latest.y
+		local before = path[math.max(0, latestIndex - 1)]
+		if before then
+			predictedBall.vx = latest.x - before.x
+			predictedBall.vy = latest.y - before.y
+		end
+	end
+
+	local shifted = { [0] = predictedBall }
+	for index = 1, INTERCEPT_HORIZON - LAG_TICKS do
+		local point = path[index + LAG_TICKS]
+		if not point then
+			break
+		end
+		shifted[index] = point
+	end
+
+	local function shiftList(list)
+		local result = {}
+		for _, player in ipairs(list or {}) do
+			table.insert(result, players[player.slot] or player)
+		end
+		return result
+	end
+
+	local plans = {}
+	for team, plan in pairs(frame.plans or {}) do
+		local projected = table.clone(plan)
+		projected.members = shiftList(plan.members)
+		projected.bots = shiftList(plan.bots)
+		projected.opponents = shiftList(plan.opponents)
+		projected.carrier = plan.carrier and players[plan.carrier.slot] or nil
+		projected.carrierDistance = projected.carrier
+			and dist(projected.carrier.x - predictedBall.x, projected.carrier.y - predictedBall.y)
+			or frame.carrierDistance
+
+		projected.marks = {}
+		for slot, opponent in pairs(plan.marks or {}) do
+			projected.marks[slot] = players[opponent.slot] or opponent
+		end
+
+		if plan.pressTick ~= nil then
+			local remaining = math.max(0, plan.pressTick - LAG_TICKS)
+			projected.pressTick = remaining
+			local target = shifted[remaining] or predictedBall
+			if not target.scored then
+				projected.pressTarget = { x = target.x, y = target.y }
+			else
+				projected.pressTarget = { x = predictedBall.x, y = predictedBall.y }
+			end
+			if type(plan.pressEta) == "number" then
+				projected.pressEta = math.max(0, plan.pressEta - LAG_TICKS)
+			end
+		end
+		plans[team] = projected
+	end
+
+	local carrier = frame.carrier and players[frame.carrier.slot] or nil
+	return setmetatable({
+		tick = observedTick + LAG_TICKS,
+		observationTick = observedTick,
+		players = players,
+		ball = predictedBall,
+		ballTrajectory = shifted,
+		carrier = carrier,
+		carrierDistance = carrier
+			and dist(carrier.x - predictedBall.x, carrier.y - predictedBall.y)
+			or math.huge,
+		possessionTeam = carrier and carrier.team or nil,
+		plans = plans,
+	}, { __index = frame })
+end
+
 function BotAI:decide(frame, bot)
+	if frame.phase == "playing" and frame.ball.enabled ~= false then
+		frame = self:lagView(frame, bot)
+	end
 	local me = frame.players[bot.slot]
 	if not me then
 		return { x = 0, y = 0, kick = false }
@@ -1484,8 +1896,8 @@ function BotAI:decide(frame, bot)
 	bot.pressure = clamp(bot.pressure * 0.965 + ownGoalDanger * 0.035, 0, 1)
 
 	-- Skill adapts very gently and never grants a speed/physics advantage.
-	local desiredSkill = clamp(0.50 + (scoreAgainst - scoreFor) * 0.012
-		+ (bot.pressure - 0.25) * 0.10, 0.44, 0.56)
+	local desiredSkill = clamp(0.50 + (scoreAgainst - scoreFor) * 0.018
+		+ (bot.pressure - 0.25) * 0.10, 0.42, 0.58)
 	bot.skill += (desiredSkill - bot.skill) * 0.045
 
 	if frame.kickoffTeam and frame.kickoffTeam ~= team then
@@ -1621,10 +2033,21 @@ function BotAI:Step(state, tick, match, result)
 
 	for slot, bot in pairs(self.bots) do
 		local input = bot.output
-		input.x = bot.command.x or 0
-		input.y = bot.command.y or 0
+		input.x, input.y = finalInput(bot.command.x or 0, bot.command.y or 0)
 		input.kick = tick <= (bot.kickUntil or -1)
 		result[slot] = input
+
+		local applied = bot.applied
+		local index = tick % APPLIED_RING
+		local record = applied[index]
+		if not record then
+			record = {}
+			applied[index] = record
+		end
+		record.tick, record.x, record.y, record.kick = tick, input.x, input.y, input.kick
+		if input.kick then
+			bot.lastKickTick = tick
+		end
 	end
 
 	return result

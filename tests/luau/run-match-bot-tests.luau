@@ -463,4 +463,161 @@ do
 		empty == scratch and next(empty) == nil)
 end
 
+-- Latency compensation: the bot acts on the estimated state when its order arrives.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local bot = ai.bots[5]
+	local me = disc(5, "blue", 0, 0, true)
+	me.vx = 2
+	local rival = disc(1, "red", 100, 0, false)
+	rival.vx = -2
+	local f = frame({ [5] = me, [1] = rival }, { x = 0, y = 50, vx = 3, vy = 0 }, 40)
+	ai:prepareFrame(f)
+	local view = ai:lagView(f, bot)
+	check("latency: own position is advanced to command arrival",
+		view.players[5].x > 10 and view.players[5].x < 14,
+		string.format("x=%.1f", view.players[5].x))
+	check("latency: other players coast forward with damping",
+		view.players[1].x < 92 and view.players[1].x > 84,
+		string.format("x=%.1f", view.players[1].x))
+	check("latency: the ball forecast is shifted by the same delay",
+		view.ball.x > 15 and view.ball.x < 25,
+		string.format("x=%.1f", view.ball.x))
+	check("latency: predicted plans use projected player positions",
+		view.plans.blue.members[1].x == view.players[5].x
+			and view.plans.blue.opponents[1].x == view.players[1].x)
+	check("latency: shared observation is not mutated",
+		f.tick == 40 and f.ball.x == 0 and f.players[5].x == 0)
+	check("latency: command frame and observation frame remain distinguishable",
+		view.tick == 40 + 7 and view.observationTick == 40)
+end
+
+-- A defender next to the ball can tackle immediately instead of orbiting to line up a shot.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -5, 12, true)
+	local normal = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }), me, ai.bots[1], 370, 0)
+
+	local ai2 = newAI()
+	ai2:AddBot(1, "red", -1)
+	local me2 = disc(1, "red", -5, 12, true)
+	local tackle = ai2:approachBall(frame({ [1] = me2 }, { x = 0, y = 0 }), me2, ai2.bots[1], 370, 0, "tackle")
+	check("tackle: a nearby defender touches the ball immediately",
+		normal.kick == false and tackle.kick == true)
+
+	local ai3 = newAI()
+	ai3:AddBot(1, "red", -1)
+	local ahead = disc(1, "red", 10, 4, true)
+	local safe = ai3:approachBall(frame({ [1] = ahead }, { x = 0, y = 0 }), ahead, ai3.bots[1], 370, 0, "tackle")
+	check("tackle: never kicks from a position that sends the ball toward its own goal",
+		safe.kick == false)
+end
+
+-- Carry runs through the ball without kicking it; the collision moves the ball forward.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -26, 0, true)
+	local normal = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }), me, ai.bots[1], 370, 0)
+
+	local ai2 = newAI()
+	ai2:AddBot(1, "red", -1)
+	local me2 = disc(1, "red", -26, 0, true)
+	local carry = ai2:approachBall(frame({ [1] = me2 }, { x = 0, y = 0 }), me2, ai2.bots[1], 370, 0, "carry")
+	check("carry: open-space dribbling uses collision rather than a long kick",
+		normal.kick == true and carry.kick == false and carry.x > 0.5,
+		string.format("normal=%s carry=%s x=%.2f",
+			tostring(normal.kick), tostring(carry.kick), carry.x))
+end
+
+-- Marks persist through short rival movement swaps, then are reassigned by proximity.
+do
+	local ai = newAI()
+	local coverBots = { { slot = 1, x = -100, y = 0 }, { slot = 2, x = -100, y = 50 } }
+	local opponents = { { slot = 5, x = 0, y = 0 }, { slot = 6, x = 0, y = 50 } }
+	local sticky = {}
+	local first = ai:assignMarks(sticky, coverBots, opponents, 10)
+	opponents[1].y, opponents[2].y = 50, 0
+	local second = ai:assignMarks(sticky, coverBots, opponents, 20)
+	check("marking: assignments do not flip when opponents cross",
+		first[1].slot == 5 and first[2].slot == 6
+			and second[1].slot == 5 and second[2].slot == 6)
+	local third = ai:assignMarks(sticky, coverBots, opponents, 60)
+	check("marking: assignments can be recalculated after their hold window",
+		third[1].slot == 6 and third[2].slot == 5)
+end
+
+-- The goalkeeper steps forward only when an opponent carries the ball toward the goal.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local keeper = disc(2, "red", -340, 0, true)
+	local f = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = keeper,
+		[5] = disc(5, "blue", -230, 0, false),
+	}, { x = -215, y = 0 })
+	ai:prepareFrame(f)
+	local x = ai:keeperSpot(f, keeper, 1)
+	check("keeper: advances to narrow the angle on a nearby rival carrier",
+		x > -318, string.format("x=%.1f", x))
+
+	local loose = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = keeper,
+		[5] = disc(5, "blue", -230, 0, false),
+	}, { x = -215, y = 0 })
+	ai:prepareFrame(loose)
+	loose.possessionTeam = nil
+	loose.carrier = nil
+	loose.plans.red.possessionTeam = nil
+	local fallbackX = ai:keeperSpot(loose, keeper, 1)
+	check("keeper: keeps its normal depth when the ball is not carried by a rival",
+		fallbackX <= -325)
+end
+
+-- The bot output is constrained to the same eight digital directions as NetCodec.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local state = {
+		tick = 0,
+		score = { red = 0, blue = 0 },
+		ball = { x = 0, y = 90, vx = 0, vy = 0, radius = 10, enabled = true },
+		players = {
+			[1] = disc(1, "red", 390, 160, false),
+			[2] = disc(2, "red", 390, 165, false),
+			[3] = disc(3, "red", 390, 170, false),
+			[4] = disc(4, "red", 390, 175, false),
+			[5] = disc(5, "blue", 300, 0, true),
+		},
+	}
+	local allDigital, moved = true, false
+	for tick = 1, 40 do
+		state.tick = tick
+		local input = ai:Step(state, tick, { phase = "playing" })[5]
+		local legalX = input.x == -1 or input.x == 0 or input.x == 1
+		local legalY = input.y == -1 or input.y == 0 or input.y == 1
+		if not (legalX and legalY) then allDigital = false end
+		if input.x ~= 0 or input.y ~= 0 then moved = true end
+	end
+	check("input: every bot command is legal for the eight-direction wire format", allDigital and moved)
+end
+
+-- Pressure increases the bot's aiming error without changing its physical movement.
+do
+	local quietAI, pressedAI = newAI(), newAI()
+	quietAI:AddBot(5, "blue", -5)
+	pressedAI:AddBot(5, "blue", -5)
+	quietAI.bots[5].rivalGap = 200
+	pressedAI.bots[5].rivalGap = 0
+	local quietError = quietAI:aimError(quietAI.bots[5], 1)
+	local pressedError = pressedAI:aimError(pressedAI.bots[5], 1)
+	check("aiming: close pressure increases the error envelope",
+		math.abs(pressedError) > math.abs(quietError))
+end
+
 print(string.format("PASS %d match bot checks", passed))
