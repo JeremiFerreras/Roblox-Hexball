@@ -4,6 +4,7 @@ function Scenario.run(sim)
  local f=hub:FindFirstChild("SpawnPoints");local spawns=f and f:GetChildren() or {}
  sim:check("hub: 28 arrival positions",#spawns==28)
  sim:check("hub: persistent model",hub.ModelStreamingMode==sim.enum.ModelStreamingMode.Persistent)
+ sim:check("hub: server publishes the 28-slot/one-ball budget",hub:GetAttribute("SpawnCount")==28 and hub:GetAttribute("DynamicPropCount")==1)
  sim:check("hub: one pitch",hub:FindFirstChild("PracticePitch")~=nil)
  local details=hub:FindFirstChild("PlazaDetails");sim:check("hub: two benches and trees",details~=nil and #details:GetChildren()==14)
  sim:check("hub: no park/fountain/scoreboard/grandstands",hub:FindFirstChild("Activities")==nil and hub:FindFirstChild("Fountain")==nil and hub:FindFirstChild("Scoreboard")==nil and hub:FindFirstChild("RedStand")==nil and hub:FindFirstChild("BlueStand")==nil)
