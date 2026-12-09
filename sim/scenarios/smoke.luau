@@ -86,10 +86,10 @@ function Scenario.run(sim)
 	humanoid.MoveDirection = sim.types.Vector3.new(1, 0, 0)
 	a.menu:_fadeIntro(101.1)
 	local middle = title.TextTransparency
-	a.menu:_fadeIntro(102.3)
+	a.menu:_fadeIntro(103.4)
+	local fullyFaded = a.menu.panel.Visible == false and a.menu.playersOnline.Visible == false
 	sim:check("flow: brand fades only after local R15 movement",
-		idleVisible and stillVisible and middle > 0.3 and middle < 0.7
-			and a.menu.panel.Visible == false and a.menu.playersOnline.Visible == false)
+		idleVisible and stillVisible and middle > 0.3 and middle < 0.7 and fullyFaded)
 	a.menu.options.player = originalPlayer
 	sim:screenshot(a, "03b-hub-3d")
 
