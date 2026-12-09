@@ -30,6 +30,8 @@ local function makeState(owners)
         d.kickCooldown = slot
         d.needsKickRelease = slot == 5
         d.inputMask = slot % 2 == 0 and 2 or 8
+        d.isBot = owners[slot] ~= nil and owners[slot] < 0
+        d.cosmetic = slot == 6 and d.isBot and "crown" or nil
         players[slot] = d
     end
     return {
@@ -124,6 +126,9 @@ check(
         and decoded.players[8].kickCooldown == 8
         and decoded.players[2].collisionMask == 3
 )
+check("reliable bootstrap cosmetics survive later compact state packets",
+    decoded.players[6].isBot == true and decoded.players[6].cosmetic == "crown"
+        and decoded.players[1].cosmetic == nil)
 check(
     "header fields survive the round trip",
     decoded.tick == 1234
@@ -161,6 +166,8 @@ check(
     "absent slots keep their bootstrap values",
     partialDecoded.players[2].x == 999 and partialDecoded.players[2].y == 888
 )
+check("a bot accessory is retained after the bot slot is included in a compact update",
+    partialDecoded.players[6].isBot == true and partialDecoded.players[6].cosmetic == "crown")
 check("an empty roster still encodes the 56-byte header", buffer.len(Codec.encodeStateV2(makeState({}))) == 56)
 
 -- Rejection paths.
