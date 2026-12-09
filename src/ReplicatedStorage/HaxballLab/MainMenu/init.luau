@@ -3,6 +3,7 @@
 -- Presentation only. The server still decides whether a slot is available.
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
+local ButtonMotion = require(script.Parent:WaitForChild("ButtonMotion"))
 local TweenService = game:GetService("TweenService")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
@@ -159,30 +160,31 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	})
 	create("UITextSizeConstraint", item, { MinTextSize = 12, MaxTextSize = maxSize })
 	round(item, 12)
-	local scale = create("UIScale", item, { Scale = 1 })
-	local function animate(size, color)
-		tween(scale, 0.16, { Scale = size })
+	ButtonMotion.bind(item, { hoverScale = 1.055, pressScale = 0.965 })
+	local colorTween
+	local function paint(color)
 		if item.Active then
-			tween(item, 0.16, { BackgroundColor3 = color })
+			if colorTween then colorTween:Cancel() end
+			colorTween = tween(item, 0.14, { BackgroundColor3 = color })
 		end
 	end
 	item.MouseEnter:Connect(function()
-		animate(1.05, colors.hover)
+		paint(colors.hover)
 	end)
 	item.MouseLeave:Connect(function()
-		animate(1, colors.idle)
+		paint(colors.idle)
 	end)
 	item.SelectionGained:Connect(function()
-		animate(1.05, colors.hover)
+		paint(colors.hover)
 	end)
 	item.SelectionLost:Connect(function()
-		animate(1, colors.idle)
+		paint(colors.idle)
 	end)
 	item.MouseButton1Down:Connect(function()
-		animate(0.97, colors.pressed or colors.idle)
+		paint(colors.pressed or colors.idle)
 	end)
 	item.MouseButton1Up:Connect(function()
-		animate(1.05, colors.hover)
+		paint(colors.hover)
 	end)
 	return item, colors
 end

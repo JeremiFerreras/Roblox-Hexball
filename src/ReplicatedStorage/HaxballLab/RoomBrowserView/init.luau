@@ -9,6 +9,7 @@
 --   onPlay(roomId), onWatch(roomId), onCreate(), onBack(), onPrivate()
 -- The page starts hidden (Visible = false); the menu shows it behind "Jugar".
 local TweenService = game:GetService("TweenService")
+local ButtonMotion = require(script.Parent:WaitForChild("ButtonMotion"))
 
 local RoomBrowserView = {}
 RoomBrowserView.__index = RoomBrowserView
@@ -77,29 +78,32 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	round(item, 10)
 	create("UITextSizeConstraint", item, { MinTextSize = 10, MaxTextSize = maxSize or 16 })
 	item:SetAttribute("Enabled", true)
-	local scale = create("UIScale", item, { Scale = 1 })
-	local function animate(size, color)
-		local enabled = item:GetAttribute("Enabled")
-		local goal = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(scale, goal, { Scale = enabled and size or 1 }):Play()
-		if enabled then
-			item.BackgroundColor3 = color
+	ButtonMotion.bind(item, { hoverScale = 1.055, pressScale = 0.965 })
+	local paintTween
+	local function paint(color)
+		if item:GetAttribute("Enabled") and item.BackgroundColor3 ~= color then
+			if paintTween then paintTween:Cancel() end
+			paintTween = TweenService:Create(item, TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				BackgroundColor3 = color,
+			})
+			paintTween:Play()
 		end
 	end
 	item.MouseEnter:Connect(function()
-		animate(1.05, hover)
+		paint(hover)
 	end)
 	item.MouseLeave:Connect(function()
-		animate(1, idle)
+		paint(idle)
 	end)
 	item.SelectionGained:Connect(function()
-		animate(1.05, hover)
+		paint(hover)
 	end)
 	item.SelectionLost:Connect(function()
-		animate(1, idle)
+		paint(idle)
 	end)
 	return item, function(enabled)
 		item:SetAttribute("Enabled", enabled)
+		ButtonMotion.refresh(item)
 		item.BackgroundColor3 = enabled and idle or palette.disabled
 		item.TextTransparency = enabled and 0 or 0.35
 	end

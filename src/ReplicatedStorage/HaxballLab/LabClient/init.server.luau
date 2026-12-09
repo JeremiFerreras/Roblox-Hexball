@@ -19,6 +19,7 @@ local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame", 20)
 if not lab then
     error("Simple Soccer: ReplicatedStorage.SimpleSoccerGame did not replicate")
 end
+local ButtonMotion = require(lab:WaitForChild("ButtonMotion"))
 local function setBootStage(stage, detail, bootError)
     lab:SetAttribute("ClientBootStage", stage)
     if detail then lab:SetAttribute("ClientBootDetail", detail) end
@@ -435,6 +436,7 @@ local function buildDiagnostics()
 		button.TextSize = 13
 		button.Text = text
 		button.Parent = gui
+		ButtonMotion.bind(button)
 		return button
 	end
 	local resetButton = makeButton("ResetScenario", "Reiniciar", 14, 92, 212)
@@ -1212,6 +1214,7 @@ leaveButton.Text = ""
 leaveButton.Visible = false
 leaveButton.ZIndex = 30
 leaveButton.Parent = matchHud
+ButtonMotion.bind(leaveButton, { hoverScale = 1.055, pressScale = 0.965 })
 Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(0, 9)
 local leaveButtonStroke = Instance.new("UIStroke")
 leaveButtonStroke.Color = Color3.fromRGB(157, 181, 139)
@@ -1307,6 +1310,7 @@ leaveCancelButton.TextSize = 10
 leaveCancelButton.Font = Enum.Font.GothamBold
 leaveCancelButton.ZIndex = 33
 leaveCancelButton.Parent = leaveConfirm
+ButtonMotion.bind(leaveCancelButton)
 Instance.new("UICorner", leaveCancelButton).CornerRadius = UDim.new(0, 6)
 
 local leaveAcceptButton = Instance.new("TextButton")
@@ -1322,6 +1326,7 @@ leaveAcceptButton.TextSize = 10
 leaveAcceptButton.Font = Enum.Font.GothamBlack
 leaveAcceptButton.ZIndex = 33
 leaveAcceptButton.Parent = leaveConfirm
+ButtonMotion.bind(leaveAcceptButton)
 Instance.new("UICorner", leaveAcceptButton).CornerRadius = UDim.new(0, 6)
 
 local leaveConfirmOpen = false
