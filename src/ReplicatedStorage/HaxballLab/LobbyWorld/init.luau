@@ -41,12 +41,14 @@ LobbyWorld.Court = {
 }
 
 -- Treadmill (cinta de correr): the belt carries discs towards -x. Running +x keeps you in place.
+-- It has side rails and a front stop (+x end) that block players: you can only step on from the rear (-x end),
+-- like a real one, and the belt carries you back out of it.
 -- Levels 1..10 push with level * step per tick; the runner's own acceleration is 0.1, so level 10
 -- (0.09) leaves almost no room to advance.
 LobbyWorld.Belt = {
 	minX = -330,
 	maxX = -160,
-	minY = -10,
+	minY = -20,
 	maxY = 60,
 	levels = 10,
 	step = 0.009,
@@ -176,6 +178,23 @@ function LobbyWorld.geometry(Profile)
 		segment("goalR:back", rightBack, mouthTop, rightBack, mouthBottom, NET_BOUNCE),
 		segment("goalR:bottom", rightBack, mouthBottom, court.maxX, mouthBottom, NET_BOUNCE),
 	}
+	-- Treadmill rails and front stop: solid for players and the ball; the rear end stays open.
+	local belt = LobbyWorld.Belt
+	local function rail(id, x1, y1, x2, y2)
+		return {
+			id = "lobby:belt:" .. id,
+			x1 = x1,
+			y1 = y1,
+			x2 = x2,
+			y2 = y2,
+			bCoef = WALL_BOUNCE_PLAYER,
+			collisionGroup = wall,
+			collisionMask = everything,
+		}
+	end
+	table.insert(segments, rail("top", belt.minX, belt.maxY, belt.maxX, belt.maxY))
+	table.insert(segments, rail("bottom", belt.minX, belt.minY, belt.maxX, belt.minY))
+	table.insert(segments, rail("front", belt.maxX, belt.minY, belt.maxX, belt.maxY))
 	-- A fast kick moves the ball further per tick than its radius, so thin segments alone can be skipped.
 	-- Ball-only planes around court + goal pockets are half-spaces: no speed can get through them.
 	local function backstop(id, normalX, normalY, offset, bounce)

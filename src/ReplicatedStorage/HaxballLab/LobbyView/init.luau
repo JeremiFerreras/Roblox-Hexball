@@ -38,7 +38,7 @@ local PLAZA = {
 	shadow = { 18, 28, 20 },
 	mat = { 52, 56, 62 },
 	belt = { 33, 36, 42 },
-	beltBar = { 62, 67, 76 },
+	beltBar = { 116, 124, 136 },
 	rail = { 168, 174, 182 },
 	ledOff = { 54, 60, 66 },
 	ledLow = { 108, 214, 120 },
@@ -59,7 +59,7 @@ View.HEIGHT = 280
 local CAMERA_EASE = 7 -- higher follows the player more tightly
 local GOAL_FLASH_SECONDS = 1.2
 -- Belt stripes: spacing in world units and how many world units per second each belt level scrolls.
-local STRIPE_SPACING = 24
+local STRIPE_SPACING = 34
 local STRIPE_SPEED_PER_LEVEL = 13
 
 local function defaultUI()
@@ -300,15 +300,20 @@ local function buildTreadmill(ui, room)
 	local length = b.maxX - b.minX
 	local count = math.ceil(length / STRIPE_SPACING) + 1
 	belt.bars = {}
+	-- The belt is marked with "<" arrows that travel towards the rear: it only goes one way.
 	for index = 1, count do
-		belt.bars[index] = create(ui, "Frame", belt.surface, {
+		belt.bars[index] = create(ui, "TextLabel", belt.surface, {
 			Name = "BeltBar" .. index,
 			AnchorPoint = ui.vector(0, 0),
-			Size = ui.scale(5 / length, 1),
+			Size = ui.scale(STRIPE_SPACING / length, 1),
 			Position = ui.scale(0, 0),
-			BackgroundColor3 = rgb(ui, PLAZA.beltBar),
-			BackgroundTransparency = 0.35,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
+			Text = "<",
+			TextColor3 = rgb(ui, PLAZA.beltBar),
+			TextTransparency = 0.15,
+			TextScaled = true,
+			Font = ui.boldFont,
 			ZIndex = 9,
 		})
 	end
@@ -318,6 +323,9 @@ local function buildTreadmill(ui, room)
 	rect(ui, room, "TreadmillRollerR", b.maxX - 8, b.minY - 2, b.maxX + 4, b.maxY + 2, PLAZA.rail, 10, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailTop", b.minX - 10, b.maxY, b.maxX + 10, b.maxY + 6, PLAZA.rail, 9, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailBottom", b.minX - 10, b.minY - 6, b.maxX + 10, b.minY, PLAZA.rail, 9, { corner = 0.5 })
+	-- Closed front: the housing the runner faces. The open end is the rear, marked with a cue on the floor.
+	rect(ui, room, "TreadmillFront", b.maxX, b.minY - 6, b.maxX + 12, b.maxY + 6, PLAZA.wall, 10, { corner = 0.25, stroke = PLAZA.rail, strokeWidth = 1.2 })
+	text(ui, room, "TreadmillEntrance", ">> ENTRADA", b.minX - 6, b.minY - 28, b.minX + 54, b.minY - 16, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.2
 
 	-- Console above the belt: title, level, ten LEDs (green, yellow, red) and the keys.
 	local signMinX, signMaxX = b.minX, b.maxX

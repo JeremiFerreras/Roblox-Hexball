@@ -51,10 +51,10 @@ local HomeColors = {
 	text = rgb(248, 250, 244),
 	red = rgb(214, 76, 66),
 	blue = rgb(62, 118, 212),
-	play = rgb(46, 184, 84),
-	playHover = rgb(60, 204, 98),
-	playPressed = rgb(36, 156, 70),
-	playEdge = rgb(22, 108, 52),
+	play = rgb(38, 104, 70),
+	playHover = rgb(48, 122, 82),
+	playPressed = rgb(30, 86, 58),
+	playLine = rgb(110, 186, 140),
 }
 
 -- ink: text and details drawn on top of the team colour (dark on the white side).
@@ -249,32 +249,21 @@ function MainMenu:_buildHubHome()
 	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
 	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
 
-	-- JUGAR: a modest green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
-	local dock = frame(home, "PlayDock", 0.5, 1, 0.18, 0.085, HomeColors.ink, 1)
+	-- JUGAR: a flat, deep-green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
+	local dock = frame(home, "PlayDock", 0.5, 1, 0.16, 0.075, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	create("UISizeConstraint", dock, { MinSize = Vector2.new(150, 44), MaxSize = Vector2.new(230, 62) })
+	create("UISizeConstraint", dock, { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(200, 50) })
 	self.playDock = dock
-	self.playPulse = create("UIScale", dock, { Scale = 1 })
-	local edge = frame(dock, "PlayEdge", 0.5, 0.56, 1, 0.88, HomeColors.playEdge, 0)
-	round(edge, 14)
-	outline(edge, HomeColors.ink, 0.35, 3)
 	-- A keyboard shows the shortcut on the button; a phone or console just says JUGAR.
 	local hasKeyboard = UserInputService.KeyboardEnabled
-	self.playButton = button(dock, "PlayButton", hasKeyboard and "JUGAR  [E]" or "JUGAR", 0.5, 0.44, 1, 0.88, {
+	self.playButton = button(dock, "PlayButton", hasKeyboard and "JUGAR  [E]" or "JUGAR", 0.5, 0.5, 1, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
 		pressed = HomeColors.playPressed,
-	}, HomeColors.text, 26)
-	self.playButton.Font = Enum.Font.GothamBlack
-	self.playButton.TextStrokeColor3 = HomeColors.playEdge
-	self.playButton.TextStrokeTransparency = 0.2
-	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 14)
-	create("UIPadding", self.playButton, {
-		PaddingTop = UDim.new(0.14, 0), PaddingBottom = UDim.new(0.14, 0),
-	})
-	local gloss = frame(self.playButton, "Gloss", 0.5, 0.02, 0.9, 0.2, HomeColors.text, 0.72)
-	gloss.ZIndex = 4
-	round(gloss, 10)
+	}, HomeColors.text, 20)
+	self.playButton.Font = Enum.Font.GothamBold
+	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(self.playButton, HomeColors.playLine, 0.55, 1.5)
 	self.playButton.Activated:Connect(function()
 		self:_play()
 	end)
@@ -962,12 +951,69 @@ function MainMenu:_enterHubPanel()
 	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end
 
--- The home page's own life: the button breathes and the number of players stays current.
-function MainMenu:_animateHome(now)
-	if self.page ~= "home" or not self.playPulse then
+-- The intro texts (title, stripes, players online) are there while the lobby loads; once the player first moves
+-- they fade out over INTRO_FADE seconds, as if the game had finished loading.
+local INTRO_FADE = 2.5
+local INTRO_MOVE = 4 -- world units the disc must travel before the fade starts
+
+function MainMenu:_collectIntro()
+	local list = {}
+	local function add(object, property)
+		table.insert(list, { object = object, property = property, base = object[property] })
+	end
+	local function walk(root)
+		for _, object in ipairs({ root, table.unpack(root:GetDescendants()) }) do
+			if object:IsA("TextLabel") or object:IsA("TextButton") then
+				add(object, "TextTransparency")
+				add(object, "TextStrokeTransparency")
+			elseif object:IsA("UIStroke") then
+				add(object, "Transparency")
+			elseif object:IsA("ImageLabel") then
+				add(object, "ImageTransparency")
+			elseif object:IsA("Frame") then
+				add(object, "BackgroundTransparency")
+			end
+		end
+	end
+	walk(self.panel)
+	walk(self.playersOnline)
+	return list
+end
+
+function MainMenu:_fadeIntro(now)
+	if self.introDone then
 		return
 	end
-	self.playPulse.Scale = 1 + math.sin(now * 2.6) * 0.025
+	local lobby = self.options.lobby
+	local x, y = lobby and lobby.localX, lobby and lobby.localY
+	if not self.introStart then
+		if type(x) ~= "number" or type(y) ~= "number" then
+			return
+		end
+		self.introOrigin = self.introOrigin or { x = x, y = y }
+		if math.abs(x - self.introOrigin.x) + math.abs(y - self.introOrigin.y) < INTRO_MOVE then
+			return
+		end
+		self.introStart = now
+		self.introItems = self:_collectIntro()
+	end
+	local progress = math.clamp((now - self.introStart) / INTRO_FADE, 0, 1)
+	for _, item in ipairs(self.introItems) do
+		item.object[item.property] = item.base + (1 - item.base) * progress
+	end
+	if progress >= 1 then
+		self.introDone = true
+		self.panel.Visible = false
+		self.playersOnline.Visible = false
+	end
+end
+
+-- The number of players stays current.
+function MainMenu:_animateHome(now)
+	if self.page ~= "home" then
+		return
+	end
+	self:_fadeIntro(now)
 	if now >= (self.nextOnlineAt or 0) then
 		self.nextOnlineAt = now + 1
 		local count = #Players:GetPlayers()

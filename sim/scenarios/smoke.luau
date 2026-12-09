@@ -87,6 +87,31 @@ function Scenario.run(sim)
 		a.menu:update(0)
 		sim:check("flow: off the treadmill JUGAR is back", dock.Visible == true)
 	end
+	-- The intro texts stay while the player stands still and fade out over a couple of seconds once they move.
+	local title = sim:findGui(a, "GameTitle")
+	local stillShown = title ~= nil and title.TextTransparency < 0.05
+	if lobby then
+		local realX, realY = lobby.localX, lobby.localY
+		a.menu.introOrigin = nil
+		lobby.localX, lobby.localY = 0, 0
+		a.menu:_fadeIntro(100)
+		local standing = title.TextTransparency < 0.05
+		lobby.localX = 40
+		a.menu:_fadeIntro(101)
+		a.menu:_fadeIntro(102.25)
+		local half = title.TextTransparency
+		a.menu:_fadeIntro(104)
+		sim:check("flow: title and online count fade out gradually after the first move (about 2.5 s)",
+			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false
+				and a.menu.playersOnline.Visible == false)
+		a.menu.panel.Visible, a.menu.playersOnline.Visible = true, true
+		a.menu.introDone, a.menu.introStart = false, nil
+		for _, item in ipairs(a.menu.introItems or {}) do
+			item.object[item.property] = item.base
+		end
+		a.menu.introOrigin = nil
+		lobby.localX, lobby.localY = realX, realY
+	end
 	sim:screenshot(a, "03b-lobby-2d")
 
 	sim:join(a, "red", "play")

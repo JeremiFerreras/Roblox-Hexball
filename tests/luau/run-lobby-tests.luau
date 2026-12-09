@@ -65,8 +65,8 @@ check("waiting spots are far enough apart to never overlap", spawnsApart)
 check("waiting spots are in the middle of the plaza, away from the court", spawnsOffCourt)
 
 local geometry = LobbyWorld.geometry(Profile)
-check("geometry has four room walls, four ball-only backstops and twelve court/net segments",
-	#geometry.planes == 8 and #geometry.segments == 12)
+check("geometry has four room walls, four ball-only backstops, twelve court/net segments and three treadmill rails",
+	#geometry.planes == 8 and #geometry.segments == 15)
 local wallsStopPlayers, courtStopsOnlyBall = true, true
 for _, plane in ipairs(geometry.planes) do
 	local stopsPlayers = bit32.band(Profile.CollisionGroups.red, plane.collisionMask) ~= 0
@@ -78,9 +78,13 @@ for _, plane in ipairs(geometry.planes) do
 	end
 end
 for _, segment in ipairs(geometry.segments) do
-	courtStopsOnlyBall = courtStopsOnlyBall
-		and bit32.band(Profile.CollisionGroups.red, segment.collisionMask) == 0
-		and bit32.band(Profile.CollisionGroups.ball, segment.collisionMask) ~= 0
+	if string.find(segment.id, "lobby:belt:", 1, true) then
+		courtStopsOnlyBall = courtStopsOnlyBall and bit32.band(Profile.CollisionGroups.red, segment.collisionMask) ~= 0
+	else
+		courtStopsOnlyBall = courtStopsOnlyBall
+			and bit32.band(Profile.CollisionGroups.red, segment.collisionMask) == 0
+			and bit32.band(Profile.CollisionGroups.ball, segment.collisionMask) ~= 0
+	end
 end
 check("room walls stop players", wallsStopPlayers)
 check("court walls stop the ball but let players walk through", courtStopsOnlyBall)
@@ -373,7 +377,7 @@ do
 		room.beltLevel = level
 		local disc = room.discs[slot]
 		local belt = LobbyWorld.Belt
-		disc.x, disc.y, disc.vx, disc.vy = belt.maxX - 20, (belt.minY + belt.maxY) / 2, 0, 0
+		disc.x, disc.y, disc.vx, disc.vy = belt.maxX - 100, (belt.minY + belt.maxY) / 2, 0, 0
 		local startX = disc.x
 		for _ = 1, 40 do
 			room:step({ [slot] = { x = input, y = 0, kick = false } })
@@ -399,6 +403,35 @@ do
 	end
 	check("the belt does nothing to a player standing next to it", disc.x == 0 and disc.vx == 0)
 	check("the push is cleared as soon as the player leaves the belt", disc.gravityX == 0)
+
+	-- One way in: the rear (-x end) is open, the front and the sides are closed.
+	do
+		local midY = (LobbyWorld.Belt.minY + LobbyWorld.Belt.maxY) / 2
+		local gate = newRoom()
+		local gslot = gate:join(1)
+		local gdisc = gate.discs[gslot]
+		gate.beltLevel = 1
+		-- From the front, running -x: stopped by the front stop.
+		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.maxX + 40, midY, 0, 0
+		for _ = 1, 150 do
+			gate:step({ [gslot] = { x = -1, y = 0, kick = false } })
+		end
+		check("nobody can step onto the treadmill from the front", gdisc.x >= LobbyWorld.Belt.maxX + playerRadius - 1.5)
+		-- From the side: stopped by the rail.
+		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = (LobbyWorld.Belt.minX + LobbyWorld.Belt.maxX) / 2, LobbyWorld.Belt.maxY + 40, 0, 0
+		for _ = 1, 150 do
+			gate:step({ [gslot] = { x = 0, y = -1, kick = false } })
+		end
+		check("nor over the side rail", gdisc.y >= LobbyWorld.Belt.maxY + playerRadius - 1.5)
+		-- From the rear: walks on, and at level 1 can run to the front.
+		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.minX - 40, midY, 0, 0
+		local entered = false
+		for _ = 1, 200 do
+			gate:step({ [gslot] = { x = 1, y = 0, kick = false } })
+			entered = entered or LobbyWorld.onBelt(gdisc.x, gdisc.y)
+		end
+		check("the rear end is open: a runner steps on and runs along it", entered and gdisc.x > LobbyWorld.Belt.minX + 40)
+	end
 
 	-- Changing the speed.
 	local r = newRoom()
