@@ -661,7 +661,7 @@ function Panel:_buildCosmeticsPage(body)
 		Name = "RobuxButton",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 52),
-		Size = UDim2.fromOffset(230, 40),
+		Size = UDim2.fromOffset(230, 48),
 		BackgroundColor3 = Color.gold,
 		BorderSizePixel = 0,
 		Text = "",
@@ -677,8 +677,8 @@ function Panel:_buildCosmeticsPage(body)
 
 	local stage = create("Frame", preview, {
 		Name = "Stage",
-		Position = UDim2.fromOffset(10, 98),
-		Size = UDim2.new(1, -20, 1, -142),
+		Position = UDim2.fromOffset(10, 104),
+		Size = UDim2.new(1, -20, 1, -148),
 		BackgroundTransparency = 1,
 	})
 	self.pitch = create("Frame", stage, {
