@@ -210,22 +210,23 @@ jobs:
           assert 'controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "showTeams" in main_menu and "options.Preview" not in main_menu, "the home page no longer runs the demo; the shop does"
-          assert 'button(home, "LobbyButton"' in main_menu and 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
-          assert 'self:openLobby()' in main_menu and '"LobbyPage"' in main_menu and "self:_buildLobby()" in main_menu
-          assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
+          assert 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
+          # The 2D lobby is the home page: JUGAR (button or E) leaves it, E/Q drive the treadmill; no LOBBY page or plates.
+          assert '"LobbyRoomHost"' in main_menu and "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
+          assert "Enum.KeyCode.Q" in main_menu and "requestBelt" in main_menu and "_onTreadmill" in main_menu
+          assert "LobbyButton" not in main_menu and "LobbyPage" not in main_menu and "openLobby" not in main_menu and "Plates" not in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
           assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
-          # Joining is done by stepping on a team plate in the room (no join buttons); the match sends everybody back there.
-          assert '"RedLobbyPlate"' in lobby_view or 'RedLobbyPlate' in lobby_view
-          assert 'BlueLobbyPlate' in lobby_view and 'setPlates' in lobby_view and "_buildLobbyCards" not in main_menu
-          assert "_refreshPlates" in main_menu and "client.onPlate = function(team)" in client
-          assert '"plate", plate.team' in lobby_server and "PlateDwellTicks" in Path("src/ServerScriptService/HaxballLab/LobbyRoom/init.luau").read_text()
+          # The lobby has things to do: a treadmill (ten speeds), a statue and cones. Team plates are gone: JUGAR leads to the rooms.
+          assert '"TreadmillBelt"' in lobby_view and '"StatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
+          assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
+          assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server
           assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server
           assert 'kind == "matchLeft"' in client and "returnToLobby" in client and "mainMenu:showLobby(notice)" in client
           # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
-          assert "self:_mountLobby()" in main_menu and "options.lobby:enter()" in main_menu and "leaveLobby" in main_menu
+          assert "self:_mountLobby()" in main_menu and "lobby:enter()" in main_menu and "lobby:leave()" in main_menu
           assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client
           assert 'SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")' in server
           assert 'participant:SetAttribute("SimpleSoccerInMatch", not isIntermission)' in server

@@ -653,7 +653,7 @@ function MatchSession.new(config)
 	end
 
 	-- Once the final result has been on screen for a moment, everybody goes back to the shared waiting
-	-- room. Nobody is placed in the next match automatically: they pick a team plate there if they want in.
+	-- room. Nobody is placed in the next match automatically: they press JUGAR in the lobby if they want in.
 	local LOBBY_RETURN_TICKS = 360
 	local lobbyReturnAt, lobbyReturnResult = nil, nil
 	local function sendHumansToLobby(result)

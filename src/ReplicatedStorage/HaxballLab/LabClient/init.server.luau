@@ -1746,12 +1746,6 @@ do
         lobbyState.OnClientEvent:Connect(function(bytes)
             client:handleState(bytes)
         end)
-        client.onPlate = function(team)
-            -- Stepping on a team plate in the waiting room asks for a place on that side.
-            if mainMenu and not ownSlot then
-                mainMenu:chooseTeam(team)
-            end
-        end
         lobbyClient = client
     end)
     if not lobbyOk then
@@ -2058,8 +2052,7 @@ local function updateStatus(s)
 	end
 end
 
--- The match is over: the server took us out of it. Drop the match view and show the shared waiting
--- room, where the team plates are the way back in.
+-- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
 	clearLeaveControl()

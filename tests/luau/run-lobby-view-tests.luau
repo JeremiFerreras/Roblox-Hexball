@@ -87,35 +87,36 @@ local root = view.container
 
 -- Structure -----------------------------------------------------------------------------------------------
 check("the view mounts one container in the host", #host.Children == 1 and root.Name == "LobbyRoomView")
-check("the container keeps the room aspect so circles stay round",
-	count(root, function(n) return n.ClassName == "UIAspectRatioConstraint" and n.AspectRatio == ROOM_W / ROOM_H end) == 1)
-check("floor, header band, court and both goals exist",
-	find(root, "LobbyFloor") and find(root, "HeaderBand") and find(root, "PracticeCourt")
-		and find(root, "GoalL") and find(root, "GoalR"))
-check("the room is labelled", find(root, "RoomTitle").Text == "SALA DE ESPERA")
+check("the room is one frame placed inside the container (that is the camera)", view.room ~= nil and view.room.Parent == root)
+check("floor, court and both goals exist",
+	find(root, "LobbyFloor") and find(root, "PracticeCourt") and find(root, "GoalL") and find(root, "GoalR"))
+check("the plaza has a welcome circle, floor markings near the arrival area and a court sign",
+	find(root, "WelcomeCircle") and find(root, "LadderRung10") and find(root, "TargetRing3") and find(root, "LooseBall3")
+		and find(root, "CourtSign").Text == "CANCHA DE PRACTICA")
 check("eight player tokens are prepared", #view.players == 8 and find(root, "Player8") ~= nil)
-check("no party decoration is left",
-	count(root, function(n) return string.find(n.Name or "", "Pennant", 1, true) or string.find(n.Name or "", "Confetti", 1, true)
-		or string.find(n.Name or "", "Rug", 1, true) or string.find(n.Name or "", "Cone", 1, true) or string.find(n.Name or "", "Plant", 1, true) end) == 0)
-
--- Colours: wooden floor, green court --------------------------------------------------------------------------
-local floor, court = find(root, "LobbyFloor").BackgroundColor3, find(root, "PracticeCourt").BackgroundColor3
-check("the floor is wood, clearly not green", floor.R > floor.G and floor.G > floor.B and floor.R - floor.B > 60)
-check("the practice court is green", court.G > court.R + 20 and court.G > court.B + 20)
--- Share of the room's area painted green, counting only the top-most layer of scenery (boards are
--- drawn over the floor, so stripes/lines are measured as what they are: part of the court).
-local greenArea = 0
-for _, node in ipairs(view.room.Children) do
-	local c, size = node.BackgroundColor3, node.Size
-	if c and size and size.ScaleX and (node.BackgroundTransparency or 0) < 0.5 and node.Name ~= "PracticeCourt"
-		and string.find(node.Name, "Stripe", 1, true) == nil and node.Visible ~= false
-		and c.G > c.R + 12 and c.G > c.B + 12 and node.ClassName == "Frame" and node.AnchorPoint.X == 0 then
-		greenArea += size.ScaleX * size.ScaleY
+check("there is something to do and something to look at: treadmill, statue, six cones, bench, ball cart, trophy",
+	find(root, "TreadmillBelt") and find(root, "StatuePedestal") and find(root, "Cone1") and find(root, "Cone6")
+		and find(root, "BenchSeat") and find(root, "BallCart") and find(root, "TrophyCase"))
+check("every obstacle of the physics world has a drawing at the same place", (function()
+	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
+		local name = obstacle.kind == "statue" and "StatuePedestal" or ("Cone" .. obstacle.id:match("%d+$"))
+		local node = find(root, name)
+		if not node or math.abs(node.Position.ScaleX - (obstacle.x + LobbyWorld.Room.halfWidth) / ROOM_W) > 1e-9
+			or math.abs(node.Position.ScaleY - (LobbyWorld.Room.halfHeight - obstacle.y) / ROOM_H) > 1e-9 then
+			return false
+		end
 	end
-end
+	return true
+end)())
+check("the old header band and team plates are gone",
+	find(root, "HeaderBand") == nil and find(root, "RedLobbyPlate") == nil and view.setPlates == nil)
+
+-- Colours: turf floor, brighter match-green court ----------------------------------------------------------------
+local floor, court = find(root, "LobbyFloor").BackgroundColor3, find(root, "PracticeCourt").BackgroundColor3
+check("the plaza floor is turf green", floor.G > floor.R and floor.G > floor.B)
+check("the practice court is a lighter green than the plaza", court.G > floor.G and court.G > court.R + 20 and court.G > court.B + 20)
 local courtSize = find(root, "PracticeCourt").Size
-check("green is only the court, a small part of the room",
-	courtSize.ScaleX * courtSize.ScaleY < 0.2 and greenArea < 0.02)
+check("the court is a small part of the room", courtSize.ScaleX * courtSize.ScaleY < 0.1)
 
 -- Proportions: the court is the match pitch, smaller -------------------------------------------------------------
 local cs = find(root, "PracticeCourt").Size
@@ -123,25 +124,20 @@ local courtRatio = (cs.ScaleX * ROOM_W) / (cs.ScaleY * ROOM_H)
 check("the drawn court keeps the match pitch proportions", math.abs(courtRatio - 740 / 340) < 0.08)
 check("the court is smaller than half the room width", cs.ScaleX < 0.5)
 
--- Team plates ------------------------------------------------------------------------------------------------------
-local redPlate, bluePlate = find(root, "RedLobbyPlate"), find(root, "BlueLobbyPlate")
-check("both team plates exist on the floor", redPlate ~= nil and bluePlate ~= nil)
-check("the plates sit at the top centre, one on each side of the middle",
-	redPlate.Position.ScaleX < 0.5 and bluePlate.Position.ScaleX > 0.5 and redPlate.Position.ScaleY < 0.5
-		and math.abs((redPlate.Position.ScaleX + redPlate.Size.ScaleX) - (1 - bluePlate.Position.ScaleX)) < 1e-6)
-check("the plates have the same size", redPlate.Size.ScaleX == bluePlate.Size.ScaleX and redPlate.Size.ScaleY == bluePlate.Size.ScaleY)
-check("the plates are not drawn over the practice court",
-	redPlate.Position.ScaleY + redPlate.Size.ScaleY < find(root, "PracticeCourt").Position.ScaleY
-		or redPlate.Position.ScaleX + redPlate.Size.ScaleX < find(root, "PracticeCourt").Position.ScaleX)
-check("a plate says what to do", find(redPlate, "PlateHint").Text == "PISA PARA UNIRTE" and find(redPlate, "PlateCount").Text == "0 / 4")
-view:setPlates({
-	red = { name = "NEGRO", color = fakeUI.color(20, 20, 20), ink = fakeUI.color(240, 240, 240), text = "2 / 4", hint = "PISA PARA UNIRTE" },
-	blue = { name = "BLANCO", color = fakeUI.color(240, 240, 240), ink = fakeUI.color(20, 20, 20), text = "4 / 4", hint = "LLENO", enabled = false },
-})
-check("plates take the team theme and counts",
-	find(redPlate, "PlateName").Text == "NEGRO" and redPlate.BackgroundColor3.R == 20 and find(redPlate, "PlateCount").Text == "2 / 4"
-		and find(bluePlate, "PlateName").Text == "BLANCO")
-check("a full plate looks disabled", bluePlate.BackgroundTransparency > 0.2 and find(bluePlate, "PlateHint").Text == "LLENO")
+-- Treadmill -----------------------------------------------------------------------------------------------------
+local led = function(n) return find(root, "TreadmillLed" .. n) end
+check("ten LEDs and a level label", led(1) ~= nil and led(10) ~= nil and led(11) == nil and find(root, "TreadmillLevel").Text == "NIVEL 1/10")
+check("level 1 lights one LED", led(1).BackgroundColor3.G > 150 and led(2).BackgroundColor3.G < 100)
+view:setBeltLevel(10)
+check("level 10 lights all ten, ending in red", led(10).BackgroundColor3.R > 200 and led(10).BackgroundColor3.G < 130 and led(5).BackgroundColor3.R > 200
+	and find(root, "TreadmillLevel").Text == "NIVEL 10/10")
+view:setBeltLevel(5)
+check("lowering the level turns LEDs off again", led(5).BackgroundColor3.G > 150 and led(6).BackgroundColor3.G < 100 and led(10).BackgroundColor3.R < 100)
+view:setBeltLevel(99)
+check("an out of range level is clamped", view.beltLevel == 10)
+view:setBeltLevel(0)
+check("and so is zero", view.beltLevel == 1)
+check("the sign explains the keys", find(root, "TreadmillKeys").Text == "E: MAS RAPIDO    Q: MAS LENTO")
 
 -- Rendering -------------------------------------------------------------------------------------------------------
 local function frameWith(ownerSlots, ball, goal)
@@ -198,7 +194,7 @@ check("the tint ends by itself", goalView.nets.blue.BackgroundTransparency == 0.
 
 -- Cost: the whole scene stays small enough for a menu panel ---------------------------------------------------------------
 local nodes = count(root, function() return true end)
-check("scene instance count stays modest (" .. nodes .. ")", nodes < 300)
+check("scene instance count stays modest (" .. nodes .. ")", nodes < 450)
 view:destroy()
 check("destroy removes the container", view.container == nil and root.Destroyed == true)
 
@@ -219,32 +215,64 @@ worn[1002] = nil
 cosmeticView:render(frameWith({ [1] = true, [2] = true }), 0.016)
 check("a removed cosmetic disappears", partsOn(cosmeticView.players[2]) == 0)
 
-check("the room is drawn larger than the viewport so the view can move", cosmeticView.room.Size.ScaleX == LobbyView.ZOOM and LobbyView.ZOOM > 1)
+-- Camera: the room is a big frame that slides under a fixed window (1280x720 when headless).
+local SCREEN_W, SCREEN_H = 1280, 720
+local ppu = SCREEN_H / LobbyView.HEIGHT -- pixels per world unit
+check("the lobby shows far less of the world than the room holds, so discs are big",
+	LobbyView.HEIGHT < LobbyWorld.Room.halfHeight and LobbyView.HEIGHT <= 200)
 local function edgeFrame(x, y)
 	return { players = { [1] = { x = x, y = y, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
 end
 local cam = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld })
 cam:setLocalSlot(1)
+local walk = LobbyWorld.Walk
 cam:render(edgeFrame(0, 0), 0)
-local centred = { x = cam.room.Position.ScaleX, y = cam.room.Position.ScaleY }
-for step = 1, 120 do
-	cam:render(edgeFrame(LobbyWorld.Walk.minX, LobbyWorld.Walk.maxY), step / 30)
+check("the room is drawn much larger than the screen", cam.room.Size.X > SCREEN_W * 3 and cam.room.Size.Y > SCREEN_H * 2)
+check("one world unit is the same number of pixels in both axes",
+	math.abs(cam.room.Size.X / ROOM_W - cam.room.Size.Y / ROOM_H) < 1e-9 and math.abs(cam.room.Size.Y / ROOM_H - ppu) < 1e-9)
+check("a disc is drawn at least 100 pixels wide on a 720p screen", LobbyWorld.PlayerCount > 0 and 30 * ppu >= 100)
+-- The local disc sits in the middle of the screen.
+cam:render(edgeFrame(100, -100), 0.016)
+for step = 1, 200 do
+	cam:render(edgeFrame(100, -100), 0.016 + step / 30)
 end
-check("the camera follows the player towards a corner", cam.room.Position.ScaleX > centred.x and cam.room.Position.ScaleY > centred.y)
-local zoom = LobbyView.ZOOM
+local discX = cam.room.Position.X + (100 + LobbyWorld.Room.halfWidth) * ppu
+local discY = cam.room.Position.Y + (LobbyWorld.Room.halfHeight + 100) * ppu
+check("the camera keeps the local disc in the middle of the screen", math.abs(discX - SCREEN_W / 2) < 1 and math.abs(discY - SCREEN_H / 2) < 1)
+local before = { x = cam.room.Position.X, y = cam.room.Position.Y }
+for step = 1, 200 do
+	cam:render(edgeFrame(walk.minX, walk.maxY), 10 + step / 30)
+end
+check("the camera follows the player towards the top-left corner",
+	cam.room.Position.X > before.x and cam.room.Position.Y > before.y)
 check("the camera never shows past the room edge",
-	cam.room.Position.ScaleX <= 1e-9 and cam.room.Position.ScaleX >= 1 - zoom - 1e-9
-		and cam.room.Position.ScaleY <= 1e-9 and cam.room.Position.ScaleY >= 1 - zoom - 1e-9)
-for step = 1, 120 do
-	cam:render(edgeFrame(LobbyWorld.Walk.maxX, LobbyWorld.Walk.minY), 5 + step / 30)
+	cam.room.Position.X <= 1e-6 and cam.room.Position.X >= SCREEN_W - cam.room.Size.X - 1e-6
+		and cam.room.Position.Y <= 1e-6 and cam.room.Position.Y >= SCREEN_H - cam.room.Size.Y - 1e-6)
+for step = 1, 200 do
+	cam:render(edgeFrame(walk.maxX, walk.minY), 20 + step / 30)
 end
 check("the camera moves again when the player crosses the room",
-	cam.room.Position.ScaleX < centred.x and cam.room.Position.ScaleY < centred.y)
-local plainView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, zoom = 1 })
-plainView:setLocalSlot(1)
-plainView:render(edgeFrame(-300, 100), 0)
-plainView:render(edgeFrame(-300, 100), 1)
-check("zoom 1 keeps the old fixed view", plainView.room.Position.ScaleX == 0 and plainView.room.Position.ScaleY == 0)
+	cam.room.Position.X < before.x and cam.room.Position.Y < before.y
+		and cam.room.Position.X >= SCREEN_W - cam.room.Size.X - 1e-6
+		and cam.room.Position.Y >= SCREEN_H - cam.room.Size.Y - 1e-6)
+local wide = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, viewHeight = ROOM_H })
+wide:setLocalSlot(1)
+wide:render(edgeFrame(-300, 100), 0)
+wide:render(edgeFrame(-300, 100), 1)
+check("showing the whole height keeps the room vertically fixed", math.abs(wide.room.Position.Y) < 1e-6)
+local resize = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, viewSize = { X = 800, Y = 400 } })
+resize:setLocalSlot(1)
+resize:render(edgeFrame(0, 0), 0)
+check("a smaller window keeps the same world height on screen", math.abs(resize.room.Size.Y / ROOM_H - 400 / LobbyView.HEIGHT) < 1e-9)
+-- Belt bars slide while time passes, faster at a higher level.
+local function barPhase(level)
+	local v = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld })
+	v:setBeltLevel(level)
+	v:render(edgeFrame(0, 0), 0)
+	v:render(edgeFrame(0, 0), 0.1)
+	return v.belt.phase
+end
+check("the belt bars move, and faster at level 10 than at level 1", barPhase(1) > 0 and barPhase(10) > barPhase(1) * 5)
 
 print(string.format("LOBBY_VIEW_TESTS_OK passed=%d", passed))
 

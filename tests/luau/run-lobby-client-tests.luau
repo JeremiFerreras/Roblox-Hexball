@@ -198,14 +198,10 @@ local leavesBefore = count(log, "control", "leave")
 client:handleControl("entered", 2)
 check("a late 'entered' after giving up is undone on the server", count(log, "control", "leave") == leavesBefore + 1 and not client.active)
 
-local plates = {}
-client.onPlate = function(team) plates[#plates + 1] = team end
-client:handleControl("plate", "red")
-check("a plate event outside the room is ignored", #plates == 0)
+-- The old team-plate event is gone: nothing reaches the UI and nothing breaks.
 client:enter()
 client:handleControl("entered", 1)
 client:handleControl("plate", "blue")
-client:handleControl("plate", "green")
-check("a plate event inside the room reaches the UI, bad teams do not", plates[1] == "blue" and #plates == 1)
+check("an unknown control event is ignored", client.beltLevel == 1)
 
 print(string.format("LOBBY_CLIENT_TESTS_OK passed=%d", passed))

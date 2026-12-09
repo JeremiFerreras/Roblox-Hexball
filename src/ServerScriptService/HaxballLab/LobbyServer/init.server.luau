@@ -202,13 +202,6 @@ RunService.Heartbeat:Connect(function(dt)
 		if result.beltLevel then
 			sendToRoom(controlRemote, "belt", result.beltLevel)
 		end
-		-- Stepping on a team plate asks that player's client to join the match on that side.
-		for _, plate in ipairs(result.plates) do
-			local player = participants[plate.userId]
-			if player and player:GetAttribute(IN_MATCH) ~= true then
-				controlRemote:FireClient(player, "plate", plate.team)
-			end
-		end
 	end
 	if iterations >= MAX_CATCH_UP and accumulator >= stepDt then
 		accumulator = 0

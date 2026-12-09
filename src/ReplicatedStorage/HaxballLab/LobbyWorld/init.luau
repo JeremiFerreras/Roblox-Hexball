@@ -95,25 +95,9 @@ for index = 0, 5 do
 		id = "lobby:cone:" .. (index + 1),
 		kind = "cone",
 		x = -380 + index * 100,
-		y = -100,
+		y = -160,
 		radius = 7,
 	})
-end
-
--- Two team plates on the floor at the top centre (replaced by the JUGAR button in the new lobby UI).
-LobbyWorld.Plates = {
-	red = { minX = -125, maxX = -15, minY = 400, maxY = 460 },
-	blue = { minX = 15, maxX = 125, minY = 400, maxY = 460 },
-}
-
--- "red", "blue" or nil: the plate under a disc centre.
-function LobbyWorld.plateAt(x, y)
-	for team, plate in pairs(LobbyWorld.Plates) do
-		if x >= plate.minX and x <= plate.maxX and y >= plate.minY and y <= plate.maxY then
-			return team
-		end
-	end
-	return nil
 end
 
 LobbyWorld.BallSpawn = { x = LobbyWorld.Court.centerX, y = LobbyWorld.Court.centerY }

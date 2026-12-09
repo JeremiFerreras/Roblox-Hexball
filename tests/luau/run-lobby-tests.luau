@@ -283,52 +283,6 @@ do
 	check("repeated hard kicks in eight directions never push the ball out of the court", contained)
 end
 
--- Team plates ----------------------------------------------------------------------------------------------------
-do
-	local red, blue = LobbyWorld.Plates.red, LobbyWorld.Plates.blue
-	check("both plates sit inside the walkable floor",
-		red.minX >= walk.minX and blue.maxX <= walk.maxX and red.minY >= walk.minY and red.maxY <= walk.maxY
-			and blue.minY >= walk.minY and blue.maxY <= walk.maxY)
-	check("the plates are at the top centre, mirrored around the middle",
-		red.maxX < 0 and blue.minX > 0 and red.minX == -blue.maxX and red.maxX == -blue.minX and red.minY > court.maxY)
-	check("the plates do not overlap each other or the practice court",
-		red.maxX < blue.minX and blue.minY > court.maxY and red.minY > court.maxY)
-	check("plates are large enough to stand on", red.maxX - red.minX >= playerRadius * 4 and red.maxY - red.minY >= playerRadius * 3)
-	check("the waiting spots are not on a plate", (function()
-		for _, spawn in ipairs(LobbyWorld.Spawns) do
-			if LobbyWorld.plateAt(spawn.x, spawn.y) then return false end
-		end
-		return true
-	end)())
-	check("plateAt tells red from blue and the open floor",
-		LobbyWorld.plateAt(-70, 430) == "red" and LobbyWorld.plateAt(70, 430) == "blue" and LobbyWorld.plateAt(0, 430) == nil
-			and LobbyWorld.plateAt(-300, 0) == nil)
-
-	local room = newRoom()
-	local slot = room:join(1)
-	local disc = room.discs[slot]
-	local function stand(x, y, ticks)
-		local fired
-		for _ = 1, ticks do
-			disc.x, disc.y, disc.vx, disc.vy = x, y, 0, 0
-			local result = room:step({})
-			for _, plate in ipairs(result.plates) do fired = plate end
-		end
-		return fired
-	end
-	check("walking across a plate does not fire", stand(-70, 430, LobbyRoom.PlateDwellTicks - 1) == nil)
-	stand(-300, 0, 2)
-	local fired = stand(-70, 430, LobbyRoom.PlateDwellTicks)
-	check("standing on the red plate fires once with the team, slot and user",
-		fired ~= nil and fired.team == "red" and fired.slot == slot and fired.userId == 1)
-	check("it does not fire again while the player stays on it", stand(-70, 430, 120) == nil)
-	stand(-300, 0, 2)
-	check("stepping off re-arms the plate", stand(70, 430, LobbyRoom.PlateDwellTicks) ~= nil)
-	stand(-300, 0, 2)
-	room:leave(1)
-	check("a player who left cannot fire plates", stand(-70, 430, 60) == nil)
-end
-
 -- Treadmill, statue and cones ----------------------------------------------------------------------------------
 do
 	local belt = LobbyWorld.Belt
