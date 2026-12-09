@@ -320,7 +320,6 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
-local hubPresentation = nil
 local mainMenu = nil
 local createMainMenu = nil
 local returnToLobby = nil
@@ -1649,9 +1648,6 @@ processControlEvent = function(kind, nonce)
             ownSlot = nonce
         end
         refreshLeaveVisibility()
-        if hubPresentation then
-            hubPresentation:setActive(false)
-        end
         if mainMenu then
             mainMenu:onJoined()
         end
@@ -1795,32 +1791,10 @@ do
         warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
     end
 
-    local hubCharacterDeadline = os.clock() + 35
-    while player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true
-        and os.clock() < hubCharacterDeadline do
-        task.wait(0.05)
-    end
-    if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
-        local characterError = player:GetAttribute("SimpleSoccerHubCharacterError")
-        local detail = type(characterError) == "string" and characterError ~= ""
-            and characterError or "El servidor no terminó de preparar tu personaje"
-        setBootStage("ERROR", "No se pudo cargar el avatar R15", detail)
-        warn("Simple Soccer: HUB character did not become ready within 35 seconds: " .. detail)
-        return
-    end
-
+    -- The lobby is 2D: no avatar or 3D world is needed, so the 3D renderer stays off.
     pcall(function()
-        RunService:Set3dRenderingEnabled(true)
+        RunService:Set3dRenderingEnabled(false)
     end)
-    local HubPresentation = require(lab:WaitForChild("HubPresentation"))
-    local motionOk, motion = pcall(function()
-        return HubPresentation.new(RunService, workspace, player)
-    end)
-    if motionOk then
-        hubPresentation = motion
-    else
-        warn("Simple Soccer HUB motion could not start: " .. tostring(motion))
-    end
 
     -- Do not expose team buttons while the server is still loading modules or before
     -- Control.OnServerEvent is connected. Early RemoteEvent requests are not queued.
@@ -1874,9 +1848,9 @@ do
     firstRenderReady = true
     setBootStage("READY", "Menú principal listo · simulación local preparada")
     lab:SetAttribute("ClientBootReady", true)
-    -- The transparent Hub HUD leaves the server-built 3D world visible.
+    -- The 2D lobby needs no 3D world.
     pcall(function()
-        RunService:Set3dRenderingEnabled(true)
+        RunService:Set3dRenderingEnabled(false)
     end)
 end
 
@@ -2137,8 +2111,7 @@ returnToLobby = function(result)
 	if not createMainMenu then
 		return
 	end
-	pcall(function() RunService:Set3dRenderingEnabled(true) end)
-	if hubPresentation then hubPresentation:setActive(true) end
+	pcall(function() RunService:Set3dRenderingEnabled(false) end)
 	createMainMenu()
 	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
 	if result.draw then
@@ -2191,7 +2164,6 @@ roomClient.openPitch = function(roomId, name)
 			returnToLobby({ stopped = true })
 			return
 		end
-		if hubPresentation then hubPresentation:setActive(false) end
 		pcall(function() RunService:Set3dRenderingEnabled(false) end)
 		if stadiumRenderer and stadiumRenderer.gui then
 			stadiumRenderer.gui.Enabled = true
@@ -2240,12 +2212,10 @@ RunService.RenderStepped:Connect(function(dt)
 			if not intermissionNow and not ensureStadiumRenderer() then
 				-- Preserve the working Hub and release the seat rather than strand the player
 				-- on an empty match screen if deferred renderer construction fails.
-				if hubPresentation then hubPresentation:setActive(true) end
-				pcall(function() RunService:Set3dRenderingEnabled(true) end)
+				pcall(function() RunService:Set3dRenderingEnabled(false) end)
 				controlRemote:FireServer("leaveMatch")
 				return
 			end
-			if hubPresentation then hubPresentation:setActive(false) end
 			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
 				if stadiumRenderer and stadiumRenderer.gui then

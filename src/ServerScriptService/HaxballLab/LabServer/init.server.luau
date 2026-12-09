@@ -5,6 +5,8 @@ local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
+-- Everything is 2D: nobody needs a 3D avatar, so do not spawn characters.
+Players.CharacterAutoLoads = false
 -- Clients must not send join requests until this server has registered the control handler
 -- and built the authoritative match state; RemoteEvents do not queue early client requests.
 lab:SetAttribute("SimpleSoccerServerReady", false)
