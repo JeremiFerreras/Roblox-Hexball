@@ -70,21 +70,25 @@ function Scenario.run(sim)
 	sim:check("flow: JUGAR remains visible on the plaza",
 		dock ~= nil and dock.Visible == true and dock.AnchorPoint.X == 0.5 and dock.AnchorPoint.Y == 1
 			and a.menu.playButton.BackgroundColor3.G > a.menu.playButton.BackgroundColor3.R and dock.Size.X.Scale <= 0.2)
-	local character = a.serverPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	-- MainMenu reads the local avatar's Humanoid, not the server Player object.
+	local localPlayer = a.service("Players").LocalPlayer
+	local introCharacter = sim.system.create(a, "Model", "IntroAvatar")
+	local humanoid = sim.system.create(a, "Humanoid", "Humanoid")
+	humanoid.Parent = introCharacter
+	introCharacter.Parent = a.service("Workspace")
+	sim.system.setProperty(localPlayer, "Character", introCharacter)
+	sim:fireOn(localPlayer, "CharacterAdded", introCharacter)
 	local title = sim:findGui(a, "GameTitle")
 	local idleVisible = title ~= nil and title.TextTransparency < 0.05
-	if humanoid then
-		a.menu:_fadeIntro(100)
-		local stillVisible = title.TextTransparency < 0.05
-		sim.system.setProperty(humanoid, "MoveDirection", sim.types.Vector3.new(1, 0, 0))
-		a.menu:_fadeIntro(101.1)
-		local middle = title.TextTransparency
-		a.menu:_fadeIntro(102.3)
-		sim:check("flow: brand fades only after R15 movement",
-			idleVisible and stillVisible and middle > 0.3 and middle < 0.7
-				and a.menu.panel.Visible == false and a.menu.playersOnline.Visible == false)
-	end
+	a.menu:_fadeIntro(100)
+	local stillVisible = title.TextTransparency < 0.05
+	sim.system.setProperty(humanoid, "MoveDirection", sim.types.Vector3.new(1, 0, 0))
+	a.menu:_fadeIntro(101.1)
+	local middle = title.TextTransparency
+	a.menu:_fadeIntro(102.3)
+	sim:check("flow: brand fades only after local R15 movement",
+		idleVisible and stillVisible and middle > 0.3 and middle < 0.7
+			and a.menu.panel.Visible == false and a.menu.playersOnline.Visible == false)
 	sim:screenshot(a, "03b-hub-3d")
 
 
