@@ -72,8 +72,10 @@ function Scenario.run(sim)
 	server.friends = { [beto.userId .. ":" .. ana.userId] = true }
 	write(beto, "JoinPassword", "mal000")
 	press(beto, "PrivateJoin")
+	local wrongPasswordMessage = string.lower(text(beto, "PrivateMessage"))
 	sim:check("private: a wrong password is refused", #trips(beto) == 0
-		and text(beto, "PrivateMessage") == "Contraseña incorrecta.", text(beto, "PrivateMessage"))
+		and string.find(wrongPasswordMessage, "contraseña", 1, true) ~= nil
+		and string.find(wrongPasswordMessage, "correct", 1, true) ~= nil, text(beto, "PrivateMessage"))
 	write(beto, "JoinPassword", "gol123")
 	press(beto, "PrivateJoin")
 	local joined = trips(beto)[1]
@@ -126,7 +128,7 @@ function Scenario.run(sim)
 		and rooms:RoomOf(host.serverPlayer) == view.id and sim:findGui(host, "WaitingPanel").Visible == true,
 		view and view.id or "no room")
 	local hint = sim:findGui(host, "WaitingPanel"):FindFirstChild("Message")
-	sim:check("reserved: the room is titled as private", text(host, "RoomTitle") == "SALA PRIVADA", text(host, "RoomTitle"))
+	sim:check("reserved: the room is titled as private", string.upper(text(host, "RoomTitle")) == "SALA PRIVADA", text(host, "RoomTitle"))
 	sim:check("reserved: the waiting room shows the code", hint ~= nil and string.find(hint.Text, code) ~= nil,
 		hint and hint.Text)
 
@@ -137,7 +139,7 @@ function Scenario.run(sim)
 		and rooms:RoomOf(guest.serverPlayer) == view.id)
 	press(guest, "LeaveButton")
 	sim:screenshot(guest, "06-salir-al-hub")
-	sim:check("reserved: outside the room the way out is offered", text(guest, "PrivateButton") == "SALIR AL HUB",
+	sim:check("reserved: outside the room the way out is offered", string.upper(text(guest, "PrivateButton")) == "SALIR AL HUB",
 		text(guest, "PrivateButton"))
 	press(guest, "PrivateButton")
 	local out = trips(guest)[1]

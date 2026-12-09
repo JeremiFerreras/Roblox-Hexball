@@ -1067,14 +1067,6 @@ function MainMenu.new(options)
 			options.player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshMoney))
 		self:_refreshMoney()
 	end
-	-- Prepare the room interface in the background so JUGAR does not pay its creation cost.
-	if self.rooms then
-		task.delay(0.12, function()
-			if not self.closed then
-				self:_ensureRooms()
-			end
-		end)
-	end
 	return self
 end
 

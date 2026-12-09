@@ -127,7 +127,7 @@ function Match:_resetRound(team)
 end
 -- Ends the match now. winner == nil is a draw.
 function Match:_finish(winner, reason, event)
-	local m = self.match
+	local s, m = self.state, self.match
 	m.phase, m.remainingTicks, m.kickoffTeam = "finished", self.endRules and self.endRules.restartTicks or 0, nil
 	m.winner = winner
 	m.endReason = reason
