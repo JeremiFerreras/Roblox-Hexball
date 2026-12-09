@@ -101,6 +101,8 @@ local allOwners = {}
 for slot = 1, 8 do
     allOwners[slot] = 1000 + slot
 end
+-- Slot 6 represents a bot whose cosmetic is stored in the reliable bootstrap.
+allOwners[6] = -100006
 local fullState = makeState(allOwners)
 local fullBytes = Codec.encodeStateV2(fullState)
 check("a full 4v4 v2 state is 256 bytes", buffer.len(fullBytes) == 256 and Codec.STATE_BYTES_V2 == 256)
