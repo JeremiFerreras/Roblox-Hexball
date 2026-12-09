@@ -751,6 +751,10 @@ do
 		held and shape.formation == "piramide", tostring(shape.formation))
 end
 
+local function testDistance(x, y)
+	return math.sqrt(x * x + y * y)
+end
+
 -- Off-ball movement controls a region and only repositions for a meaningful opportunity.
 do
 	local ai = newAI({ useKeeper = false })
@@ -763,16 +767,16 @@ do
 	local zone = { x = 0, y = 0, radius = 48 }
 	local target = ai:opportunityTarget(f, me, ai.bots[2], 1, carrier, zone, "attack")
 	check("zones: selected point stays inside the support region",
-		dist(target.x - zone.x, target.y - zone.y) <= zone.radius + 1)
+		testDistance(target.x - zone.x, target.y - zone.y) <= zone.radius + 1)
 	check("zones: a blocked lane moves the bot to a better part of its region",
-		dist(target.x - me.x, target.y - me.y) > 8)
+		testDistance(target.x - me.x, target.y - me.y) > 8)
 
 	local open = frame({ [1] = carrier, [2] = me, [5] = disc(5, "blue", 250, 130, false) },
 		{ x = -100, y = 0 })
 	ai:prepareFrame(open)
 	local held = ai:opportunityTarget(open, me, ai.bots[2], 1, carrier, zone, "attack")
 	check("zones: useful occupancy is retained instead of chasing a minor improvement",
-		dist(held.x - me.x, held.y - me.y) < 1)
+		testDistance(held.x - me.x, held.y - me.y) < 1)
 end
 
 -- Pass choice estimates ball travel and the receiver's arrival pocket.
