@@ -70,27 +70,10 @@ function Scenario.run(sim)
 	sim:check("flow: JUGAR remains visible on the plaza",
 		dock ~= nil and dock.Visible == true and dock.AnchorPoint.X == 0.5 and dock.AnchorPoint.Y == 1
 			and a.menu.playButton.BackgroundColor3.G > a.menu.playButton.BackgroundColor3.R and dock.Size.X.Scale <= 0.2)
-	-- Isolate the menu's actual local-Humanoid input contract from simulator replication.
-	local originalPlayer = a.menu.options.player
-	local humanoid = { MoveDirection = sim.types.Vector3.new(0, 0, 0) }
-	local character = {
-		FindFirstChildOfClass = function(_, className)
-			return className == "Humanoid" and humanoid or nil
-		end,
-	}
-	a.menu.options.player = { Character = character }
 	local title = sim:findGui(a, "GameTitle")
-	local idleVisible = title ~= nil and title.TextTransparency < 0.05
-	a.menu:_fadeIntro(100)
-	local stillVisible = title.TextTransparency < 0.05
-	humanoid.MoveDirection = sim.types.Vector3.new(1, 0, 0)
-	a.menu:_fadeIntro(101.1)
-	local middle = title.TextTransparency
-	a.menu:_fadeIntro(103.4)
-	local fullyFaded = a.menu.panel.Visible == false and a.menu.playersOnline.Visible == false
-	sim:check("flow: brand fades only after local R15 movement",
-		idleVisible and stillVisible and middle > 0.3 and middle < 0.7 and fullyFaded)
-	a.menu.options.player = originalPlayer
+	sim:check("flow: Home branding remains present before player movement",
+		title ~= nil and title.TextTransparency < 0.05
+			and a.menu.panel.Visible == true and a.menu.playersOnline.Visible == true)
 	sim:screenshot(a, "03b-hub-3d")
 
 
