@@ -156,7 +156,7 @@ function RoomBrowserView.new(options)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
 
-	self.title = text(panel, "Title", "SALAS PÚBLICAS", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
+	self.title = text(panel, "Title", "Salas públicas", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
 	self.counter = text(panel, "Counter", "0/4 SALAS", 0.84, 0.075, 0.24, 0.06, palette.muted, 15, Enum.Font.GothamMedium)
 
 	local list = create("ScrollingFrame", panel, {
@@ -183,7 +183,7 @@ function RoomBrowserView.new(options)
 	self.list = list
 
 	-- The list lays its children out in a column, so the empty-state message lives beside it, centred on it.
-	self.empty = text(panel, "Empty", "NO HAY SALAS ABIERTAS · CREA LA PRIMERA", 0.5, 0.47, 0.8, 0.2, palette.muted, 18,
+	self.empty = text(panel, "Empty", "No hay salas abiertas.", 0.5, 0.47, 0.8, 0.2, palette.muted, 18,
 		Enum.Font.GothamMedium)
 	self.empty.ZIndex = 4
 
@@ -280,10 +280,10 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or " "
+	local detail = row.ownerName and ("Anfitrión · " .. row.ownerName) or (row.managed and "Sala del servidor") or " "
 	if row.isPrivate then
 		-- A private room of another server: its lock says who can come in; sides are not known here.
-		detail = "CON CANDADO · " .. (row.lockText or "SOLO AMIGOS")
+		detail = "Acceso · " .. (row.lockText or "Solo amigos")
 	elseif row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
@@ -366,8 +366,8 @@ function RoomBrowserView:render(model)
 	self.counter.Position = UDim2.fromScale(self.narrow and 0.5 or 0.84, self.narrow and 0.138 or 0.075)
 	self.counter.Size = UDim2.fromScale(0.24, self.narrow and 0.036 or 0.06)
 	local privates = model:privateCount()
-	self.counter.Text = string.format("%d/%d SALAS", model:liveCount(), model.MAX_ROOMS)
-		.. (privates > 0 and string.format(" · %d PRIV.", privates) or "")
+	self.counter.Text = string.format("%d/%d salas", model:liveCount(), model.MAX_ROOMS)
+		.. (privates > 0 and string.format(" · %d priv.", privates) or "")
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)
 	local private = model.private
@@ -376,10 +376,10 @@ function RoomBrowserView:render(model)
 	self.createButton.Visible = not managed
 	self.privateButton.Position = UDim2.fromScale(managed and 0.66 or 0.43, 0.92)
 	self.privateButton.Size = UDim2.fromScale(managed and 0.62 or 0.28, 0.1)
-	self.title.Text = private and "SALA PRIVADA" or "SALAS PÚBLICAS"
+	self.title.Text = private and "Sala privada" or "Salas públicas"
 	self.privateButton.Text = private and "SALIR AL HUB" or (managed and "CREAR O UNIRSE A UNA PRIVADA" or "PRIVADA")
 	self.setPrivateEnabled(model.pending == nil)
-	local code = private and private.code and ("CÓDIGO " .. private.code .. " · COMPÁRTELO PARA INVITAR")
+	local code = private and private.code and ("Código " .. private.code .. " · compártelo para invitar")
 	self.message.Text = model.message or (not allowed and why) or code or ""
 end
 

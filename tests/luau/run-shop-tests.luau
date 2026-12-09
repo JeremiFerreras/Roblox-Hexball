@@ -21,7 +21,8 @@ local seen, cheapest, atMinimum = {}, math.huge, 0
 local sorted = true
 for index, item in ipairs(items) do
 	check(item.id .. " has a unique id, a name and an integer price",
-		not seen[item.id] and type(item.name) == "string" and item.price % 1 == 0)
+		not seen[item.id] and type(item.name) == "string" and type(item.blurb) == "string"
+			and #item.blurb > 0 and item.price % 1 == 0)
 	seen[item.id] = true
 	cheapest = math.min(cheapest, item.price)
 	atMinimum += item.price == Catalog.MIN_PRICE and 1 or 0

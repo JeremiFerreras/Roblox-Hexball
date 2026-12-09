@@ -14,16 +14,6 @@ local SIDES = {
 }
 local SEATS = 4
 
--- string.upper leaves accented letters as they are.
-local ACCENTS = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ü"] = "Ü", ["ñ"] = "Ñ" }
-local function shout(name)
-	local upper = string.upper(name)
-	for lower, capital in pairs(ACCENTS) do
-		upper = string.gsub(upper, lower, capital)
-	end
-	return upper
-end
-
 local function buildSeat(column, index, color, palette)
 	local seat = create("Frame", column, {
 		Name = "Seat" .. index,
@@ -75,7 +65,7 @@ function RoomWaitingView.new(options)
 	outline(panel, palette.line, 0.55, 1.5)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
-	self.title = text(panel, "RoomTitle", "SALA", 0.5, 0.075, 0.9, 0.09, palette.text, 30)
+	self.title = text(panel, "RoomTitle", "Sala", 0.5, 0.075, 0.9, 0.09, palette.text, 30)
 	self.subtitle = text(panel, "RoomSubtitle", "", 0.5, 0.155, 0.9, 0.05, palette.muted, 15, Enum.Font.GothamMedium)
 
 	for _, side in ipairs(SIDES) do
@@ -144,10 +134,13 @@ function RoomWaitingView:render(view, message)
 	Kit.fit(self.panel, self.panel.Parent, 0.9)
 	local palette = self.palette
 	self.running = not view.waiting
-	self.title.Text = shout(view.name)
-	local host = view.hostName and ("ANFITRIÓN · " .. view.hostName .. "  ·  ") or ""
-	self.subtitle.Text = (view.waiting and "" or "PARTIDA EN CURSO  ·  ") .. host
-		.. string.format("%d/%d JUGADORES", view.playerCount, view.maxPlayers)
+	self.title.Text = tostring(view.name or "Sala")
+	local subtitle = { view.waiting and "En espera" or "Partida en curso" }
+	if view.hostName then
+		table.insert(subtitle, "Anfitrión: " .. view.hostName)
+	end
+	table.insert(subtitle, string.format("%d/%d jugadores", view.playerCount, view.maxPlayers))
+	self.subtitle.Text = table.concat(subtitle, " · ")
 	for team, side in pairs(self.sides) do
 		local members = view.teams[team]
 		side.count.Text = string.format("%s  %d/%d", side.title, #members, view.perTeam)
@@ -172,8 +165,8 @@ function RoomWaitingView:render(view, message)
 	end
 	self.leave:SetAttribute("Enabled", view.canLeave)
 	-- The two sides are seats; the colours they wear on the pitch are voted when the match is played.
-	local code = view.privateCode and ("CÓDIGO " .. view.privateCode .. " · COMPÁRTELO PARA INVITAR")
-	self.message.Text = message or code or (view.waiting and "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA" or "")
+	local code = view.privateCode and ("Código " .. view.privateCode .. " · compártelo para invitar")
+	self.message.Text = message or code or (view.waiting and "La mayoría decide los colores del partido." or "")
 end
 
 function RoomWaitingView:destroy()

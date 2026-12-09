@@ -160,7 +160,7 @@ function SettingsPanel:menuButton(parent, x, y, width, height)
 	gear.Position = UDim2.fromScale(0.87, 0.5)
 	gear.Size = UDim2.fromScale(1, 0.56)
 	gear.ZIndex = 4
-	local label = text(button, "Label", "CONFIGURACIÓN", 16, Palette.text, Enum.Font.GothamBold,
+	local label = text(button, "Label", "Configuración", 16, Palette.text, Enum.Font.GothamBold,
 		Enum.TextXAlignment.Left)
 	label.Position = UDim2.fromScale(0.12, 0)
 	label.Size = UDim2.fromScale(0.68, 1)
@@ -461,7 +461,7 @@ function SettingsPanel:_buildCodes(footer)
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, 1),
 	})
-	local title = text(footer, "Title", "CÓDIGOS", 14, Palette.muted, Enum.Font.GothamBold)
+	local title = text(footer, "Title", "Códigos", 14, Palette.muted, Enum.Font.GothamBold)
 	title.Position = UDim2.fromOffset(16, 10)
 	title.Size = UDim2.new(1, -32, 0, 20)
 	local box = create("TextBox", footer, {
@@ -600,7 +600,7 @@ function SettingsPanel:_build()
 	local headerGear = makeGear(header, Palette.muted, THEME.header)
 	headerGear.Position = UDim2.new(0, 34, 0.5, 0)
 	headerGear.Size = UDim2.fromScale(1, 0.5)
-	local title = text(header, "Title", "CONFIGURACIÓN", 20, Palette.text, Enum.Font.GothamBlack)
+	local title = text(header, "Title", "Configuración", 20, Palette.text, Enum.Font.GothamBlack)
 	title.Position = UDim2.fromOffset(64, 0)
 	title.Size = UDim2.new(1, -130, 1, 0)
 	local close = create("TextButton", header, {

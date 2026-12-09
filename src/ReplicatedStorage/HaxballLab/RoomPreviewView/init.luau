@@ -12,7 +12,7 @@ local SAMPLE_SECONDS = 0.1
 -- Stadium proportions: bounds 840 x 400, play area 740 x 340, goal opening 128.
 local ASPECT = 840 / 400
 local AREA_X, AREA_Y, GOAL = 370 / 420, 170 / 200, 64 / 200
-local PHASES = { kickoff = "SAQUE", playing = "EN JUEGO", goal = "¡GOL!", finished = "FINAL" }
+local PHASES = { kickoff = "Saque", playing = "En juego", goal = "¡Gol!", finished = "Final" }
 
 local function box(parent, name, x, y, width, height, color, transparency, zindex)
 	return create("Frame", parent, {
@@ -50,9 +50,9 @@ function RoomPreviewView.new(options)
 	outline(panel, palette.line, 0.55, 1.5)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
-	self.title = text(panel, "PreviewTitle", "VISTA EN VIVO", 0.5, 0.075, 0.9, 0.08, palette.text, 26)
+	self.title = text(panel, "PreviewTitle", "En vivo", 0.5, 0.075, 0.9, 0.08, palette.text, 26)
 	self.score = text(panel, "PreviewScore", "", 0.5, 0.165, 0.9, 0.075, palette.text, 24)
-	self.status = text(panel, "PreviewStatus", "CONECTANDO...", 0.5, 0.235, 0.9, 0.045, palette.muted, 14,
+	self.status = text(panel, "PreviewStatus", "Conectando…", 0.5, 0.235, 0.9, 0.045, palette.muted, 14,
 		Enum.Font.GothamMedium)
 
 	local holder = box(panel, "PitchHolder", 0.5, 0.56, 0.94, 0.56, palette.panel, 1, 3)
@@ -78,7 +78,7 @@ function RoomPreviewView.new(options)
 	outline(self.ball, palette.buttonText, 0, 1.5)
 	self.ball.Visible = false
 
-	local full = button(panel, "PreviewFull", "VER PARTIDO COMPLETO", 0.7, 0.915, 0.48, 0.11, palette, "primary", 16)
+	local full = button(panel, "PreviewFull", "VER PARTIDO", 0.7, 0.915, 0.48, 0.11, palette, "primary", 16)
 	full.Activated:Connect(function()
 		if options.onFull then
 			options.onFull()
@@ -105,9 +105,9 @@ function RoomPreviewView:reset(name)
 	table.clear(self.discs)
 	self.picture, self.ballTrack = nil, nil
 	self.ball.Visible = false
-	self.title.Text = "VISTA EN VIVO · " .. string.upper(name or "SALA")
+	self.title.Text = "En vivo · " .. tostring(name or "Sala")
 	self.score.Text = ""
-	self.status.Text = "CONECTANDO..."
+	self.status.Text = "Conectando…"
 end
 
 local function retarget(entry, x, y)
@@ -157,7 +157,7 @@ function RoomPreviewView:_accept(picture)
 		picture.blue or 0, mono and "BLANCO" or "AZUL")
 	local seconds = picture.seconds or 0
 	self.status.Text = string.format("%02d:%02d  ·  %s", seconds // 60, seconds % 60,
-		PHASES[picture.phase] or "EN VIVO")
+		PHASES[picture.phase] or "En vivo")
 end
 
 -- Call every frame with the latest picture (or nil while none has arrived).
