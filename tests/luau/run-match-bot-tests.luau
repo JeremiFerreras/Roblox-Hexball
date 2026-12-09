@@ -817,7 +817,7 @@ do
 	ai:AddBot(2, "red", -2)
 	local passer = disc(1, "red", -25, 0, true)
 	local human = disc(3, "red", 120, 0, false)
-	local botReceiver = disc(2, "red", 120, 80, true)
+	local botReceiver = disc(2, "red", 120, 0, true)
 	local rivals = {
 		[1] = passer,
 		[2] = botReceiver,
