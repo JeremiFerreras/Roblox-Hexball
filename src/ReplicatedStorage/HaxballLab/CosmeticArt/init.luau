@@ -406,6 +406,7 @@ local function build()
 end
 
 Art.Parts = build()
+local layersCache = {}
 
 function Art.has(id)
 	return Art.Parts[id] ~= nil
@@ -441,6 +442,10 @@ function Art.layers(id)
 	if not designed then
 		return {}
 	end
+	local cached = layersCache[id]
+	if cached then
+		return cached
+	end
 	local scale = Art.Scale[id] or 1
 	local parts = {}
 	for index, spec in ipairs(designed) do
@@ -462,10 +467,11 @@ function Art.layers(id)
 			table.insert(layers, { spec = spec, layer = "detail", grow = 0 })
 		end
 	end
+	layersCache[id] = layers
 	return layers
 end
 
--- How many frames `apply` creates for a cosmetic.
+-- How many visible layers a cosmetic uses.
 function Art.frameCount(id)
 	return #Art.layers(id)
 end
@@ -486,19 +492,32 @@ function Art.clear(holder)
 end
 
 -- Draws cosmetic `id` inside `holder`, a transparent frame that covers the disc exactly.
--- Passing nil / an unknown id just clears it. `baseZ` is the ZIndex of the first frame.
+-- Existing part frames are reused on swaps; hidden surplus frames stay in the holder's local pool.
+-- Passing nil / an unknown id hides the current drawing. `baseZ` is the ZIndex of the first frame.
 function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
-    Art.clear(holder)
+    if not holder then
+        return false
+    end
+
+    local pool = {}
+    local children = type(holder.GetChildren) == "function" and holder:GetChildren() or holder.Children or {}
+    for _, child in ipairs(children) do
+        if child.Name == "CosmeticPart" and (typeof(child) == "Instance" or not child.Destroyed) then
+            table.insert(pool, child)
+        end
+    end
+
     local layers = Art.layers(id)
-    if not holder or #layers == 0 then
+    if #layers == 0 then
+        for _, frame in ipairs(pool) do
+            frame.Visible = false
+        end
         return false
     end
     baseZ = baseZ or 24
 
-    -- Optional culling for tiny shop thumbnails and mounted previews. Scale-only shapes
-    -- smaller than this threshold cannot be seen reliably and otherwise create useless GUI
-    -- instances. A supplied fallbackPixelSize is a conservative ceiling: it also covers the
-    -- first layout pass, when AbsoluteSize can be non-zero before an ancestor UIScale is applied.
+    -- Optional culling for tiny shop thumbnails and mounted previews. A supplied fallbackPixelSize
+    -- accounts for the ancestor UIScale before the first layout pass.
     local measuredSize
     if type(minPixelSize) == "number" and minPixelSize > 0 then
         local conservativeSize = type(fallbackPixelSize) == "number" and fallbackPixelSize > 0
@@ -520,6 +539,7 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
         end
     end
 
+    local used = 0
     for index, entry in ipairs(layers) do
         local spec, grow = entry.spec, entry.grow
         local width, height = spec.w + grow * 2, spec.h + grow * 2
@@ -527,8 +547,15 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
             or (width * measuredSize.X * 0.5 >= minPixelSize
                 and height * measuredSize.Y * 0.5 >= minPixelSize)
         if visibleAtTargetSize then
-            local frame = ui.new("Frame")
-            frame.Name = "CosmeticPart"
+            used += 1
+            local frame = pool[used]
+            if not frame then
+                frame = ui.new("Frame")
+                frame.Name = "CosmeticPart"
+                frame.Parent = holder
+                pool[used] = frame
+            end
+            frame.Visible = true
             frame.AnchorPoint = ui.vector(0.5, 0.5)
             frame.Position = ui.scale(0.5 + spec.x / 2, 0.5 + spec.y / 2)
             frame.Size = ui.scale(width / 2, height / 2)
@@ -537,9 +564,19 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
             frame.ZIndex = baseZ + index
             frame.BackgroundTransparency = 0
             frame.BackgroundColor3 = rgb(ui, entry.layer == "outline" and INK or spec.color)
-            frame.Parent = holder
 
-            local corner = ui.new("UICorner")
+            local corner
+            local nested = type(frame.GetChildren) == "function" and frame:GetChildren() or frame.Children or {}
+            for _, child in ipairs(nested) do
+                if child.ClassName == "UICorner" then
+                    corner = child
+                    break
+                end
+            end
+            if not corner then
+                corner = ui.new("UICorner")
+                corner.Parent = frame
+            end
             if spec.kind == "circle" then
                 corner.CornerRadius = ui.circleCorner
             else
@@ -547,8 +584,11 @@ function Art.apply(ui, holder, id, baseZ, minPixelSize, fallbackPixelSize)
                 local radius = (spec.corner or 0) * math.min(spec.w, spec.h) / math.min(width, height)
                 corner.CornerRadius = ui.udim and ui.udim(math.min(0.5, radius), 0) or ui.circleCorner
             end
-            corner.Parent = frame
         end
+    end
+
+    for index = used + 1, #pool do
+        pool[index].Visible = false
     end
     return true
 end
