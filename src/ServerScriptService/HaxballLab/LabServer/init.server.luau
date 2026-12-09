@@ -573,6 +573,7 @@ local sessionDeps = {
     MatchAudioEvents = MatchAudioEvents,
     MatchPerformance = MatchPerformance,
     MatchBotAI = MatchBotAI,
+    ShopCatalog = ShopCatalog,
     RosterAllocator = RosterAllocator,
     NetServer = NetServer,
     NetCodec = NetCodec,

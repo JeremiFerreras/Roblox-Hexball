@@ -35,6 +35,7 @@ function MatchSession.new(config)
 	local MatchAudioEvents = deps.MatchAudioEvents
 	local MatchPerformance = deps.MatchPerformance
 	local MatchBotAI = deps.MatchBotAI
+	local ShopCatalog = deps.ShopCatalog
 	local RosterAllocator = deps.RosterAllocator
 	local NetCodec = deps.NetCodec
 	local BallSoundGate = deps.BallSoundGate
@@ -71,6 +72,8 @@ function MatchSession.new(config)
 	local playerUserSlots = {}
 	local slotUserIds = {}
 	local slotBotIds = {}
+	-- Cosmetic ids are tied to bot slots, so round resets do not reroll a bot's accessory.
+	local botCosmeticsBySlot = {}
 	local breakawayAssistStates = {}
 	-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 	local forcedFullTeams = { red = false, blue = false }
@@ -389,9 +392,11 @@ function MatchSession.new(config)
 			botController:RemoveBot(slot)
 			matchPerformance:UnregisterSlot(slot, botId, true)
 			slotBotIds[slot], slotUserIds[slot] = nil, nil
+			botCosmeticsBySlot[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
 				state.players[slot].isBot = false
+				state.players[slot].cosmetic = nil
 			end
 		end
 		local playerDisc = state.players and state.players[slot]
@@ -453,8 +458,19 @@ function MatchSession.new(config)
 		local botId = nextBotIdentity
 		local team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
 		local disc = state.players[slot]
+		local existingCosmeticCounts = {}
+		for existingSlot in pairs(slotBotIds) do
+			local cosmeticId = botCosmeticsBySlot[existingSlot]
+			if cosmeticId then
+				existingCosmeticCounts[cosmeticId] = (existingCosmeticCounts[cosmeticId] or 0) + 1
+			end
+		end
+		local cosmeticId = ShopCatalog
+			and ShopCatalog.rollBotCosmetic(math.random, existingCosmeticCounts) or nil
+		botCosmeticsBySlot[slot] = cosmeticId
 		RosterAllocator.deactivate(disc, state.spawnPoints and state.spawnPoints[slot])
 		disc.ownerUserId, disc.enabled, disc.isBot = botId, true, true
+		disc.cosmetic = cosmeticId
 		slotUserIds[slot], slotBotIds[slot] = botId, botId
 		botController:AddBot(slot, team, botId)
 		matchPerformance:RegisterPlayer(botId, "BOT", "BOT", slot, team, true)
@@ -468,9 +484,11 @@ function MatchSession.new(config)
 		botController:RemoveBot(slot)
 		matchPerformance:UnregisterSlot(slot, botId, true)
 		slotBotIds[slot], slotUserIds[slot] = nil, nil
+		botCosmeticsBySlot[slot] = nil
 		if state.players and state.players[slot] then
 			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
 			state.players[slot].isBot = false
+			state.players[slot].cosmetic = nil
 		end
 		clearSlotControl(slot)
 		return true
@@ -780,6 +798,7 @@ function MatchSession.new(config)
 			})
 			disc.ownerUserId = slotUserIds[slot]
 			disc.isBot = slotBotIds[slot] ~= nil
+			disc.cosmetic = disc.isBot and botCosmeticsBySlot[slot] or nil
 			players[slot] = disc
 			playerCollisionMasks[slot] = disc.collisionMask
 		end
@@ -1012,6 +1031,7 @@ function MatchSession.new(config)
 					team = disc.team,
 					ownerUserId = disc.ownerUserId,
 					isBot = slotBotIds[slot] ~= nil,
+					cosmetic = slotBotIds[slot] and botCosmeticsBySlot[slot] or nil,
 					x = disc.x,
 					y = disc.y,
 					vx = disc.vx,

@@ -2362,8 +2362,9 @@ RunService.RenderStepped:Connect(function(dt)
 				actor.id = slot
 				actor.team = disc.team
 				actor.userId = disc.ownerUserId
-				actor.cosmetic = disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil
 				actor.isBot = disc.isBot == true
+				actor.cosmetic = actor.isBot and disc.cosmetic
+					or (disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil)
 				actor.x = px
 				actor.y = py
 				actor.radius = disc.radius or 15

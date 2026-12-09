@@ -73,6 +73,35 @@ check("the crown costs 9,999 coins and the cheapest costs 400", Catalog.get("cro
 check("unknown passes and ids route to nothing", Catalog.cosmeticForPass(1) == nil and Catalog.cosmeticForPass("x") == nil
 	and Catalog.passFor("nope") == nil and Catalog.passFor(5) == nil)
 
+-- Bot spawn lottery ----------------------------------------------------------------------------------------------
+local function sequence(values)
+	local index = 0
+	return function()
+		index += 1
+		return values[index] or 0
+	end
+end
+check("bot accessory chance is exactly a 70/30 empty-or-pick split",
+	Catalog.BOT_COSMETIC_NONE_CHANCE == 0.70 and Catalog.BOT_COSMETIC_PICK_CHANCE == 0.30
+		and Catalog.BOT_COSMETIC_NONE_CHANCE + Catalog.BOT_COSMETIC_PICK_CHANCE == 1)
+check("a 0.69 roll gives the bot no cosmetic",
+	Catalog.rollBotCosmetic(sequence({ 0.69 }), {}) == nil)
+local pickedHeadband = Catalog.rollBotCosmetic(sequence({ 0.70, 0 }), {})
+check("a 0.70 roll enters the accessory wheel and can select its first item",
+	pickedHeadband == "headband")
+check("catalogue price does not alter the base accessory odds",
+	Catalog.botCosmeticWeight("headband", {}) == Catalog.botCosmeticWeight("crown", {}))
+local crownBase = Catalog.botCosmeticWeight("crown", {})
+local crownRepeated = Catalog.botCosmeticWeight("crown", { crown = 1 })
+local headbandUntouched = Catalog.botCosmeticWeight("headband", { crown = 1 })
+check("an accessory already worn by a bot becomes less likely but never impossible",
+	crownRepeated < crownBase and crownRepeated > 0)
+check("an accessory not yet used keeps its full selection weight",
+	crownBase == headbandUntouched)
+check("multiple copies continue to reduce weight without removing the item",
+	Catalog.botCosmeticWeight("crown", { crown = 4 }) > 0
+		and Catalog.botCosmeticWeight("crown", { crown = 4 }) < crownRepeated)
+
 -- Purchase rules ------------------------------------------------------------------------------------------------
 local ok, price = Catalog.canBuy("santa", 5000, {})
 check("an affordable item can be bought at its price", ok == true and price == Catalog.get("santa").price)
