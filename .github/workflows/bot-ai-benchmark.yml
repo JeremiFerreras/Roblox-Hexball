@@ -1,0 +1,90 @@
+name: MatchBotAI team benchmark
+
+on:
+  push:
+    paths:
+      - "src/ServerScriptService/HaxballLab/MatchBotAI/**"
+      - "tests/luau/run-match-bot-tests.luau"
+      - "sim/scenarios/bot_team.luau"
+      - ".github/workflows/bot-ai-benchmark.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: bot-ai-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bot-team:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Luau
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/luau"
+          curl --fail --location --silent --show-error \
+            --retry 6 --retry-all-errors --retry-delay 3 --retry-max-time 150 \
+            -H "User-Agent: Roblox-Hexball-CI" \
+            "https://github.com/luau-lang/luau/releases/download/0.748/luau-ubuntu.zip" \
+            --output "$RUNNER_TEMP/luau.zip"
+          test -s "$RUNNER_TEMP/luau.zip"
+          unzip -tq "$RUNNER_TEMP/luau.zip"
+          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
+          test -x "$RUNNER_TEMP/luau/luau"
+          echo "$RUNNER_TEMP/luau" >> "$GITHUB_PATH"
+
+      - name: Run MatchBotAI regression tests
+        run: luau tests/luau/run-match-bot-tests.luau
+
+      - name: Build Roblox Studio place from the same sources
+        run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
+
+      - name: Run focused 4v4 team benchmark
+        id: benchmark
+        run: python sim/run.py --timeout 120 --no-render bot_team
+
+      - name: Record benchmark provenance
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "## MatchBotAI benchmark"
+            echo "- Branch: `$GITHUB_REF_NAME`"
+            echo "- Commit: `$GITHUB_SHA`"
+            echo "- Scenario: `bot_team`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate benchmark against the Roblox API
+        if: ${{ always() && steps.benchmark.outcome == 'success' && hashFiles('build/sim/report/results.json') != '' }}
+        run: python sim/validate_api.py
+
+      - name: Publish benchmark report
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ -f build/sim/report/report.md ]; then
+            head -c 900000 build/sim/report/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload team benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchbotai-team-benchmark
+          path: |
+            build/sim/report/
+            build/sim/*.log
+          if-no-files-found: warn
+          retention-days: 30

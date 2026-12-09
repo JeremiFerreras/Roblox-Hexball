@@ -43,7 +43,7 @@ local NetPrediction = { new = function(options)
 	local self = { world = {} }
 	function self:restore(s, slot) table.insert(stub.restores, { s.tick, slot }) end
 	function self:recordKickEdge() stub.kicks += 1 end
-	function self:advance() stub.advanced += 1; return { x = -123, y = 45 }, { x = 9, y = 8 } end
+	function self:advance() stub.advanced += 1; return stub.actor or { x = -123, y = 45 }, { x = 9, y = 8 } end
 	function self:visual(actor, ball) return actor, ball end
 	return self
 end }
@@ -87,7 +87,7 @@ local function snapshot() return room:snapshot(function() return 0 end) end
 check("entering asks the server once", client:enter() == true and client:enter() == false and count(log, "control", "enter") == 1)
 check("the prediction is built from the lobby world, not the match", stub.options ~= nil and stub.options.build ~= nil and stub.options.playerBase == 0)
 local predictedWorld = stub.options.build()
-check("the build function makes the eight-player lobby world", predictedWorld.discs ~= nil and #predictedWorld.discs == 9)
+check("the build function makes the eight-player lobby world with its fixed obstacles", predictedWorld.discs ~= nil and #predictedWorld.discs == 1 + LobbyWorld.PlayerCount + #LobbyWorld.Obstacles)
 check("states are ignored before the server confirms", (function() client:handleState(buffer.create(10)) return client.latest == nil end)())
 
 client:handleControl("entered", mySlot)
@@ -128,6 +128,54 @@ clock += 2
 client:update(0.016, { X = 0, Y = 0 }, false)
 check("a silent server triggers a 'ready' request", count(log, "control", "ready") == 1)
 
+-- Treadmill ------------------------------------------------------------------------------------------------------
+do
+	check("the prediction is given the treadmill push", type(stub.options.beforeStep) == "function")
+	local pushWorld = stub.options.build()
+	local belt = LobbyWorld.Belt
+	local runner = pushWorld.discs[2]
+	runner.kind = "player"
+	runner.x, runner.y = (belt.minX + belt.maxX) / 2, (belt.minY + belt.maxY) / 2
+	check("the belt starts at level 1", client.beltLevel == 1)
+	stub.options.beforeStep(pushWorld)
+	check("beforeStep pushes a disc on the belt backwards at the current level", runner.gravityX == LobbyWorld.beltPush(1))
+	local levels = {}
+	client.onBeltLevel = function(level) table.insert(levels, level) end
+	client:handleControl("belt", 6)
+	check("a belt event updates the level and tells the UI", client.beltLevel == 6 and levels[1] == 6)
+	stub.options.beforeStep(pushWorld)
+	check("the prediction follows the new level", runner.gravityX == LobbyWorld.beltPush(6))
+	client:handleControl("belt", 6)
+	check("the same level twice is not announced again", #levels == 1)
+	client:handleControl("belt", 99)
+	check("levels outside 1..10 are clamped", client.beltLevel == 10)
+	client:handleControl("belt", "fast")
+	client:handleControl("belt", nil)
+	check("garbage belt events are ignored", client.beltLevel == 10 and #levels == 2)
+	runner.x = 0
+	stub.options.beforeStep(pushWorld)
+	check("off the belt the push is cleared", runner.gravityX == 0)
+
+	local before = count(log, "control", "belt")
+	check("E/Q does nothing while the local disc is not on the belt", client.onBelt == false and client:requestBelt(1) == false
+		and count(log, "control", "belt") == before)
+	stub.actor = { x = (belt.minX + belt.maxX) / 2, y = (belt.minY + belt.maxY) / 2 }
+	clock += 1
+	client:update(0.016, { X = 0, Y = 0 }, false)
+	check("update notices the local disc is on the belt", client.onBelt == true)
+	check("requestBelt asks the server with +1", client:requestBelt(1) == true and count(log, "control", "belt") == before + 1
+		and log[#log][2] == 1)
+	check("requests are rate limited", client:requestBelt(1) == false and count(log, "control", "belt") == before + 1)
+	clock += 1
+	check("and -1 is accepted later", client:requestBelt(-1) == true and log[#log][2] == -1)
+	clock += 1
+	check("only +1 and -1 are valid", client:requestBelt(2) == false and client:requestBelt(0) == false and client:requestBelt(nil) == false)
+	stub.actor = nil
+	clock += 1
+	client:update(0.016, { X = 0, Y = 0 }, false)
+	check("leaving the belt clears the flag", client.onBelt == false)
+end
+
 -- Leaving and being evicted.
 client:leave()
 check("leaving tells the server and resets", count(log, "control", "leave") == 1 and not client.active and changes[2] == false and client.slot == nil)
@@ -150,14 +198,10 @@ local leavesBefore = count(log, "control", "leave")
 client:handleControl("entered", 2)
 check("a late 'entered' after giving up is undone on the server", count(log, "control", "leave") == leavesBefore + 1 and not client.active)
 
-local plates = {}
-client.onPlate = function(team) plates[#plates + 1] = team end
-client:handleControl("plate", "red")
-check("a plate event outside the room is ignored", #plates == 0)
+-- The old team-plate event is gone: nothing reaches the UI and nothing breaks.
 client:enter()
 client:handleControl("entered", 1)
 client:handleControl("plate", "blue")
-client:handleControl("plate", "green")
-check("a plate event inside the room reaches the UI, bad teams do not", plates[1] == "blue" and #plates == 1)
+check("an unknown control event is ignored", client.beltLevel == 1)
 
 print(string.format("LOBBY_CLIENT_TESTS_OK passed=%d", passed))

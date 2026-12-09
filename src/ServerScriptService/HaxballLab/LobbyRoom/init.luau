@@ -5,11 +5,10 @@ Room.__index = Room
 
 -- After a goal the ball stays in the net for a moment, then returns to the centre of the court.
 Room.GoalResetTicks = 120
--- Standing this long on a team plate (0.25 s) counts as stepping on it; walking across is not enough.
-Room.PlateDwellTicks = 15
--- After a plate fires, the player must step off it before it can fire again.
 -- No second goal can be celebrated before this many ticks have passed.
 Room.GoalCooldownTicks = 240
+-- The treadmill goes back to level 1 this many ticks after the last runner left it.
+Room.BeltIdleTicks = 120
 
 local function speed(disc)
 	return math.sqrt(disc.vx * disc.vx + disc.vy * disc.vy)
@@ -35,14 +34,12 @@ function Room.new(deps)
 		lastGoal = nil,
 		lastTouch = nil,
 		goals = 0,
-		plateTicks = {},
-		plateArmed = {},
+		beltLevel = 1, -- treadmill speed, 1..LobbyWorld.Belt.levels
+		beltEmptyTicks = 0, -- ticks since the last runner left the belt
 	}, Room)
 	for slot = 1, deps.LobbyWorld.PlayerCount do
 		self.needsKickRelease[slot] = false
 		self.appliedMask[slot] = 0
-		self.plateTicks[slot] = 0
-		self.plateArmed[slot] = true
 	end
 	return self
 end
@@ -107,7 +104,6 @@ function Room:join(userId)
 	self.userBySlot[slot] = userId
 	self.needsKickRelease[slot] = false
 	self.appliedMask[slot] = 0
-	self.plateTicks[slot], self.plateArmed[slot] = 0, true
 	return slot
 end
 
@@ -127,7 +123,6 @@ function Room:leave(userId)
 	self.userBySlot[slot] = nil
 	self.needsKickRelease[slot] = false
 	self.appliedMask[slot] = 0
-	self.plateTicks[slot], self.plateArmed[slot] = 0, true
 	if self.lastTouch and self.lastTouch.playerId == slot then
 		self.lastTouch = nil
 	end
@@ -140,9 +135,39 @@ function Room:resetBall()
 	self.resetBallAt = nil
 end
 
+-- A runner changes the treadmill speed by `delta` levels (+1 faster, -1 slower). Only a player standing on
+-- the belt may do it. Returns the new level, or nil when the request is not valid or nothing changed.
+function Room:changeBelt(userId, delta)
+	local slot = self.slotByUser[userId]
+	if not slot or (delta ~= 1 and delta ~= -1) then
+		return nil
+	end
+	local disc = self.discs[slot]
+	if not self.LobbyWorld.onBelt(disc.x, disc.y) then
+		return nil
+	end
+	local level = self.LobbyWorld.clampBeltLevel(self.beltLevel + delta)
+	if level == self.beltLevel then
+		return nil
+	end
+	self.beltLevel = level
+	self.beltEmptyTicks = 0
+	return level
+end
+
+-- True while at least one player disc stands on the treadmill.
+function Room:beltOccupied()
+	for _, disc in ipairs(self.discs) do
+		if disc.enabled and disc.ownerUserId and self.LobbyWorld.onBelt(disc.x, disc.y) then
+			return true
+		end
+	end
+	return false
+end
+
 -- One fixed 60 Hz tick. `inputs[slot]` is what NetServer:consume returned ({ x, y, kick, stale, ... }).
--- Returns { physicsEvents, goal, plates } where goal is nil or { side = "left" | "right", slot = last toucher }
--- and plates lists { slot, userId, team } for players who just stepped on a team plate.
+-- Returns { physicsEvents, goal, beltLevel } where goal is nil or { side = "left" | "right", slot = last toucher }
+-- and beltLevel is set only on the tick the treadmill fell back to level 1 on its own.
 function Room:step(inputs)
 	inputs = inputs or {}
 	local applied = {}
@@ -160,6 +185,7 @@ function Room:step(inputs)
 		applied[disc.id] = input
 		self.appliedMask[slot] = self.Codec.mask(input.x, input.y, input.kick)
 	end
+	self.LobbyWorld.applyBelt(self.world, self.beltLevel)
 	local _, events = self.Core.stepWorld(self.world, applied)
 	local ball = self.ball
 	for _, event in ipairs(events) do
@@ -179,18 +205,15 @@ function Room:step(inputs)
 		end
 	end
 
-	local result = { physicsEvents = events, plates = {} }
-	for slot, disc in ipairs(self.discs) do
-		local team = disc.enabled and disc.ownerUserId and self.LobbyWorld.plateAt(disc.x, disc.y) or nil
-		if team then
-			self.plateTicks[slot] += 1
-			if self.plateArmed[slot] and self.plateTicks[slot] >= Room.PlateDwellTicks then
-				self.plateArmed[slot] = false
-				table.insert(result.plates, { slot = slot, userId = disc.ownerUserId, team = team })
-			end
-		else
-			self.plateTicks[slot] = 0
-			self.plateArmed[slot] = true
+	local result = { physicsEvents = events }
+	-- Nobody running: after a short pause the belt returns to its gentlest level.
+	if self:beltOccupied() then
+		self.beltEmptyTicks = 0
+	elseif self.beltLevel ~= 1 then
+		self.beltEmptyTicks += 1
+		if self.beltEmptyTicks >= Room.BeltIdleTicks then
+			self.beltLevel, self.beltEmptyTicks = 1, 0
+			result.beltLevel = 1
 		end
 	end
 	if self.goalCooldown > 0 then

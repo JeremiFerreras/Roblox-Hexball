@@ -1,9 +1,11 @@
--- Main menu: Hub home page, the public room browser behind "Jugar" (with its waiting room) and the team page.
+-- Main menu: the 2D lobby home page (a plaza to walk around with JUGAR at the bottom), the public room browser
+-- behind "Jugar" (with its waiting room) and the team page.
 -- Presentation only. The server still decides whether a slot is available.
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
 local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 
 local MainMenu = {}
 MainMenu.__index = MainMenu
@@ -40,7 +42,7 @@ local Palette = {
 }
 MainMenu.Palette = Palette
 
--- The home screen over the 3D plaza, in the colours of its scoreboard and its pitch.
+-- The home screen over the 2D lobby, in the colours of its scoreboard and its pitch.
 local HomeColors = {
 	ink = rgb(18, 26, 36),
 	card = rgb(28, 38, 50),
@@ -49,10 +51,10 @@ local HomeColors = {
 	text = rgb(248, 250, 244),
 	red = rgb(214, 76, 66),
 	blue = rgb(62, 118, 212),
-	play = rgb(46, 184, 84),
-	playHover = rgb(60, 204, 98),
-	playPressed = rgb(36, 156, 70),
-	playEdge = rgb(22, 108, 52),
+	play = rgb(38, 104, 70),
+	playHover = rgb(48, 122, 82),
+	playPressed = rgb(30, 86, 58),
+	playLine = rgb(110, 186, 140),
 }
 
 -- ink: text and details drawn on top of the team colour (dark on the white side).
@@ -228,7 +230,10 @@ function MainMenu:_buildHubHome()
 	self.home = home
 	self.homeScale = create("UIScale", home, { Scale = 1 })
 
-	-- The title floats over the sky; no box around it, so the plaza stays the picture.
+	-- The lobby itself fills the page; everything else on the home page is drawn over it.
+	self.lobbyHost = frame(home, "LobbyRoomHost", 0.5, 0.5, 1, 1, rgb(70, 112, 77), 0)
+
+	-- The title floats over the lobby; no box around it, so the plaza stays the picture.
 	local panel = frame(home, "HubBrandPanel", 0, 0, 0.34, 0.25, HomeColors.ink, 1)
 	panel.AnchorPoint = Vector2.new(0, 0)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(420, 140) })
@@ -244,36 +249,23 @@ function MainMenu:_buildHubHome()
 	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
 	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
 
-	-- JUGAR: one big raised button at the bottom centre, breathing gently.
-	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.16, HomeColors.ink, 1)
+	-- JUGAR: a flat, deep-green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
+	local dock = frame(home, "PlayDock", 0.5, 1, 0.16, 0.075, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	create("UISizeConstraint", dock, { MinSize = Vector2.new(230, 62), MaxSize = Vector2.new(360, 96) })
+	create("UISizeConstraint", dock, { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(200, 50) })
 	self.playDock = dock
-	self.playPulse = create("UIScale", dock, { Scale = 1 })
-	local edge = frame(dock, "PlayEdge", 0.5, 0.56, 1, 0.88, HomeColors.playEdge, 0)
-	round(edge, 22)
-	outline(edge, HomeColors.ink, 0.35, 3)
-	self.playButton = button(dock, "PlayButton", "JUGAR", 0.5, 0.44, 1, 0.88, {
+	-- A keyboard shows the shortcut on the button; a phone or console just says JUGAR.
+	local hasKeyboard = UserInputService.KeyboardEnabled
+	self.playButton = button(dock, "PlayButton", hasKeyboard and "JUGAR  [E]" or "JUGAR", 0.5, 0.5, 1, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
 		pressed = HomeColors.playPressed,
-	}, HomeColors.text, 46)
-	self.playButton.Font = Enum.Font.GothamBlack
-	self.playButton.TextStrokeColor3 = HomeColors.playEdge
-	self.playButton.TextStrokeTransparency = 0.2
-	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 22)
-	create("UIPadding", self.playButton, {
-		PaddingTop = UDim.new(0.14, 0), PaddingBottom = UDim.new(0.14, 0),
-	})
-	local gloss = frame(self.playButton, "Gloss", 0.5, 0.02, 0.9, 0.2, HomeColors.text, 0.72)
-	gloss.ZIndex = 4
-	round(gloss, 10)
+	}, HomeColors.text, 20)
+	self.playButton.Font = Enum.Font.GothamBold
+	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(self.playButton, HomeColors.playLine, 0.55, 1.5)
 	self.playButton.Activated:Connect(function()
-		if self.rooms then
-			self:showBrowser()
-		else
-			self:showTeams()
-		end
+		self:_play()
 	end)
 
 	-- Who is around, under the button.
@@ -302,25 +294,6 @@ function MainMenu:_buildHubHome()
 			GuiService:SetEmotesMenuOpen(true)
 		end)
 	end)
-
-	-- LOBBY: the shared waiting room (practice ball and team plates), reached from the Hub.
-	if self.options.lobby then
-		local lobbyButton = button(home, "LobbyButton", "LOBBY", 0.09, 0.94, 0.14, 0.06, {
-			idle = HomeColors.card,
-			hover = HomeColors.cardHover,
-			pressed = HomeColors.ink,
-		}, HomeColors.text, 16)
-		lobbyButton.AnchorPoint = Vector2.new(0, 0.5)
-		lobbyButton.Position = UDim2.new(0, 22 + 158, 0.94, 0)
-		create("UISizeConstraint", lobbyButton, {
-			MinSize = Vector2.new(92, 34),
-			MaxSize = Vector2.new(148, 44),
-		})
-		outline(lobbyButton, HomeColors.text, 0.78, 1)
-		lobbyButton.Activated:Connect(function()
-			self:openLobby()
-		end)
-	end
 
 	-- Only speaks when there is something to say (a result, an error).
 	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
@@ -384,60 +357,37 @@ function MainMenu:_layoutHubHeader(portrait)
 	end
 end
 
--- The waiting room itself is mounted (LobbyView) only while this page is open; this builds the page frame
--- that will hold it, plus the controls that live outside the room.
-function MainMenu:_buildLobby()
-	local page = frame(self.backdrop, "LobbyPage", 1.5, 0.5, 1, 1, rgb(38, 42, 48), 0)
-	page.Visible = false
-	self.lobbyPage = page
-	self.lobbyCards = {}
-	self.lobbyHost = frame(page, "LobbyRoomHost", 0.5, 0.56, 0.97, 0.86, rgb(0, 0, 0), 1)
-	self.lobbyStatus = label(page, "LobbyStatus", "", 0.5, 0.07, 0.4, 0.05, rgb(226, 230, 224), 17)
-	self.lobbyPageMoney = label(page, "LobbyMoney", "$0", 0.15, 0.07, 0.26, 0.055,
-		Palette.text, 20, Enum.Font.GothamBlack)
-	self.lobbyPageMoney.TextXAlignment = Enum.TextXAlignment.Center
-	UiIcons.beside(self.lobbyPageMoney, "cash", 26)
-	local inset = game:GetService("GuiService"):GetGuiInset()
-	if self.options.shop then
-		self.options.shop:button(page, {
-			Name = "ShopButton",
-			Position = UDim2.new(1, -334, 0, inset.Y + 8),
-			Size = UDim2.fromOffset(150, 44),
-			ZIndex = 5,
-		})
+-- JUGAR (button or E): the room list when the rooms service is up, otherwise straight to the team page.
+function MainMenu:_play()
+	if self.closed or self.pendingTeam or self.page ~= "home" or self:_onTreadmill() then
+		return
 	end
-	local back = create("TextButton", page, {
-		Name = "LobbyBackButton",
-		Position = UDim2.new(1, -176, 0, inset.Y + 8),
-		Size = UDim2.fromOffset(112, 44),
-		BackgroundColor3 = rgb(226, 238, 199),
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Text = "VOLVER",
-		TextColor3 = Palette.buttonText,
-		Font = Enum.Font.GothamBold,
-		TextSize = 18,
-		ZIndex = 5,
-	})
-	round(back, 12)
-	back.Activated:Connect(function()
-		self:leaveLobby()
-	end)
-	self.lobbyBack = back
-	if self.options.settings then
-		self.options.settings:gameButton(page, UDim2.new(1, -56, 0, inset.Y + 8))
+	if self.rooms then
+		self:showBrowser()
+	else
+		self:showTeams()
+	end
+end
+
+function MainMenu:_onTreadmill()
+	local lobby = self.options.lobby
+	return lobby ~= nil and lobby.active == true and lobby.onBelt == true
+end
+
+-- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUGAR.
+function MainMenu:_onKey(input, processed)
+	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then
+		return
 	end
 	local lobby = self.options.lobby
-	if lobby then
-		lobby.onFull = function()
-			self:_lobbyNotice("SALA LLENA (8/8) · aun puedes unirte a la partida")
+	if input.KeyCode == Enum.KeyCode.E then
+		if self:_onTreadmill() then
+			lobby:requestBelt(1)
+		else
+			self:_play()
 		end
-		lobby.onBusy = function()
-			self:_lobbyNotice("")
-		end
-		lobby.onFailed = function()
-			self:_lobbyNotice("No se pudo entrar a la sala. Vuelve e inténtalo otra vez.")
-		end
+	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
+		lobby:requestBelt(-1)
 	end
 end
 
@@ -453,81 +403,69 @@ function MainMenu:_refreshMoney()
 		balance = 0
 	end
 	local text = "$" .. formatMoney(balance)
-	for _, item in ipairs({ self.lobbyMoney, self.lobbyPageMoney }) do
+	for _, item in ipairs({ self.lobbyMoney }) do
 		if item then
 			item.Text = text
 		end
 	end
 end
 
+-- Short message over the lobby ("" clears it): a full lobby, a failed entry, the result of the last match.
 function MainMenu:_lobbyNotice(message)
-	if self.lobbyStatus and not self.pendingTeam then
-		self.lobbyStatus.Text = message
+	if self.hubStatus and not self.pendingTeam then
+		self.hubStatus.Text = message
 	end
 end
 
--- The two team plates are drawn by LobbyView on the floor; this keeps their counts and repaints them.
-function MainMenu:_initPlates()
-	local roster = self.roster or {}
-	self.lobbyCards = {
-		red = { players = roster.red or 0, bots = roster.redBots or 0 },
-		blue = { players = roster.blue or 0, bots = roster.blueBots or 0 },
-	}
-	self:_refreshPlates()
-end
-
-function MainMenu:_refreshPlates()
-	if not (self.lobbyView and self.lobbyView.setPlates) then
-		return
-	end
-	local info = {}
-	for team, entry in pairs(self.lobbyCards or {}) do
-		local style = TEAMS[team]
-		local full = entry.players >= 4 and (entry.bots or 0) == 0
-		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
-		info[team] = {
-			name = style.name,
-			color = style.color,
-			ink = style.ink,
-			text = tostring(entry.players) .. " / 4",
-			hint = self.pendingTeam == team and "ENTRANDO..." or (full and "LLENO" or (replaceBot and "PISA: CAMBIAR BOT" or "PISA PARA UNIRTE")),
-			enabled = not full,
-		}
-	end
-	self.lobbyView:setPlates(info)
-end
-
+-- Puts the lobby on the home page and walks into it. If the room cannot be drawn the plain turf stays.
 function MainMenu:_mountLobby()
 	local lobby = self.options.lobby
+	if not (lobby and self.options.LobbyView) then
+		return false
+	end
 	local ok, failure = pcall(function()
 		local view = self.options.LobbyView.new(self.lobbyHost, {
 			nameOf = self.options.nameOf,
 			cosmeticOf = self.options.cosmeticOf,
-			playerRadius = lobby and lobby.playerRadius,
-			ballRadius = lobby and lobby.ballRadius,
+			playerRadius = lobby.playerRadius,
+			ballRadius = lobby.ballRadius,
 		})
 		self.lobbyView = view
-		self:_initPlates()
-		if lobby then
-			lobby:attachView(view)
+		lobby:attachView(view)
+		lobby.onBeltLevel = function(level)
+			view:setBeltLevel(level)
+		end
+		lobby.onFull = function()
+			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
+		end
+		lobby.onBusy = function()
+			self:_lobbyNotice("")
+		end
+		lobby.onFailed = function()
+			self:_lobbyNotice("No se pudo entrar al lobby. Puedes jugar igualmente.")
 		end
 	end)
 	if not ok then
 		warn("Simple Soccer lobby view failed: " .. tostring(failure))
-		self:_lobbyNotice("No se pudo preparar la sala")
+		return false
 	end
-	return ok
+	lobby:enter()
+	return true
 end
 
 function MainMenu:_unmountLobby()
-	if self.options.lobby then
-		self.options.lobby:detachView()
+	local lobby = self.options.lobby
+	if lobby then
+		lobby.onBeltLevel = nil
+		if lobby:isInside() then
+			lobby:leave()
+		end
+		lobby:detachView()
 	end
 	if self.lobbyView then
 		self.lobbyView:destroy()
 		self.lobbyView = nil
 	end
-	self.lobbyCards = {}
 end
 
 function MainMenu:_buildTeamCard(page, team, x)
@@ -983,23 +921,23 @@ function MainMenu:_applyOrientation()
 	self.short = short
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
 	local gap = short and 6 or 14
-	local lift = short and 30 or 46
-	local dockHeight = short and 66 or 100
+	local lift = short and 26 or 38
+	local dockHeight = short and 44 or 56
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
-		self.playDock.Size = UDim2.fromScale(0.72, 0.1)
+		self.playDock.Size = UDim2.fromScale(0.46, 0.07)
 	else
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
-		self.playDock.Size = UDim2.fromScale(0.3, short and 0.17 or 0.16)
+		self.playDock.Size = UDim2.fromScale(0.18, short and 0.12 or 0.085)
 	end
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
 		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))
 	end
-	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 52 or 68)))
+	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 34 or 44)))
 	if self.shopButton or self.settingsButton then
 		self:_layoutHubHeader(portrait)
 	end
@@ -1013,12 +951,69 @@ function MainMenu:_enterHubPanel()
 	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end
 
--- The home page's own life: the button breathes and the number of players stays current.
-function MainMenu:_animateHome(now)
-	if self.page ~= "home" or not self.playPulse then
+-- The intro texts (title, stripes, players online) are there while the lobby loads; once the player first moves
+-- they fade out over INTRO_FADE seconds, as if the game had finished loading.
+local INTRO_FADE = 2.5
+local INTRO_MOVE = 4 -- world units the disc must travel before the fade starts
+
+function MainMenu:_collectIntro()
+	local list = {}
+	local function add(object, property)
+		table.insert(list, { object = object, property = property, base = object[property] })
+	end
+	local function walk(root)
+		for _, object in ipairs({ root, table.unpack(root:GetDescendants()) }) do
+			if object:IsA("TextLabel") or object:IsA("TextButton") then
+				add(object, "TextTransparency")
+				add(object, "TextStrokeTransparency")
+			elseif object:IsA("UIStroke") then
+				add(object, "Transparency")
+			elseif object:IsA("ImageLabel") then
+				add(object, "ImageTransparency")
+			elseif object:IsA("Frame") then
+				add(object, "BackgroundTransparency")
+			end
+		end
+	end
+	walk(self.panel)
+	walk(self.playersOnline)
+	return list
+end
+
+function MainMenu:_fadeIntro(now)
+	if self.introDone then
 		return
 	end
-	self.playPulse.Scale = 1 + math.sin(now * 2.6) * 0.025
+	local lobby = self.options.lobby
+	local x, y = lobby and lobby.localX, lobby and lobby.localY
+	if not self.introStart then
+		if type(x) ~= "number" or type(y) ~= "number" then
+			return
+		end
+		self.introOrigin = self.introOrigin or { x = x, y = y }
+		if math.abs(x - self.introOrigin.x) + math.abs(y - self.introOrigin.y) < INTRO_MOVE then
+			return
+		end
+		self.introStart = now
+		self.introItems = self:_collectIntro()
+	end
+	local progress = math.clamp((now - self.introStart) / INTRO_FADE, 0, 1)
+	for _, item in ipairs(self.introItems) do
+		item.object[item.property] = item.base + (1 - item.base) * progress
+	end
+	if progress >= 1 then
+		self.introDone = true
+		self.panel.Visible = false
+		self.playersOnline.Visible = false
+	end
+end
+
+-- The number of players stays current.
+function MainMenu:_animateHome(now)
+	if self.page ~= "home" then
+		return
+	end
+	self:_fadeIntro(now)
 	if now >= (self.nextOnlineAt or 0) then
 		self.nextOnlineAt = now + 1
 		local count = #Players:GetPlayers()
@@ -1074,8 +1069,11 @@ function MainMenu.new(options)
 	self.wantReservation = self.rooms ~= nil
 	self:_buildHubHome()
 	self:_buildTeams()
-	self:_buildLobby()
 	self:_applyOrientation()
+	self:_mountLobby()
+	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
+		self:_onKey(input, processed)
+	end))
 	self:_enterHubPanel()
 
 	local function refreshRoster()
@@ -1151,10 +1149,6 @@ function MainMenu:_refreshCards()
 		end
 	end
 	self.backButton.Visible = self.pendingTeam == nil
-	self:_refreshPlates()
-	if self.lobbyStatus and self.pendingTeam then
-		self.lobbyStatus.Text = "RESERVANDO TU PLAZA..."
-	end
 end
 
 function MainMenu:setTheme(theme)
@@ -1169,7 +1163,6 @@ function MainMenu:setTheme(theme)
 		entry.colorState.hover = style.hover
 		entry.colorState.pressed = style.color
 	end
-	self:_refreshPlates()
 	if self.cards then
 		self:_refreshCards()
 	end
@@ -1192,17 +1185,11 @@ function MainMenu:setRoster(red, blue, redBots, blueBots)
 	self.cards.red.players, self.cards.blue.players = red, blue
 	self.cards.red.bots, self.cards.blue.bots = redBots, blueBots
 	self.roster = { red = red, blue = blue, redBots = redBots, blueBots = blueBots }
-	for _, team in ipairs({ "red", "blue" }) do
-		if self.lobbyCards and self.lobbyCards[team] then
-			self.lobbyCards[team].players = team == "red" and red or blue
-			self.lobbyCards[team].bots = team == "red" and redBots or blueBots
-		end
-	end
 	self:_refreshCards()
 end
 
 -- `notice` is shown over the room until something replaces it (e.g. the result of the match just played).
--- Post-match return goes to the 3D Hub, not the retired 2D waiting room.
+-- Post-match return goes to the lobby on the home page.
 function MainMenu:showLobby(notice)
 	if self.closed or self.pendingTeam then return end
 	if self.hubStatus then
@@ -1210,43 +1197,6 @@ function MainMenu:showLobby(notice)
 			and notice or ""
 	end
 	self:showHome()
-end
-
--- LOBBY: slide the waiting room in and join the shared room.
-function MainMenu:openLobby()
-	if self.closed or self.pendingTeam or self.page ~= "home" or not self.lobbyPage or not self.options.lobby then
-		return
-	end
-	if not self:_mountLobby() then
-		return
-	end
-	self.options.lobby:enter()
-	self.page = "lobby"
-	self.pageChangedAt = os.clock()
-	self.lobbyStatus.Text = ""
-	local token = self:_beginPageTransition()
-	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
-	self.lobbyPage.Visible = true
-	self:_tweenPage(self.home, UDim2.fromScale(-0.5, 0.5), token)
-	self:_tweenPage(self.lobbyPage, UDim2.fromScale(0.5, 0.5), token)
-end
-
-function MainMenu:leaveLobby()
-	if self.closed or self.page ~= "lobby" or self.pendingTeam then return end
-	local token = self:_beginPageTransition()
-	self.page = "home"
-	self.pageChangedAt = os.clock()
-	if self.options.lobby then
-		self.options.lobby:leave()
-	end
-	self:_unmountLobby()
-	self.lobbyStatus.Text = ""
-	self:_tweenPage(self.home, UDim2.fromScale(0.5, 0.5), token)
-	self:_tweenPage(self.lobbyPage, UDim2.fromScale(1.5, 0.5), token, function()
-		if self.page ~= "lobby" and self.lobbyPage then
-			self.lobbyPage.Visible = false
-		end
-	end)
 end
 
 -- roomId: the public room whose match is being entered; nil means the default match.
@@ -1302,16 +1252,15 @@ function MainMenu:showHome()
 end
 
 function MainMenu:chooseTeam(team)
-	local entry = self.page == "lobby" and self.lobbyCards[team] or self.cards[team]
+	local entry = self.cards[team]
 	local now = os.clock()
-	if self.closed or (self.page ~= "teams" and self.page ~= "lobby") or self.pendingTeam
+	if self.closed or self.page ~= "teams" or self.pendingTeam
 		or (entry.players >= 4 and (entry.bots or 0) == 0) or now < self.retryAt then
 		return false
 	end
 	self.pendingTeam = team
 	self.pendingSince = now
-	local status = self.page == "lobby" and self.lobbyStatus or self.status
-	status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
+	self.status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
 	self:_refreshCards()
 	self.options.onJoin(team, self.options.getTeamPreference and self.options.getTeamPreference() or "both")
 	return true
@@ -1322,12 +1271,10 @@ function MainMenu:_cancelJoin(message)
 	self.retryAt = os.clock() + RETRY_COOLDOWN
 	self.status.Text = message
 	self:_refreshCards()
-	if self.page == "lobby" and self.lobbyStatus then self.lobbyStatus.Text = message end
 end
 
 function MainMenu:onJoined()
-	local status = self.page == "lobby" and self.lobbyStatus or self.status
-	status.Text = "Entrando a la cancha..."
+	self.status.Text = "Entrando a la cancha..."
 end
 
 function MainMenu:onFull()
@@ -1357,6 +1304,11 @@ function MainMenu:update(dt)
 	local now = os.clock()
 	self:_applyOrientation()
 	self:_animateHome(now)
+	-- Running on the treadmill: no JUGAR button, and E belongs to the belt speed.
+	local running = self:_onTreadmill()
+	if self.playDock.Visible == running then
+		self.playDock.Visible = not running
+	end
 	if self.pendingTeam and now - self.pendingSince > JOIN_TIMEOUT then
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end

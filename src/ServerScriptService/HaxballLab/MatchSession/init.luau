@@ -35,6 +35,7 @@ function MatchSession.new(config)
 	local MatchAudioEvents = deps.MatchAudioEvents
 	local MatchPerformance = deps.MatchPerformance
 	local MatchBotAI = deps.MatchBotAI
+	local ShopCatalog = deps.ShopCatalog
 	local RosterAllocator = deps.RosterAllocator
 	local NetCodec = deps.NetCodec
 	local BallSoundGate = deps.BallSoundGate
@@ -71,6 +72,9 @@ function MatchSession.new(config)
 	local playerUserSlots = {}
 	local slotUserIds = {}
 	local slotBotIds = {}
+	-- Cosmetic ids are tied to bot slots, so round resets do not reroll a bot's accessory.
+	local botCosmeticsBySlot = {}
+	local breakawayAssistStates = {}
 	-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 	local forcedFullTeams = { red = false, blue = false }
 	-- /bot remove (legacy /nobot) disables automatic balancing until an admin explicitly adds bots again.
@@ -192,6 +196,42 @@ function MatchSession.new(config)
 		end
 	end
 
+	local function sendBreakawayAssist(player, active, carrierSlot)
+		publishStadiumEvent("breakawayAssist", {
+			active = active == true,
+			carrierSlot = active and carrierSlot or nil,
+		}, state and state.tick or 0, player)
+	end
+
+	-- Only emit reliable state transitions to the human who actually received extra acceleration.
+	-- The physics core clears this map each tick after applying input and the speed cap.
+	local function syncBreakawayAssistState()
+		local applied = state.coreWorld and state.coreWorld.lastBreakawayAssistApplied or {}
+		local playing = matchState and matchState.phase == "playing"
+		for slot = 1, StadiumProfile2D.PlayerCount do
+			local effect = playing and applied[slot] or nil
+			local active = effect ~= nil and effect.strength > 1e-8
+			local previous = breakawayAssistStates[slot]
+			local userId = slotUserIds[slot]
+			if active then
+				local carrierSlot = effect.carrierId
+				if not previous or previous.carrierSlot ~= carrierSlot or previous.userId ~= userId then
+					if previous and previous.userId and previous.userId ~= userId then
+						local oldPlayer = participants[previous.userId]
+						if oldPlayer then sendBreakawayAssist(oldPlayer, false) end
+					end
+					breakawayAssistStates[slot] = { userId = userId, carrierSlot = carrierSlot }
+					local recipient = userId and participants[userId]
+					if recipient then sendBreakawayAssist(recipient, true, carrierSlot) end
+				end
+			elseif previous then
+				local recipient = previous.userId and participants[previous.userId]
+				if recipient then sendBreakawayAssist(recipient, false) end
+				breakawayAssistStates[slot] = nil
+			end
+		end
+	end
+
 	-- A small read-only picture of the running match for the room browser: positions normalised to the
 	-- stadium bounds (-1..1), score and clock. It carries no input, slot or account data.
 	local function preview()
@@ -225,6 +265,13 @@ function MatchSession.new(config)
 			elapsedMatchTicks = localMatch and localMatch.elapsedTicks or 0,
 			performance = matchPerformance:Snapshot(),
 		}, state.tick, player)
+		local slot = playerUserSlots[player.UserId]
+		local applied = state.coreWorld and state.coreWorld.lastBreakawayAssistApplied
+		local effect = slot and applied and applied[slot]
+		if matchState.phase == "playing" and effect and effect.strength > 1e-8 then
+			breakawayAssistStates[slot] = { userId = player.UserId, carrierSlot = effect.carrierId }
+			sendBreakawayAssist(player, true, effect.carrierId)
+		end
 	end
 
 	local function clearMetrics()
@@ -345,9 +392,11 @@ function MatchSession.new(config)
 			botController:RemoveBot(slot)
 			matchPerformance:UnregisterSlot(slot, botId, true)
 			slotBotIds[slot], slotUserIds[slot] = nil, nil
+			botCosmeticsBySlot[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
 				state.players[slot].isBot = false
+				state.players[slot].cosmetic = nil
 			end
 		end
 		local playerDisc = state.players and state.players[slot]
@@ -409,8 +458,19 @@ function MatchSession.new(config)
 		local botId = nextBotIdentity
 		local team = slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue"
 		local disc = state.players[slot]
+		local existingCosmeticCounts = {}
+		for existingSlot in pairs(slotBotIds) do
+			local cosmeticId = botCosmeticsBySlot[existingSlot]
+			if cosmeticId then
+				existingCosmeticCounts[cosmeticId] = (existingCosmeticCounts[cosmeticId] or 0) + 1
+			end
+		end
+		local cosmeticId = ShopCatalog
+			and ShopCatalog.rollBotCosmetic(math.random, existingCosmeticCounts) or nil
+		botCosmeticsBySlot[slot] = cosmeticId
 		RosterAllocator.deactivate(disc, state.spawnPoints and state.spawnPoints[slot])
 		disc.ownerUserId, disc.enabled, disc.isBot = botId, true, true
+		disc.cosmetic = cosmeticId
 		slotUserIds[slot], slotBotIds[slot] = botId, botId
 		botController:AddBot(slot, team, botId)
 		matchPerformance:RegisterPlayer(botId, "BOT", "BOT", slot, team, true)
@@ -424,9 +484,11 @@ function MatchSession.new(config)
 		botController:RemoveBot(slot)
 		matchPerformance:UnregisterSlot(slot, botId, true)
 		slotBotIds[slot], slotUserIds[slot] = nil, nil
+		botCosmeticsBySlot[slot] = nil
 		if state.players and state.players[slot] then
 			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
 			state.players[slot].isBot = false
+			state.players[slot].cosmetic = nil
 		end
 		clearSlotControl(slot)
 		return true
@@ -581,8 +643,13 @@ function MatchSession.new(config)
 	-- Frees the match slot a human holds (leaving the server or going back to the waiting room).
 	local function releaseMatchSlot(player)
 		local wasMember = participants[player.UserId] ~= nil
-		participants[player.UserId] = nil
 		local slot = playerUserSlots[player.UserId]
+		local assistState = slot and breakawayAssistStates[slot]
+		if assistState then
+			sendBreakawayAssist(player, false)
+			breakawayAssistStates[slot] = nil
+		end
+		participants[player.UserId] = nil
 		if slot then
 			matchPerformance:UnregisterSlot(slot, player.UserId)
 			network:release(slot)
@@ -604,7 +671,7 @@ function MatchSession.new(config)
 	end
 
 	-- Once the final result has been on screen for a moment, everybody goes back to the shared waiting
-	-- room. Nobody is placed in the next match automatically: they pick a team plate there if they want in.
+	-- room. Nobody is placed in the next match automatically: they press JUGAR in the lobby if they want in.
 	local LOBBY_RETURN_TICKS = 360
 	local lobbyReturnAt, lobbyReturnResult = nil, nil
 	local function sendHumansToLobby(result)
@@ -731,6 +798,7 @@ function MatchSession.new(config)
 			})
 			disc.ownerUserId = slotUserIds[slot]
 			disc.isBot = slotBotIds[slot] ~= nil
+			disc.cosmetic = disc.isBot and botCosmeticsBySlot[slot] or nil
 			players[slot] = disc
 			playerCollisionMasks[slot] = disc.collisionMask
 		end
@@ -760,6 +828,7 @@ function MatchSession.new(config)
 		state = new
 		matchPerformance:Reset(buildPerformanceRoster())
 		matchId += 1
+		table.clear(breakawayAssistStates)
 		-- Control request timestamps use match ticks, which start over here.
 		table.clear(controlRequests)
 		localMatch = new.coreWorld and LocalMatch2D.attach(new, {
@@ -962,6 +1031,7 @@ function MatchSession.new(config)
 					team = disc.team,
 					ownerUserId = disc.ownerUserId,
 					isBot = slotBotIds[slot] ~= nil,
+					cosmetic = slotBotIds[slot] and botCosmeticsBySlot[slot] or nil,
 					x = disc.x,
 					y = disc.y,
 					vx = disc.vx,
@@ -1565,6 +1635,7 @@ function MatchSession.new(config)
 					lastAppliedMasks[slot] = NetCodec.mask(input.x, input.y, input.kick)
 				end
 				network:epoch(matchId, localMatch.round, state.tick)
+				syncBreakawayAssistState()
 				publishMatchAudio(result)
 				local restarted = false
 				for _, ruleEvent in ipairs(result.ruleEvents or {}) do

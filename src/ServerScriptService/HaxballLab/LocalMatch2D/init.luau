@@ -112,6 +112,9 @@ function Match:_resetRound(team)
 	stop(s)
 	self.round += 1
 	m.lastTouch = nil
+	s.coreWorld.lastTouch = nil
+	table.clear(s.coreWorld.lastBreakawayAssistApplied)
+	s.coreWorld.lastBreakawayAssist = nil
 	m.phase, m.remainingTicks = "kickoff", self.kickoffTicks
 	KickoffTimer.Start(m, team)
 	-- A kick held across a reset must be released; movement remains an input state.
@@ -124,11 +127,14 @@ function Match:_resetRound(team)
 end
 -- Ends the match now. winner == nil is a draw.
 function Match:_finish(winner, reason, event)
-	local m = self.match
+	local s, m = self.state, self.match
 	m.phase, m.remainingTicks, m.kickoffTeam = "finished", self.endRules and self.endRules.restartTicks or 0, nil
 	m.winner = winner
 	m.endReason = reason
 	m.lastTouch = nil
+	s.coreWorld.lastTouch = nil
+	table.clear(s.coreWorld.lastBreakawayAssistApplied)
+	s.coreWorld.lastBreakawayAssist = nil
 	self.finishedTicks = 0
 	stop(self.state)
 	self:_setIntermission(true)

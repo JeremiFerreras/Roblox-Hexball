@@ -11,8 +11,10 @@ local function check(name, condition, detail)
 	print("PASS " .. name .. (detail and (" — " .. detail) or ""))
 end
 
-local function newAI()
-	return BotAI.new(Profile, { analyticTrajectory = true })
+-- Keep legacy keeper coverage explicit; production BotAI.new defaults to keeperless play.
+local function newAI(options)
+	local useKeeper = options == nil or options.useKeeper ~= false
+	return BotAI.new(Profile, { analyticTrajectory = true, useKeeper = useKeeper })
 end
 
 local function frame(players, ball, tick)
@@ -329,6 +331,38 @@ do
 		"first movement tick " .. tostring(firstMovingTick))
 end
 
+-- The configured vision delay is 3 ticks (50 ms at 60 Hz); command delivery remains 2 ticks.
+-- Verify the source observation is exactly 3 ticks old and the queued input still applies 2 ticks later.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	ai.nextTeamThink = 5 -- make the observation boundary deterministic
+	local observedTick
+	ai.decide = function(_, observedFrame)
+		observedTick = observedFrame.tick
+		return { x = 1, y = 0, kick = false }
+	end
+	local state = {
+		tick = 0,
+		score = { red = 0, blue = 0 },
+		ball = { x = 0, y = 0, vx = 0, vy = 0, radius = 10, enabled = true },
+		players = { [5] = disc(5, "blue", 120, 0, true) },
+	}
+	local appliedTick
+	for tick = 1, 7 do
+		state.tick = tick
+		local input = ai:Step(state, tick, { phase = "playing" })[5]
+		if input.x ~= 0 then
+			appliedTick = tick
+			break
+		end
+	end
+	check("latency: vision observes the frame exactly 3 ticks behind", observedTick == 2,
+		"decision at tick 5 used observation tick " .. tostring(observedTick))
+	check("latency: command delay remains exactly 2 ticks", appliedTick == 7,
+		"input applied at tick " .. tostring(appliedTick))
+end
+
 -- Expired delayed frames are recycled only after they leave the observation window.
 do
 	local ai = newAI()
@@ -461,6 +495,492 @@ do
 	local empty = ai:Step(f, 3, { phase = "playing" }, scratch)
 	check("performance: reused bot result map clears slots after bot removal",
 		empty == scratch and next(empty) == nil)
+end
+
+-- Latency compensation: the bot acts on the estimated state when its order arrives.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local bot = ai.bots[5]
+	local me = disc(5, "blue", 0, 0, true)
+	me.vx = 2
+	local rival = disc(1, "red", 100, 0, false)
+	rival.vx = -2
+	local f = frame({ [5] = me, [1] = rival }, { x = 0, y = 50, vx = 3, vy = 0 }, 40)
+	ai:prepareFrame(f)
+	local view = ai:lagView(f, bot)
+	check("latency: own position is advanced across 5 ticks to command arrival",
+		view.players[5].x > 8.8 and view.players[5].x < 9.6,
+		string.format("x=%.1f", view.players[5].x))
+	check("latency: other players coast forward with damping for 5 ticks",
+		view.players[1].x < 91.5 and view.players[1].x > 90,
+		string.format("x=%.1f", view.players[1].x))
+	check("latency: ball forecast advances 5 ticks to command arrival",
+		view.ball.x > 14.5 and view.ball.x < 14.9,
+		string.format("x=%.1f", view.ball.x))
+	check("latency: predicted plans use projected player positions",
+		view.plans.blue.members[1].x == view.players[5].x
+			and view.plans.blue.opponents[1].x == view.players[1].x)
+	check("latency: shared observation is not mutated",
+		f.tick == 40 and f.ball.x == 0 and f.players[5].x == 0)
+	check("latency: 3-tick vision plus 2-tick command delay is projected",
+		view.tick == 40 + 5 and view.observationTick == 40)
+end
+
+-- A defender next to the ball can tackle immediately instead of orbiting to line up a shot.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -5, 12, true)
+	local normal = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }), me, ai.bots[1], 370, 0)
+
+	local ai2 = newAI()
+	ai2:AddBot(1, "red", -1)
+	local me2 = disc(1, "red", -5, 12, true)
+	local tackle = ai2:approachBall(frame({ [1] = me2 }, { x = 0, y = 0 }), me2, ai2.bots[1], 370, 0, "tackle")
+	check("tackle: a nearby defender touches the ball immediately",
+		normal.kick == false and tackle.kick == true)
+
+	local ai3 = newAI()
+	ai3:AddBot(1, "red", -1)
+	local ahead = disc(1, "red", 10, 4, true)
+	local safe = ai3:approachBall(frame({ [1] = ahead }, { x = 0, y = 0 }), ahead, ai3.bots[1], 370, 0, "tackle")
+	check("tackle: never kicks from a position that sends the ball toward its own goal",
+		safe.kick == false)
+end
+
+-- Carry runs through the ball without kicking it; the collision moves the ball forward.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -26, 0, true)
+	local normal = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }), me, ai.bots[1], 370, 0)
+
+	local ai2 = newAI()
+	ai2:AddBot(1, "red", -1)
+	local me2 = disc(1, "red", -26, 0, true)
+	local carry = ai2:approachBall(frame({ [1] = me2 }, { x = 0, y = 0 }), me2, ai2.bots[1], 370, 0, "carry")
+	check("carry: open-space dribbling uses collision rather than a long kick",
+		normal.kick == true and carry.kick == false and carry.x > 0.5,
+		string.format("normal=%s carry=%s x=%.2f",
+			tostring(normal.kick), tostring(carry.kick), carry.x))
+end
+
+-- Marks persist through short rival movement swaps, then are reassigned by proximity.
+do
+	local ai = newAI()
+	local coverBots = { { slot = 1, x = -100, y = 0 }, { slot = 2, x = -100, y = 50 } }
+	local opponents = { { slot = 5, x = 0, y = 0 }, { slot = 6, x = 0, y = 50 } }
+	local sticky = {}
+	local first = ai:assignMarks(sticky, coverBots, opponents, 10)
+	opponents[1].y, opponents[2].y = 50, 0
+	local second = ai:assignMarks(sticky, coverBots, opponents, 20)
+	check("marking: assignments do not flip when opponents cross",
+		first[1].slot == 5 and first[2].slot == 6
+			and second[1].slot == 5 and second[2].slot == 6)
+	local third = ai:assignMarks(sticky, coverBots, opponents, 60)
+	check("marking: assignments can be recalculated after their hold window",
+		third[1].slot == 6 and third[2].slot == 5)
+end
+
+-- The goalkeeper steps forward only when an opponent carries the ball toward the goal.
+do
+	local ai = newAI()
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local keeper = disc(2, "red", -340, 0, true)
+	local f = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = keeper,
+		[5] = disc(5, "blue", -230, 0, false),
+	}, { x = -215, y = 0 })
+	ai:prepareFrame(f)
+	local x = ai:keeperSpot(f, keeper, 1)
+	check("keeper: advances to narrow the angle on a nearby rival carrier",
+		x > -318, string.format("x=%.1f", x))
+
+	local loose = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = keeper,
+		[5] = disc(5, "blue", -230, 0, false),
+	}, { x = -215, y = 0 })
+	ai:prepareFrame(loose)
+	loose.possessionTeam = nil
+	loose.carrier = nil
+	loose.plans.red.possessionTeam = nil
+	local fallbackX = ai:keeperSpot(loose, keeper, 1)
+	check("keeper: keeps its normal depth when the ball is not carried by a rival",
+		fallbackX <= -325)
+end
+
+-- The bot output is constrained to the same eight digital directions as NetCodec.
+do
+	local ai = newAI()
+	ai:AddBot(5, "blue", -5)
+	local state = {
+		tick = 0,
+		score = { red = 0, blue = 0 },
+		ball = { x = 0, y = 90, vx = 0, vy = 0, radius = 10, enabled = true },
+		players = {
+			[1] = disc(1, "red", 390, 160, false),
+			[2] = disc(2, "red", 390, 165, false),
+			[3] = disc(3, "red", 390, 170, false),
+			[4] = disc(4, "red", 390, 175, false),
+			[5] = disc(5, "blue", 300, 0, true),
+		},
+	}
+	local allDigital, moved = true, false
+	for tick = 1, 40 do
+		state.tick = tick
+		local input = ai:Step(state, tick, { phase = "playing" })[5]
+		local legalX = input.x == -1 or input.x == 0 or input.x == 1
+		local legalY = input.y == -1 or input.y == 0 or input.y == 1
+		if not (legalX and legalY) then allDigital = false end
+		if input.x ~= 0 or input.y ~= 0 then moved = true end
+	end
+	check("input: every bot command is legal for the eight-direction wire format", allDigital and moved)
+end
+
+-- Pressure increases the bot's aiming error without changing its physical movement.
+do
+	local quietAI, pressedAI = newAI(), newAI()
+	quietAI:AddBot(5, "blue", -5)
+	pressedAI:AddBot(5, "blue", -5)
+	quietAI.bots[5].rivalGap = 200
+	pressedAI.bots[5].rivalGap = 0
+	local quietError = quietAI:aimError(quietAI.bots[5], 1)
+	local pressedError = pressedAI:aimError(pressedAI.bots[5], 1)
+	check("aiming: close pressure increases the error envelope",
+		math.abs(pressedError) > math.abs(quietError))
+end
+
+-- Keeperless team shape: production defaults to a libero-led back line, not a fixed goalkeeper.
+do
+	local production = BotAI.new(Profile, { analyticTrajectory = true })
+	check("team shape: production defaults to no dedicated goalkeeper", production.useKeeper == false)
+end
+
+local function teamShapeFrame(tick, score, ball)
+	local f = frame({
+		[1] = disc(1, "red", -265, -24, true),
+		[2] = disc(2, "red", -125, 58, true),
+		[3] = disc(3, "red", -75, -62, true),
+		[4] = disc(4, "red", 122, 0, true),
+		[5] = disc(5, "blue", 250, 26, false),
+		[6] = disc(6, "blue", 280, -42, false),
+	}, ball or { x = 105, y = 0 }, tick)
+	f.score = score or { red = 0, blue = 0 }
+	return f
+end
+
+-- Four bots form a diamond with one deep libero, two midfielders and one forward.
+do
+	local ai = newAI({ useKeeper = false })
+	for slot = 1, 4 do
+		ai:AddBot(slot, "red", -slot)
+	end
+	local f = teamShapeFrame(30)
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local counts = { libero = 0, medio = 0, delantero = 0 }
+	for _, entry in pairs(plan.shape.members) do
+		counts[entry.role] += 1
+	end
+	check("team shape: four bots use a 1-2-1 diamond without a keeper",
+		plan.keeperSlot == nil and plan.shape.formation == "rombo"
+			and counts.libero == 1 and counts.medio == 2 and counts.delantero == 1,
+		string.format("l=%d m=%d d=%d", counts.libero, counts.medio, counts.delantero))
+	local spots, minimumGap = {}, math.huge
+	for _, spot in pairs(plan.shape.spots) do
+		table.insert(spots, spot)
+	end
+	for i = 1, #spots do
+		for j = i + 1, #spots do
+			minimumGap = math.min(minimumGap,
+				math.sqrt((spots[i].x - spots[j].x)^2 + (spots[i].y - spots[j].y)^2))
+		end
+	end
+	check("team shape: free bots receive distinct support spots",
+		#spots >= 2 and minimumGap >= 55, string.format("%d spots, closest %.1f", #spots, minimumGap))
+
+	-- Crossing in the midfield must not make the same bots swap jobs every think.
+	local rolesBefore = {}
+	for slot, entry in pairs(plan.shape.members) do
+		rolesBefore[slot] = entry.role
+	end
+	local crossed = teamShapeFrame(36)
+	crossed.players[2].x, crossed.players[3].x = 15, -115
+	ai:prepareFrame(crossed)
+	local stable = true
+	for slot, role in pairs(rolesBefore) do
+		if crossed.plans.red.shape.members[slot].role ~= role then
+			stable = false
+		end
+	end
+	check("team shape: role identity stays stable through brief position crossings", stable)
+
+	-- When a sub-role expires it changes, but never immediately repeats itself.
+	local member = ai.teamState.red.shape.members[1]
+	local previousSub = member.sub
+	member.subUntil = 50
+	local rotated = teamShapeFrame(60)
+	ai:prepareFrame(rotated)
+	local nextSub = ai.teamState.red.shape.members[1].sub
+	check("team shape: expired sub-roles rotate without repeating the previous one",
+		nextSub ~= previousSub, tostring(previousSub) .. " -> " .. tostring(nextSub))
+end
+
+-- Formation changes need a sustained tactical reason: a team that is two goals down
+-- stretches into a pyramid, but the switch is confirmed instead of flipping instantly.
+do
+	local ai = newAI({ useKeeper = false })
+	for slot = 1, 4 do
+		ai:AddBot(slot, "red", -slot)
+	end
+	local initial = teamShapeFrame(30, { red = 0, blue = 2 })
+	ai:prepareFrame(initial)
+	local shape = ai.teamState.red.shape
+	shape.formationLockUntil = 0
+	shape.nextFormationCheck = 700
+	local first = teamShapeFrame(700, { red = 0, blue = 2 })
+	ai:prepareFrame(first)
+	local held = shape.formation == "rombo" and shape.formationCandidate == "piramide"
+	local second = teamShapeFrame(880, { red = 0, blue = 2 })
+	ai:prepareFrame(second)
+	check("team shape: a trailing team confirms an attacking formation before switching",
+		held and shape.formation == "piramide", tostring(shape.formation))
+end
+
+local function testDistance(x, y)
+	return math.sqrt(x * x + y * y)
+end
+
+-- Off-ball movement controls a region and only repositions for a meaningful opportunity.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local me = disc(2, "red", 0, 0, true)
+	local carrier = disc(1, "red", -120, 0, true)
+	local f = frame({ [1] = carrier, [2] = me, [5] = disc(5, "blue", -45, 0, false) }, { x = -100, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = 0, y = 0, radius = 48 }
+	local target = ai:opportunityTarget(f, me, ai.bots[2], 1, carrier, zone, "attack")
+	check("zones: selected point stays inside the support region",
+		testDistance(target.x - zone.x, target.y - zone.y) <= zone.radius + 1)
+	check("zones: a blocked lane moves the bot to a better part of its region",
+		testDistance(target.x - me.x, target.y - me.y) > 8)
+
+	local open = frame({ [1] = carrier, [2] = me, [5] = disc(5, "blue", 250, 130, false) },
+		{ x = -100, y = 0 })
+	ai:prepareFrame(open)
+	local held = ai:opportunityTarget(open, me, ai.bots[2], 1, carrier, zone, "attack")
+	check("zones: useful occupancy is retained instead of chasing a minor improvement",
+		testDistance(held.x - me.x, held.y - me.y) < 1)
+end
+
+-- Pass choice estimates ball travel and the receiver's arrival pocket.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local passer = disc(1, "red", -25, 0, true)
+	local receiver = disc(2, "red", 120, 0, true)
+	receiver.vx, receiver.vy = 1.1, 0.2
+	local open = frame({
+		[1] = passer, [2] = receiver,
+		[5] = disc(5, "blue", 300, 120, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}, { x = 0, y = 0 })
+	local pass, score = ai:findPass(open, passer, { passer, receiver }, 1)
+	check("passing: flight time uses kick speed and ball damping",
+		pass ~= nil and pass.travelTicks > 6 and pass.travelTicks <= 96,
+		tostring(pass and pass.travelTicks))
+	check("passing: moving receiver is led into their projected position",
+		pass ~= nil and pass.targetX > receiver.x + 5,
+		string.format("%.1f -> %.1f", receiver.x, pass and pass.targetX or 0))
+	local blocked = frame({
+		[1] = passer, [2] = receiver,
+		[5] = disc(5, "blue", 34, 5, false),
+		[6] = disc(6, "blue", 280, -120, false),
+	}, { x = 0, y = 0 })
+	local blockedPass, blockedScore = ai:findPass(blocked, passer, { passer, receiver }, 1)
+	check("passing: an opponent entering the route reduces pass value",
+		blockedPass ~= nil and score ~= nil and blockedScore < score - 8,
+		string.format("open %.1f / blocked %.1f", score or -1, blockedScore or -1))
+end
+
+-- A human is helped when they move into a good receiving pocket, not just because they are human.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local passer = disc(1, "red", -25, 0, true)
+	local human = disc(3, "red", 120, 0, false)
+	local botReceiver = disc(2, "red", 120, 0, true)
+	local rivals = {
+		[1] = passer,
+		[2] = botReceiver,
+		[3] = human,
+		[5] = disc(5, "blue", 300, 130, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}
+	local stationary = frame(rivals, { x = 0, y = 0 })
+	local humanPass, humanScore = ai:findPass(stationary, passer, { passer, human }, 1)
+	local botPass, botScore = ai:findPass(stationary, passer, { passer, botReceiver }, 1)
+	check("human passing: a stationary human gets only a small preference in a clear pocket",
+		humanPass ~= nil and botPass ~= nil
+			and humanScore - botScore >= 1.5 and humanScore - botScore <= 2.5)
+	human.vx, human.vy = -0.8, 0
+	local moving = frame(rivals, { x = 0, y = 0 })
+	local movingPass, movingScore = ai:findPass(moving, passer, { passer, human }, 1)
+	local controlPasser = disc(1, "red", -25, 0, true)
+	local controlReceiver = disc(2, "red", 120, 0, true)
+	controlReceiver.vx = -0.8
+	local botControl = frame({
+		[1] = controlPasser, [2] = controlReceiver,
+		[5] = disc(5, "blue", 300, 130, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}, { x = 0, y = 0 })
+	local controlPass, controlScore = ai:findPass(botControl, controlPasser,
+		{ controlPasser, controlReceiver }, 1)
+	check("human passing: an active human run gets more help than an identical bot run",
+		movingPass ~= nil and controlPass ~= nil and movingScore > controlScore + 4.5)
+end
+
+-- A receiver gets a shared team plan and starts moving before the pass leaves the foot.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	ai.bots[1].attackIntent = {
+		kind = "pass", receiverSlot = 2, sourceX = -80, sourceY = 0,
+		targetX = 100, targetY = 30, score = 70,
+	}
+	ai.bots[1].attackIntentUntil = 150
+	local f = frame({
+		[1] = disc(1, "red", -65, 0, true),
+		[2] = disc(2, "red", 80, -80, true),
+		[5] = disc(5, "blue", 260, 120, false),
+	}, { x = -55, y = 0, vx = 3, vy = 0 })
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local input = ai:decide(f, ai.bots[2])
+	check("teamplay: planned pass receiver is assigned before the kick",
+		plan.passPlan ~= nil and plan.passPlan.receiverSlot == 2 and not plan.passPlan.inFlight)
+	check("teamplay: receiver moves into the planned reception zone",
+		ai.bots[2].role == "offer" and input.y > 0,
+		string.format("%s: %.2f,%.2f", tostring(ai.bots[2].role), input.x, input.y))
+end
+
+-- Human cooperation is situational, not a permanent role or unconditional ball priority.
+do
+	local idleAI = newAI({ useKeeper = false })
+	idleAI:AddBot(2, "red", -2)
+	local idleFrame = frame({
+		[1] = disc(1, "red", 48, 0, false),
+		[2] = disc(2, "red", 105, 0, true),
+		[5] = disc(5, "blue", 300, 100, false),
+	}, { x = 0, y = 0 })
+	idleAI:prepareFrame(idleFrame)
+	check("human freedom: an idle human outside touch range does not make the bot surrender the loose-ball press",
+		idleFrame.plans.red.humanHasPriority == false and idleFrame.plans.red.pressSlot == 2)
+
+	local movingAI = newAI({ useKeeper = false })
+	movingAI:AddBot(2, "red", -2)
+	local movingHuman = disc(1, "red", 72, 0, false)
+	movingHuman.vx = -1.4
+	local movingFrame = frame({
+		[1] = movingHuman,
+		[2] = disc(2, "red", 110, 35, true),
+		[5] = disc(5, "blue", 300, 100, false),
+	}, { x = 0, y = 0 })
+	movingAI:prepareFrame(movingFrame)
+	check("human freedom: a human actively moving toward the ball may take priority",
+		movingFrame.plans.red.humanHasPriority == true
+			and movingFrame.plans.red.humanFocusMode == "press")
+end
+
+-- Teams with one, two or three bots still give a human one adaptive support outlet.
+do
+	for botCount = 1, 3 do
+		local ai = newAI({ useKeeper = false })
+		local botSlots = {}
+		for index = 1, botCount do
+			local slot = index + 1
+			ai:AddBot(slot, "red", -slot)
+			table.insert(botSlots, slot)
+		end
+		local human = disc(1, "red", -20, 0, false)
+		local f = frame({
+			[1] = human,
+			[2] = botCount >= 1 and disc(2, "red", -105, 60, true) or nil,
+			[3] = botCount >= 2 and disc(3, "red", -180, -50, true) or nil,
+			[4] = botCount >= 3 and disc(4, "red", -260, 45, true) or nil,
+			[5] = disc(5, "blue", 180, 110, false),
+			[6] = disc(6, "blue", 240, -110, false),
+		}, { x = -12, y = 4 })
+		ai:prepareFrame(f)
+		local plan = f.plans.red
+		check(string.format("human support: %d bots designate exactly one flexible outlet", botCount),
+			plan.humanFocusMode == "carry" and plan.humanSupportSlot ~= nil
+				and plan.humanSupportTarget ~= nil)
+		local supportSlot = plan.humanSupportSlot
+		local input = ai:decide(f, ai.bots[supportSlot])
+		local outlet = ai.bots[supportSlot].lastZoneTarget
+		local outletOffset = outlet and testDistance(outlet.x - plan.humanFocus.x,
+			outlet.y - plan.humanFocus.y) or 0
+		local withinZone = outlet and testDistance(outlet.x - outlet.centerX,
+			outlet.y - outlet.centerY) <= outlet.radius + 1
+		check(string.format("human support: %d bots occupy a useful outlet without crowding the human", botCount),
+			ai.bots[supportSlot].role == "human-outlet" and outletOffset >= 60 and withinZone)
+		if botCount >= 2 then
+			local otherBotsKeepShape = 0
+			for _, slot in ipairs(botSlots) do
+				if slot ~= supportSlot and plan.shape and plan.shape.spots[slot] then
+					otherBotsKeepShape += 1
+				end
+			end
+			check(string.format("human support: %d bots leave the remaining teammates in separate shape zones", botCount),
+				otherBotsKeepShape == botCount - 1)
+		end
+	end
+end
+
+-- Passing threshold is contextual: pressure creates an early outlet, while an unpressured
+-- carrier can keep the ball briefly and a longer hold increases the wish to pass.
+do
+	local function configure(ai, rivalX, heldTicks, score)
+		local carrier = disc(1, "red", -20, 0, true)
+		local receiver = disc(2, "red", 120, 35, true)
+		local rival = disc(5, "blue", rivalX, 0, false)
+		local f = frame({ [1] = carrier, [2] = receiver, [5] = rival }, { x = 0, y = 0 }, 100)
+		local bot = ai.bots[1]
+		bot.possessionSince = f.tick - heldTicks
+		ai.selectShot = function()
+			return 0, 0, 0, Profile.Goals.rightX
+		end
+		ai.findPass = function()
+			return { x = receiver.x, y = receiver.y, receiverSlot = 2, isBot = true }, score
+		end
+		ai.approachBall = function()
+			return { x = 0, y = 0, kick = false }
+		end
+		ai:attack(f, carrier, bot, 1, { carrier, receiver }, { rival })
+		return bot.attackIntent and bot.attackIntent.kind
+	end
+	local pressuredAI = newAI({ useKeeper = false })
+	pressuredAI:AddBot(1, "red", -1)
+	local pressured = configure(pressuredAI, 50, 20, 32)
+	local calmAI = newAI({ useKeeper = false })
+	calmAI:AddBot(1, "red", -1)
+	local calm = configure(calmAI, 150, 20, 32)
+	local heldAI = newAI({ useKeeper = false })
+	heldAI:AddBot(1, "red", -1)
+	local held = configure(heldAI, 150, 55, 36)
+	check("team play: nearby pressure opens an earlier passing option", pressured == "pass")
+	check("team play: the same marginal pass is not forced without pressure", calm ~= "pass")
+	check("team play: holding possession longer makes a good outlet more attractive", held == "pass")
 end
 
 print(string.format("PASS %d match bot checks", passed))

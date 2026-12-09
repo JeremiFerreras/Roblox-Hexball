@@ -99,7 +99,15 @@ class Painter:
         ix, iy = math.floor(x), math.floor(y)
         if ix > canvas.width or iy > canvas.height or x + w < 0 or y + h < 0:
             return
-        w, h = min(w, canvas.width * 3), min(h, canvas.height * 3)
+        if w > canvas.width * 3 or h > canvas.height * 3:
+            # A frame much larger than the picture (the lobby floor is the whole room): keep the part that can be
+            # seen, with a margin, instead of cutting it from its top-left corner.
+            left, top = max(x, -8), max(y, -8)
+            right, bottom = min(x + w, canvas.width + 8), min(y + h, canvas.height + 8)
+            if right <= left or bottom <= top:
+                return
+            x, y, w, h = left, top, right - left, bottom - top
+            ix, iy = math.floor(x), math.floor(y)
         mask = self.mask(w, h, node.get("corner", 0), x - ix, y - iy)
         alpha = 1 - node.get("bgt", 0)
         gradient = node.get("gradient")

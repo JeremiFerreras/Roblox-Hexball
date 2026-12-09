@@ -38,12 +38,19 @@ local ballGate = BallSoundGate.new()
 -- UserId -> Player for everyone inside the room: the only recipients of lobby traffic.
 local participants = {}
 local lastRequest = {}
+local lastBeltRequest = {} -- UserId -> os.clock of the last treadmill speed request
 local stepDt = 1 / Profile.Simulation.tickRate.value
 local accumulator = 0
 local MAX_CATCH_UP = 8
 -- LabServer clears this during intermission so match participants can enter the shared waiting room.
 -- It is restored when the next kickoff begins, which removes them from the room again.
 local IN_MATCH = "SimpleSoccerInMatch"
+
+local function sendToRoom(remote, ...)
+	for _, player in participants do
+		remote:FireClient(player, ...)
+	end
+end
 
 local function ackOf(slot)
 	local queue = network.queues[slot]
@@ -58,6 +65,7 @@ local function leave(player, reason)
 	local slot = room:leave(player.UserId)
 	participants[player.UserId] = nil
 	lastRequest[player.UserId] = nil
+	lastBeltRequest[player.UserId] = nil
 	if slot then
 		network:release(slot)
 		-- Owners changed: the next publish sends everyone the reliable roster again.
@@ -78,7 +86,20 @@ local function throttled(player)
 	return false
 end
 
-controlRemote.OnServerEvent:Connect(function(player, kind)
+controlRemote.OnServerEvent:Connect(function(player, kind, value)
+	if kind == "belt" then
+		-- E / Q on the treadmill: +1 or -1 level, only from a runner standing on it, at most ~12 per second.
+		local now = os.clock()
+		if value ~= 1 and value ~= -1 or now - (lastBeltRequest[player.UserId] or -1) < 0.08 then
+			return
+		end
+		lastBeltRequest[player.UserId] = now
+		local level = room:changeBelt(player.UserId, value)
+		if level then
+			sendToRoom(controlRemote, "belt", level)
+		end
+		return
+	end
 	if kind == "enter" then
 		if throttled(player) then
 			return
@@ -100,6 +121,7 @@ controlRemote.OnServerEvent:Connect(function(player, kind)
 			network.lastControlKey = nil
 		end
 		controlRemote:FireClient(player, "entered", slot)
+		controlRemote:FireClient(player, "belt", room.beltLevel)
 		sendReliable(player)
 	elseif kind == "leave" then
 		if room:slotOf(player.UserId) then
@@ -135,12 +157,6 @@ end
 Players.PlayerAdded:Connect(watch)
 for _, player in Players:GetPlayers() do
 	watch(player)
-end
-
-local function sendToRoom(remote, ...)
-	for _, player in participants do
-		remote:FireClient(player, ...)
-	end
 end
 
 -- Ball sounds reuse the stadium cue channel and the same audibility gate as the match.
@@ -183,12 +199,8 @@ RunService.Heartbeat:Connect(function(dt)
 		local inputs = network:consume(room.world.tick + 1)
 		local result = room:step(inputs)
 		publishBallSounds(result)
-		-- Stepping on a team plate asks that player's client to join the match on that side.
-		for _, plate in ipairs(result.plates) do
-			local player = participants[plate.userId]
-			if player and player:GetAttribute(IN_MATCH) ~= true then
-				controlRemote:FireClient(player, "plate", plate.team)
-			end
+		if result.beltLevel then
+			sendToRoom(controlRemote, "belt", result.beltLevel)
 		end
 	end
 	if iterations >= MAX_CATCH_UP and accumulator >= stepDt then

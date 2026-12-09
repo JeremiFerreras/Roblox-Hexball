@@ -23,9 +23,6 @@ on:
       - "src/ReplicatedStorage/HaxballLab/ShowcasePhysics/**"
       - "tools/showcase_seal.*"
       - "src/ReplicatedStorage/HaxballLab/MainMenu/**"
-      - "src/ReplicatedStorage/HaxballLab/HubPresentation/**"
-      - "src/ServerScriptService/HaxballLab/HubWorld/**"
-      - "src/ServerScriptService/HaxballLab/HubServer/**"
       - "src/Players/instance.json"
       - "src/ReplicatedStorage/HaxballLab/PredictionLab2D/**"
       - "src/ReplicatedStorage/HaxballLab/SnapshotBuffer/**"
@@ -156,9 +153,6 @@ jobs:
           match = Path("src/ServerScriptService/HaxballLab/LocalMatch2D/init.luau").read_text()
           profile_rules = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
           renderer = Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
-          hub_world = Path("src/ServerScriptService/HaxballLab/HubWorld/init.luau").read_text()
-          hub_server = Path("src/ServerScriptService/HaxballLab/HubServer/init.server.luau").read_text()
-          hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
           players_config = json.loads(Path("src/Players/instance.json").read_text())
           lighting_config = json.loads(Path("src/Lighting/instance.json").read_text())
           lighting_properties = next(field["children"] for field in lighting_config["fields"] if field["tag"] == "Properties")
@@ -210,22 +204,23 @@ jobs:
           assert 'controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "showTeams" in main_menu and "options.Preview" not in main_menu, "the home page no longer runs the demo; the shop does"
-          assert 'button(home, "LobbyButton"' in main_menu and 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
-          assert 'self:openLobby()' in main_menu and '"LobbyPage"' in main_menu and "self:_buildLobby()" in main_menu
-          assert 'self.page == "lobby" and self.lobbyCards[team]' in main_menu
+          assert 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
+          # The 2D lobby is the home page: JUGAR (button or E) leaves it, E/Q drive the treadmill; no LOBBY page or plates.
+          assert '"LobbyRoomHost"' in main_menu and "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
+          assert "Enum.KeyCode.Q" in main_menu and "requestBelt" in main_menu and "_onTreadmill" in main_menu
+          assert "LobbyButton" not in main_menu and "LobbyPage" not in main_menu and "openLobby" not in main_menu and "Plates" not in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
           assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
-          # Joining is done by stepping on a team plate in the room (no join buttons); the match sends everybody back there.
-          assert '"RedLobbyPlate"' in lobby_view or 'RedLobbyPlate' in lobby_view
-          assert 'BlueLobbyPlate' in lobby_view and 'setPlates' in lobby_view and "_buildLobbyCards" not in main_menu
-          assert "_refreshPlates" in main_menu and "client.onPlate = function(team)" in client
-          assert '"plate", plate.team' in lobby_server and "PlateDwellTicks" in Path("src/ServerScriptService/HaxballLab/LobbyRoom/init.luau").read_text()
+          # The lobby has things to do: a treadmill (ten speeds), a statue and a practice court. Team plates are gone: JUGAR leads to the rooms.
+          assert '"TreadmillBelt"' in lobby_view and '"StatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
+          assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
+          assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server
           assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server
           assert 'kind == "matchLeft"' in client and "returnToLobby" in client and "mainMenu:showLobby(notice)" in client
           # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
-          assert "self:_mountLobby()" in main_menu and "options.lobby:enter()" in main_menu and "leaveLobby" in main_menu
+          assert "self:_mountLobby()" in main_menu and "lobby:enter()" in main_menu and "lobby:leave()" in main_menu
           assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client
           assert 'SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")' in server
           assert 'participant:SetAttribute("SimpleSoccerInMatch", not isIntermission)' in server
@@ -272,7 +267,7 @@ jobs:
           assert 'DataStoreService:GetDataStore("SimpleSoccerWallet_v1")' in server
           assert 'if event.kind == "matchFinished" then' in server and "awardMatchMoney(result)" in server
           assert "recentTransactions" in server and "UpdateAsync" in server
-          assert 'label(page, "LobbyMoney"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
+          assert 'label(home, "HubWallet"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
           assert 'Name = "LobbyWalletBalance"' in client and "lobbyWalletLabel.Parent = lobbyGui" in client
           assert "player = player," in client
           # The client must wait until the server's authoritative join handler is ready.
@@ -297,20 +292,13 @@ jobs:
           player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
           assert player_values.get("MaxPlayersInternal") == "28"
           assert player_values.get("PreferredPlayersInternal") == "28"
-          assert "player:LoadCharacterAsync()" in hub_server
-          assert "LoadCharacterWithAvatarRulesAsync" not in hub_server
-          assert "HumanoidRootPart" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
           # LightingStyle and PrioritizeLightingQuality are serialized in the place, not assigned
           # by runtime Luau (Roblox guards these writes with PluginOrOpenCloud).
           assert lighting_values.get("LightingStyle") == "0", "Lighting must be authored as Realistic in Studio"
           assert lighting_values.get("PrioritizeLightingQuality") == "true"
-          assert "Lighting.LightingStyle =" not in hub_world
-          assert "Lighting.PrioritizeLightingQuality =" not in hub_world
-          assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
-          assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
           menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_buildLobby()" in menu_constructor, "the returned lobby page must be constructed with the Hub menu"
+          assert "self:_mountLobby()" in menu_constructor, "the returned lobby page must be mounted with the Hub menu"
           assert "self:_startShowcase()" not in menu_constructor, "the showcase must not start from the menu"
           print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")

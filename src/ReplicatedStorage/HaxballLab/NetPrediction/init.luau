@@ -36,6 +36,8 @@ local PLAYER_KEYS = { "x", "y", "vx", "vy", "kickHeld", "kickArmed", "kickCooldo
 -- options.build() -> world replaces the match world (the waiting room predicts its own world) and
 -- options.playerBase is how many discs sit between the ball and the first player (0 in the lobby). Player `slot` is
 -- world.discs[1 + playerBase + slot]; without options this is the 4v4 match.
+-- options.beforeStep(world) (optional) runs right before every predicted tick: the waiting room uses it for the
+-- treadmill, so the prediction pushes the disc exactly like the server does.
 function Prediction.new(options)
 	local self = setmetatable({
 		world = nil,
@@ -66,6 +68,7 @@ function Prediction.new(options)
 	}, Prediction)
 	self.build = options and options.build or nil
 	self.playerBase = options and options.playerBase or #Geometry.posts
+	self.beforeStep = options and options.beforeStep or nil
 	return self
 end
 function Prediction:_world()
@@ -222,6 +225,7 @@ function Prediction:restore(s, slot)
 	self.kickoffTeam = s.kickoffTeam
 	self.world.tick = s.tick
 	self.confirmedTick = s.tick
+	self.world.lastTouch = s.lastTouch and table.clone(s.lastTouch) or nil
 	local ball = self.world.discs[1]
 	ball.x, ball.y, ball.vx, ball.vy = s.ball.x, s.ball.y, s.ball.vx, s.ball.vy
 	local lastMasks = self.lastMasks
@@ -323,6 +327,9 @@ function Prediction:advance(targetTick, mask)
 				value.kick = false
 			end
 			inputs[i] = value
+		end
+		if self.beforeStep then
+			self.beforeStep(world)
 		end
 		local _, events = Core.stepWorld(world, inputs)
 		for _, e in ipairs(events) do

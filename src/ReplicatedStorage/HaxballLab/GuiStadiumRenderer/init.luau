@@ -413,9 +413,14 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
             Font = ui.boldFont,
             ZIndex = 27,
         })
+        local assistMarkA = makeLine(ui, frame, "RecoveryMarkA", ui.color(188, 199, 163), 25)
+        local assistMarkB = makeLine(ui, frame, "RecoveryMarkB", ui.color(188, 199, 163), 25)
+        assistMarkA.BackgroundTransparency = 0.42
+        assistMarkB.BackgroundTransparency = 0.42
         self.playerTokens[slot] = {
             frame = frame, border = border, avatar = avatar, label = label, botTag = botTag,
             cosmeticHolder = cosmeticHolder, cosmeticScale = cosmeticScale, youTag = youTag,
+            assistMarkA = assistMarkA, assistMarkB = assistMarkB,
         }
     end
 
@@ -601,6 +606,10 @@ function Renderer:render(frame, focus)
             token.visible = visible
             token.frame.Visible = visible
         end
+        if not visible then
+            token.assistMarkA.Visible = false
+            token.assistMarkB.Visible = false
+        end
         if visible then
             local px, py = self.sceneApi.toViewport(actor.x, actor.y, layout, camera)
             local diameter = math.max(8, (actor.radius or 15) * 2 * layout.scale)
@@ -650,6 +659,31 @@ function Renderer:render(frame, focus)
             if token.isYou ~= isYou then
                 token.isYou = isYou
                 token.youTag.Visible = isYou
+            end
+            -- A tiny two-stroke caret points toward the confirmed carrier. It is local to the
+            -- assisted player, not a halo, speed trail or team-wide status effect.
+            local markA, markB = token.assistMarkA, token.assistMarkB
+            local target = actor.isYou == true and actor.breakawayAssist == true
+                and players[actor.assistTargetSlot] or nil
+            if target and target ~= actor and target.visible ~= false then
+                local tx, ty = self.sceneApi.toViewport(target.x, target.y, layout, camera)
+                local dx, dy = tx - px, ty - py
+                local length = math.sqrt(dx * dx + dy * dy)
+                if length > 1e-4 then
+                    local ux, uy = dx / length, dy / length
+                    local perpX, perpY = -uy, ux
+                    local cx, cy = diameter * 0.5, diameter * 0.5
+                    local tipX, tipY = cx + ux * (diameter * 0.5 + 1.5), cy + uy * (diameter * 0.5 + 1.5)
+                    local baseX, baseY = tipX - ux * 4.2, tipY - uy * 4.2
+                    placeLine(self.ui, markA,
+                        baseX + perpX * 2.3, baseY + perpY * 2.3, tipX, tipY, 1.15)
+                    placeLine(self.ui, markB,
+                        baseX - perpX * 2.3, baseY - perpY * 2.3, tipX, tipY, 1.15)
+                else
+                    markA.Visible, markB.Visible = false, false
+                end
+            else
+                markA.Visible, markB.Visible = false, false
             end
             local botVisible = actor.isBot == true
             if token.botTag.Visible ~= botVisible then

@@ -53,6 +53,8 @@ local showPerformanceAward = nil
 local clearPerformanceFeed = nil
 local earlyPerformanceEvents = {}
 local earlyStadiumEvents = {}
+local breakawayAssistActive, breakawayAssistCarrierSlot = false, nil
+local breakawayAssistMatchId, breakawayAssistRound = nil, nil
 local processSnapshot = nil
 local processStatePacket = nil
 local processControlEvent = nil
@@ -278,6 +280,17 @@ settingsPanel:onToggle(function(isOpen)
     end
 end)
 processStadiumEvent = function(kind, payload)
+    if kind == "breakawayAssist" then
+        breakawayAssistActive = payload ~= nil and payload.active == true
+        breakawayAssistCarrierSlot = breakawayAssistActive and payload.carrierSlot or nil
+        breakawayAssistMatchId = payload and payload.matchId or nil
+        breakawayAssistRound = payload and payload.round or nil
+        return
+    end
+    if kind == "matchSync" then
+        breakawayAssistActive, breakawayAssistCarrierSlot = false, nil
+        breakawayAssistMatchId, breakawayAssistRound = payload and payload.matchId or nil, payload and payload.round or nil
+    end
     if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" or kind == "performanceAward" then
         if handlePerformanceMessage then
             handlePerformanceMessage(kind, payload)
@@ -307,7 +320,6 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
-local hubPresentation = nil
 local mainMenu = nil
 local createMainMenu = nil
 local returnToLobby = nil
@@ -1636,9 +1648,6 @@ processControlEvent = function(kind, nonce)
             ownSlot = nonce
         end
         refreshLeaveVisibility()
-        if hubPresentation then
-            hubPresentation:setActive(false)
-        end
         if mainMenu then
             mainMenu:onJoined()
         end
@@ -1776,44 +1785,16 @@ do
         lobbyState.OnClientEvent:Connect(function(bytes)
             client:handleState(bytes)
         end)
-        client.onPlate = function(team)
-            -- Stepping on a team plate in the waiting room asks for a place on that side.
-            if mainMenu and not ownSlot then
-                mainMenu:chooseTeam(team)
-            end
-        end
         lobbyClient = client
     end)
     if not lobbyOk then
         warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
     end
 
-    local hubCharacterDeadline = os.clock() + 35
-    while player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true
-        and os.clock() < hubCharacterDeadline do
-        task.wait(0.05)
-    end
-    if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
-        local characterError = player:GetAttribute("SimpleSoccerHubCharacterError")
-        local detail = type(characterError) == "string" and characterError ~= ""
-            and characterError or "El servidor no terminó de preparar tu personaje"
-        setBootStage("ERROR", "No se pudo cargar el avatar R15", detail)
-        warn("Simple Soccer: HUB character did not become ready within 35 seconds: " .. detail)
-        return
-    end
-
+    -- The lobby is 2D: no avatar or 3D world is needed, so the 3D renderer stays off.
     pcall(function()
-        RunService:Set3dRenderingEnabled(true)
+        RunService:Set3dRenderingEnabled(false)
     end)
-    local HubPresentation = require(lab:WaitForChild("HubPresentation"))
-    local motionOk, motion = pcall(function()
-        return HubPresentation.new(RunService, workspace, player)
-    end)
-    if motionOk then
-        hubPresentation = motion
-    else
-        warn("Simple Soccer HUB motion could not start: " .. tostring(motion))
-    end
 
     -- Do not expose team buttons while the server is still loading modules or before
     -- Control.OnServerEvent is connected. Early RemoteEvent requests are not queued.
@@ -1867,9 +1848,9 @@ do
     firstRenderReady = true
     setBootStage("READY", "Menú principal listo · simulación local preparada")
     lab:SetAttribute("ClientBootReady", true)
-    -- The transparent Hub HUD leaves the server-built 3D world visible.
+    -- The 2D lobby needs no 3D world.
     pcall(function()
-        RunService:Set3dRenderingEnabled(true)
+        RunService:Set3dRenderingEnabled(false)
     end)
 end
 
@@ -2088,8 +2069,7 @@ local function updateStatus(s)
 	end
 end
 
--- The match is over: the server took us out of it. Drop the match view and show the shared waiting
--- room, where the team plates are the way back in.
+-- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
 	clearLeaveControl()
@@ -2131,8 +2111,7 @@ returnToLobby = function(result)
 	if not createMainMenu then
 		return
 	end
-	pcall(function() RunService:Set3dRenderingEnabled(true) end)
-	if hubPresentation then hubPresentation:setActive(true) end
+	pcall(function() RunService:Set3dRenderingEnabled(false) end)
 	createMainMenu()
 	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
 	if result.draw then
@@ -2185,7 +2164,6 @@ roomClient.openPitch = function(roomId, name)
 			returnToLobby({ stopped = true })
 			return
 		end
-		if hubPresentation then hubPresentation:setActive(false) end
 		pcall(function() RunService:Set3dRenderingEnabled(false) end)
 		if stadiumRenderer and stadiumRenderer.gui then
 			stadiumRenderer.gui.Enabled = true
@@ -2234,12 +2212,10 @@ RunService.RenderStepped:Connect(function(dt)
 			if not intermissionNow and not ensureStadiumRenderer() then
 				-- Preserve the working Hub and release the seat rather than strand the player
 				-- on an empty match screen if deferred renderer construction fails.
-				if hubPresentation then hubPresentation:setActive(true) end
-				pcall(function() RunService:Set3dRenderingEnabled(true) end)
+				pcall(function() RunService:Set3dRenderingEnabled(false) end)
 				controlRemote:FireServer("leaveMatch")
 				return
 			end
-			if hubPresentation then hubPresentation:setActive(false) end
 			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
 				if stadiumRenderer and stadiumRenderer.gui then
@@ -2386,15 +2362,22 @@ RunService.RenderStepped:Connect(function(dt)
 				actor.id = slot
 				actor.team = disc.team
 				actor.userId = disc.ownerUserId
-				actor.cosmetic = disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil
 				actor.isBot = disc.isBot == true
+				actor.cosmetic = actor.isBot and disc.cosmetic
+					or (disc.ownerUserId and cosmeticOfUser(disc.ownerUserId) or nil)
 				actor.x = px
 				actor.y = py
 				actor.radius = disc.radius or 15
 				actor.label = latest.matchPhase == "finished" and "" or playerLabels[slot]
 				-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
 				actor.isYou = slot == ownSlot and latest.matchPhase ~= "finished"
-				actor.visible = true
+                actor.breakawayAssist = actor.isYou
+                    and breakawayAssistActive
+                    and breakawayAssistMatchId == latest.matchId
+                    and breakawayAssistRound == latest.round
+                    and latest.matchPhase == "playing"
+                actor.assistTargetSlot = actor.breakawayAssist and breakawayAssistCarrierSlot or nil
+                actor.visible = true
 				playerActors[slot] = actor
 			end
 		end
@@ -2404,14 +2387,16 @@ RunService.RenderStepped:Connect(function(dt)
 		first.id, first.team = 1, "red"
 		first.x, first.y = poses.player.x, poses.player.y
 		first.radius, first.label, first.visible = latest.player.radius or 15, "01", true
-		playerActors[1] = first
+        first.breakawayAssist, first.assistTargetSlot = false, nil
+        playerActors[1] = first
 
 		local second = playerActorRecords[2]
 		if not second then second = {}; playerActorRecords[2] = second end
 		second.id, second.team = 2, "blue"
 		second.x, second.y = poses.player2.x, poses.player2.y
 		second.radius, second.label, second.visible = latest.player2.radius or 15, "02", extraDiscMode == true
-		playerActors[2] = second
+        second.breakawayAssist, second.assistTargetSlot = false, nil
+        playerActors[2] = second
 	end
 
 	-- Keep the ball on the authoritative interpolated timeline shared with remote players.

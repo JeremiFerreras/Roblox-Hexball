@@ -59,20 +59,60 @@ function Scenario.run(sim)
 	sim:check("flow: VOLVER restores the Hub HUD",
 		a.menu.page == "home" and a.menu.hubStatus ~= nil)
 
-	-- Exercise the real Hub -> shared waiting room -> Hub path, not only LobbyClient in isolation.
-	sim:tap(a, "LobbyButton")
-	sim:run(1)
+	-- The lobby is the home page itself: a 2D plaza with the practice court, a treadmill and a statue.
 	local lobbyView = sim:findGui(a, "LobbyRoomView")
-	sim:check("flow: LOBBY opens the shared waiting room", lobbyView ~= nil and lobbyView.Visible == true)
-	sim:check("flow: the shared room exposes both team plates and the practice court",
-		lobbyView ~= nil
-			and lobbyView:FindFirstChild("RedLobbyPlate", true) ~= nil
-			and lobbyView:FindFirstChild("BlueLobbyPlate", true) ~= nil
-			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil)
-	sim:tap(a, "LobbyBackButton")
-	sim:run(1)
-	sim:check("flow: VOLVER from LOBBY returns to the Hub and unmounts the room",
-		a.menu.page == "home" and sim:findGui(a, "LobbyRoomView") == nil)
+	sim:check("flow: the home page is the 2D lobby (court, treadmill, statue)",
+		lobbyView ~= nil and lobbyView.Visible == true
+			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil
+			and lobbyView:FindFirstChild("TreadmillBelt", true) ~= nil
+			and lobbyView:FindFirstChild("StatuePedestal", true) ~= nil)
+	sim:check("flow: no 3D hub controls are left (no LOBBY button, no team plates)",
+		sim:findGui(a, "LobbyButton") == nil and sim:findGui(a, "RedLobbyPlate") == nil)
+	local dock = a.menu.playDock
+	sim:check("flow: JUGAR is a small green button at the bottom centre",
+		dock ~= nil and dock.Visible == true and dock.AnchorPoint.X == 0.5 and dock.AnchorPoint.Y == 1
+			and a.menu.playButton.BackgroundColor3.G > a.menu.playButton.BackgroundColor3.R
+			and dock.Size.X.Scale <= 0.2)
+	local lobby = a.menu.options.lobby
+	sim:check("flow: the player stands in the shared lobby", lobby ~= nil and lobby:isInside())
+	if lobby and lobby.active then
+		lobby.onBelt = true
+		a.menu:update(0)
+		sim:check("flow: on the treadmill JUGAR disappears and E no longer opens it",
+			dock.Visible == false and (function()
+				a.menu:_play()
+				return a.menu.page == "home"
+			end)())
+		lobby.onBelt = false
+		a.menu:update(0)
+		sim:check("flow: off the treadmill JUGAR is back", dock.Visible == true)
+	end
+	-- The intro texts stay while the player stands still and fade out over a couple of seconds once they move.
+	local title = sim:findGui(a, "GameTitle")
+	local stillShown = title ~= nil and title.TextTransparency < 0.05
+	if lobby then
+		local realX, realY = lobby.localX, lobby.localY
+		a.menu.introOrigin = nil
+		lobby.localX, lobby.localY = 0, 0
+		a.menu:_fadeIntro(100)
+		local standing = title.TextTransparency < 0.05
+		lobby.localX = 40
+		a.menu:_fadeIntro(101)
+		a.menu:_fadeIntro(102.25)
+		local half = title.TextTransparency
+		a.menu:_fadeIntro(104)
+		sim:check("flow: title and online count fade out gradually after the first move (about 2.5 s)",
+			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false
+				and a.menu.playersOnline.Visible == false)
+		a.menu.panel.Visible, a.menu.playersOnline.Visible = true, true
+		a.menu.introDone, a.menu.introStart = false, nil
+		for _, item in ipairs(a.menu.introItems or {}) do
+			item.object[item.property] = item.base
+		end
+		a.menu.introOrigin = nil
+		lobby.localX, lobby.localY = realX, realY
+	end
+	sim:screenshot(a, "03b-lobby-2d")
 
 	sim:join(a, "red", "play")
 	local matchRenderer = sim:findGui(a, "SimpleSoccerStadium2D")

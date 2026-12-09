@@ -99,6 +99,53 @@ function Catalog.isValid(id)
 	return Catalog.get(id) ~= nil
 end
 
+-- Server-side bot spawn lottery. Every catalogue item starts with the same weight,
+-- so coin price never affects how often it is selected. Existing copies reduce a
+-- cosmetic's weight softly; even repeated items keep a non-zero chance.
+Catalog.BOT_COSMETIC_NONE_CHANCE = 0.70
+Catalog.BOT_COSMETIC_PICK_CHANCE = 0.30
+Catalog.BOT_COSMETIC_REPEAT_FACTOR = 0.68
+Catalog.BOT_COSMETIC_MIN_WEIGHT = 0.22
+
+function Catalog.botCosmeticWeight(id, existingCounts)
+	if not Catalog.isValid(id) then
+		return 0
+	end
+	local count = existingCounts and math.max(0, math.floor(tonumber(existingCounts[id]) or 0)) or 0
+	return math.max(Catalog.BOT_COSMETIC_MIN_WEIGHT,
+		Catalog.BOT_COSMETIC_REPEAT_FACTOR ^ math.min(count, 12))
+end
+
+-- random must be an injected function returning a number in [0, 1).
+-- Returns nil for the 70% empty result, otherwise one cosmetic id.
+function Catalog.rollBotCosmetic(random, existingCounts)
+	if type(random) ~= "function" then
+		return nil
+	end
+	local chance = math.clamp(tonumber(random()) or 0, 0, 0.999999999)
+	if chance < Catalog.BOT_COSMETIC_NONE_CHANCE then
+		return nil
+	end
+
+	local totalWeight = 0
+	for _, item in ipairs(Catalog.Cosmetics) do
+		totalWeight += Catalog.botCosmeticWeight(item.id, existingCounts)
+	end
+	if totalWeight <= 0 then
+		return nil
+	end
+
+	local target = math.clamp(tonumber(random()) or 0, 0, 0.999999999) * totalWeight
+	local cumulative = 0
+	for _, item in ipairs(Catalog.Cosmetics) do
+		cumulative += Catalog.botCosmeticWeight(item.id, existingCounts)
+		if target < cumulative then
+			return item.id
+		end
+	end
+	return Catalog.Cosmetics[#Catalog.Cosmetics].id
+end
+
 -- Owned items travel as one comma-separated string attribute ("crown,santa").
 function Catalog.parseOwned(text)
 	local owned = {}
