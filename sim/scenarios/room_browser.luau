@@ -3,6 +3,10 @@ local Bots = require("../runtime/bots")
 
 local Scenario = { title = "Navegador de salas y sala de espera desde la interfaz" }
 
+local function upper(value)
+	return string.upper(value or "")
+end
+
 function Scenario.run(sim)
 	local folder = sim.server.service("ServerScriptService"):WaitForChild("SimpleSoccerServerCore")
 	local sessions = sim.server.require(folder:WaitForChild("MatchSessionManager")).Current
@@ -36,15 +40,15 @@ function Scenario.run(sim)
 	press(ana, "PlayButton")
 	sim:screenshot(ana, "01-navegador-vacio")
 	sim:check("browser: JUGAR opens an empty browser", ana.menu.page == "browser"
-		and sim:findGui(ana, "Empty").Visible == true and label(ana, "Counter") == "0/4 SALAS")
+		and sim:findGui(ana, "Empty").Visible == true and upper(label(ana, "Counter")) == "0/4 SALAS")
 
 	press(ana, "CreateButton")
 	sim:screenshot(ana, "02-sala-anfitrion")
 	local list = rooms:List()
 	sim:check("browser: CREAR SALA makes a real room and shows its waiting room", #list == 1
-		and sim:findGui(ana, "WaitingPanel").Visible == true and label(ana, "RoomTitle") == "SALA DE ANA",
+		and sim:findGui(ana, "WaitingPanel").Visible == true and upper(label(ana, "RoomTitle")) == "SALA DE ANA",
 		tostring(label(ana, "RoomTitle")))
-	sim:check("waiting: the host can start", label(ana, "StartButton") == "EMPEZAR PARTIDA")
+	sim:check("waiting: the host can start", upper(label(ana, "StartButton")) == "EMPEZAR PARTIDA")
 
 	press(beto, "PlayButton")
 	sim:screenshot(beto, "03-lista-con-sala")
@@ -187,11 +191,11 @@ function Scenario.run(sim)
 	-- Several screens have a "Message" label; read the browser's own.
 	local why = sim:findGui(fin, "RoomBrowserPage"):FindFirstChild("Message", true).Text
 	sim:check("limits: with four rooms CREAR SALA is disabled and says why", #rooms:List() == 4
-		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == false and label(fin, "Counter") == "4/4 SALAS"
+		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == false and upper(label(fin, "Counter")) == "4/4 SALAS"
 		and why ~= "", tostring(label(fin, "Counter")) .. " · " .. why)
 	local kept = sim:findGui(fin, "Room_" .. dosRoom)
 	press(uno, "LeaveButton")
-	sim:check("live: a room that closes leaves the list and frees creation", label(fin, "Counter") == "3/4 SALAS"
+	sim:check("live: a room that closes leaves the list and frees creation", upper(label(fin, "Counter")) == "3/4 SALAS"
 		and sim:findGui(fin, "CreateButton"):GetAttribute("Enabled") == true, tostring(label(fin, "Counter")))
 	sim:check("live: untouched rows are kept, not rebuilt", sim:findGui(fin, "Room_" .. dosRoom) == kept)
 	sim:tap(fin, inRow(fin, dosRoom, "JoinButton"))

@@ -13,43 +13,43 @@ RoomBrowserModel.MAX_PLAYERS = 8
 
 -- Spanish messages for the reason codes of PublicRoomRegistry / RoomManager.
 RoomBrowserModel.Reasons = {
-	["room-limit"] = "Ya hay 4 salas públicas abiertas. Únete a una o espera a que se libere.",
+	["room-limit"] = "Ya hay 4 salas públicas. Prueba más tarde.",
 	["room-full"] = "La sala está llena.",
-	["room-finished"] = "Esa partida ya terminó.",
-	["room-not-found"] = "La sala ya no existe.",
-	["room-not-joinable"] = "No se puede entrar a esa sala ahora.",
+	["room-finished"] = "La partida ya terminó.",
+	["room-not-found"] = "Esa sala ya no existe.",
+	["room-not-joinable"] = "Ahora mismo no puedes entrar a esa sala.",
 	["already-in-room"] = "Ya estás en una sala.",
 	["already-in-match"] = "Ya estás en una partida.",
-	["not-in-room"] = "No estás en ninguna sala.",
-	["host-only"] = "Solo el anfitrión puede empezar la partida.",
+	["not-in-room"] = "No estás en una sala.",
+	["host-only"] = "Solo el anfitrión puede iniciar la partida.",
 	["no-players"] = "Hace falta al menos un jugador.",
-	["invalid"] = "Petición no válida.",
-	["invalid-role"] = "Petición no válida.",
-	["invalid-owner"] = "Petición no válida.",
-	["invalid-player"] = "Petición no válida.",
-	["id-unavailable"] = "No se pudo crear la sala. Inténtalo de nuevo.",
+	["invalid"] = "Algo salió mal. Prueba otra vez.",
+	["invalid-role"] = "Algo salió mal. Prueba otra vez.",
+	["invalid-owner"] = "Algo salió mal. Prueba otra vez.",
+	["invalid-player"] = "Algo salió mal. Prueba otra vez.",
+	["id-unavailable"] = "No se pudo crear la sala. Prueba otra vez.",
 	["room-not-waiting"] = "La partida ya empezó.",
 	["team-full"] = "Ese equipo ya está completo.",
-	["invalid-team"] = "Petición no válida.",
-	["not-a-member"] = "Ya no estás en esa sala.",
-	["reservation-expired"] = "Tu plaza ya no está reservada.",
-	["teleport-failed"] = "No se pudo cambiar de servidor. Inténtalo de nuevo.",
-	["private-needs-lock"] = "Activa «solo amigos», pon una contraseña o ambas.",
+	["invalid-team"] = "Ese equipo no está disponible.",
+	["not-a-member"] = "Ya no formas parte de esa sala.",
+	["reservation-expired"] = "Se agotó el tiempo de tu reserva.",
+	["teleport-failed"] = "No se pudo entrar a la sala. Prueba otra vez.",
+	["private-needs-lock"] = "Activa «solo amigos» o añade una contraseña.",
 	["bad-password"] = "La contraseña debe tener entre 4 y 24 caracteres.",
-	["bad-request"] = "Petición no válida.",
-	["too-fast"] = "Espera unos segundos antes de crear otra sala.",
-	["store-error"] = "El servicio de salas privadas no responde. Inténtalo de nuevo.",
-	["reserve-failed"] = "No se pudo preparar la sala. Inténtalo de nuevo.",
+	["bad-request"] = "Revisa los datos e inténtalo otra vez.",
+	["too-fast"] = "Espera un momento antes de crear otra sala.",
+	["store-error"] = "No se pudo conectar con las salas privadas. Prueba otra vez.",
+	["reserve-failed"] = "No se pudo preparar la sala. Prueba otra vez.",
 	["too-many-attempts"] = "Demasiados intentos. Espera un minuto.",
 	["no-private-room"] = "No hay ninguna sala privada con ese código.",
-	["friend-check-failed"] = "No se pudo comprobar la amistad. Inténtalo de nuevo.",
-	["friends-only"] = "Esa sala es solo para amigos de quien la creó.",
-	["wrong-password"] = "Contraseña incorrecta.",
+	["friend-check-failed"] = "No se pudo comprobar si son amigos. Prueba otra vez.",
+	["friends-only"] = "Solo pueden entrar los amigos del anfitrión.",
+	["wrong-password"] = "La contraseña no es correcta.",
 	["need-code"] = "Escribe el código de la sala.",
-	["managed-only"] = "Las salas públicas las administra el servidor. Crea una sala privada si quieres la tuya.",
+	["managed-only"] = "Las salas públicas se crean automáticamente. Para jugar con amigos, crea una privada.",
 	["already-private"] = "Ya estás en una sala privada.",
 }
-local GENERIC_ERROR = "No se pudo completar la acción."
+local GENERIC_ERROR = "Algo salió mal. Prueba otra vez."
 
 function RoomBrowserModel.messageFor(reason)
 	if type(reason) ~= "string" then
@@ -63,7 +63,7 @@ function RoomBrowserModel.messageFor(reason)
 	return GENERIC_ERROR
 end
 
-local STATUS_TEXT = { waiting = "EN ESPERA", active = "JUGANDO" }
+local STATUS_TEXT = { waiting = "En espera", active = "Jugando" }
 
 -- userId: the local player's id; with it, membership follows the member lists the server sends.
 function RoomBrowserModel.new(userId)
@@ -193,9 +193,9 @@ function RoomBrowserModel:applyResult(result)
 	if result.ok then
 		self.message = nil
 		if result.action == "privateCreate" or result.action == "privateJoin" then
-			self.message = "VIAJANDO A LA SALA PRIVADA..."
+			self.message = "Entrando a la sala privada…"
 		elseif result.action == "privateExit" then
-			self.message = "VOLVIENDO AL HUB..."
+			self.message = "Volviendo al hub…"
 			self.myRoomId, self.entry = nil, nil
 		elseif result.action == "create" or result.action == "join" then
 			self.reservation = nil
@@ -367,7 +367,7 @@ function RoomBrowserModel:privateCount()
 	return #self.rooms - self:liveCount()
 end
 
-local LOCK_TEXT = { password = "CONTRASEÑA", friends = "SOLO AMIGOS", both = "AMIGOS + CONTRASEÑA" }
+local LOCK_TEXT = { password = "Contraseña", friends = "Solo amigos", both = "Amigos y contraseña" }
 
 -- True while the server keeps its own public rooms (Sala 1, Sala 2, ...): then players only join them
 -- or make a private room, so the public "create" button has no use.

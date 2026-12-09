@@ -78,12 +78,20 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	create("UITextSizeConstraint", item, { MinTextSize = 10, MaxTextSize = maxSize or 16 })
 	item:SetAttribute("Enabled", true)
 	local scale = create("UIScale", item, { Scale = 1 })
+	local scaleTween, colorTween
 	local function animate(size, color)
 		local enabled = item:GetAttribute("Enabled")
-		local goal = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(scale, goal, { Scale = enabled and size or 1 }):Play()
+		if scaleTween then scaleTween:Cancel() end
+		scaleTween = TweenService:Create(scale,
+			TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+			{ Scale = enabled and size or 1 })
+		scaleTween:Play()
 		if enabled then
-			item.BackgroundColor3 = color
+			if colorTween then colorTween:Cancel() end
+			colorTween = TweenService:Create(item,
+				TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ BackgroundColor3 = color })
+			colorTween:Play()
 		end
 	end
 	item.MouseEnter:Connect(function()
@@ -100,7 +108,17 @@ local function button(parent, name, content, x, y, width, height, palette, kind,
 	end)
 	return item, function(enabled)
 		item:SetAttribute("Enabled", enabled)
-		item.BackgroundColor3 = enabled and idle or palette.disabled
+		if not enabled then
+			if scaleTween then scaleTween:Cancel() end
+			scaleTween = TweenService:Create(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				Scale = 1,
+			})
+			scaleTween:Play()
+			if colorTween then colorTween:Cancel() end
+			item.BackgroundColor3 = palette.disabled
+		else
+			item.BackgroundColor3 = idle
+		end
 		item.TextTransparency = enabled and 0 or 0.35
 	end
 end
@@ -156,8 +174,8 @@ function RoomBrowserView.new(options)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
 
-	self.title = text(panel, "Title", "SALAS PÚBLICAS", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
-	self.counter = text(panel, "Counter", "0/4 SALAS", 0.84, 0.075, 0.24, 0.06, palette.muted, 15, Enum.Font.GothamMedium)
+	self.title = text(panel, "Title", "Salas públicas", 0.5, 0.075, 0.6, 0.1, palette.text, 30)
+	self.counter = text(panel, "Counter", "0/4 salas", 0.84, 0.075, 0.24, 0.06, palette.muted, 15, Enum.Font.GothamMedium)
 
 	local list = create("ScrollingFrame", panel, {
 		Name = "List",
@@ -183,15 +201,15 @@ function RoomBrowserView.new(options)
 	self.list = list
 
 	-- The list lays its children out in a column, so the empty-state message lives beside it, centred on it.
-	self.empty = text(panel, "Empty", "NO HAY SALAS ABIERTAS · CREA LA PRIMERA", 0.5, 0.47, 0.8, 0.2, palette.muted, 18,
+	self.empty = text(panel, "Empty", "No hay salas abiertas.", 0.5, 0.47, 0.8, 0.2, palette.muted, 18,
 		Enum.Font.GothamMedium)
 	self.empty.ZIndex = 4
 
 	self.message = text(panel, "Message", "", 0.5, 0.82, 0.9, 0.05, palette.muted, 14, Enum.Font.GothamMedium)
 
-	local create_, setCreateEnabled = button(panel, "CreateButton", "CREAR SALA", 0.78, 0.92, 0.36, 0.1, palette, "primary", 18)
-	local back, _ = button(panel, "BrowserBack", "VOLVER", 0.15, 0.92, 0.22, 0.1, palette, "quiet", 16)
-	local private, setPrivate = button(panel, "PrivateButton", "PRIVADA", 0.43, 0.92, 0.28, 0.1, palette, "quiet", 16)
+	local create_, setCreateEnabled = button(panel, "CreateButton", "Crear sala", 0.78, 0.92, 0.36, 0.1, palette, "primary", 18)
+	local back, _ = button(panel, "BrowserBack", "Volver", 0.15, 0.92, 0.22, 0.1, palette, "quiet", 16)
+	local private, setPrivate = button(panel, "PrivateButton", "Privada", 0.43, 0.92, 0.28, 0.1, palette, "quiet", 16)
 	self.privateButton, self.setPrivateEnabled = private, setPrivate
 	private.Activated:Connect(function()
 		if private:GetAttribute("Enabled") and options.onPrivate then
@@ -280,10 +298,10 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("ANFITRIÓN · " .. row.ownerName) or (row.managed and "SALA DEL SERVIDOR") or " "
+	local detail = row.ownerName and ("Anfitrión · " .. row.ownerName) or (row.managed and "Sala del servidor") or " "
 	if row.isPrivate then
 		-- A private room of another server: its lock says who can come in; sides are not known here.
-		detail = "CON CANDADO · " .. (row.lockText or "SOLO AMIGOS")
+		detail = "Acceso · " .. (row.lockText or "Solo amigos")
 	elseif row.rosterText then
 		detail = row.rosterText .. "  ·  " .. detail
 	end
@@ -305,7 +323,7 @@ local function buildRow(self, row, order, narrow)
 	text(item, "Occupancy", row.occupancy, pick(0.665, 0.4), pick(0.5, 0.75), pick(0.08, 0.13), pick(0.4, 0.26),
 		palette.text, 20)
 
-	local play, setPlay = button(item, "JoinButton", "JUGAR", pick(0.795, 0.64), pick(0.5, 0.75), pick(0.15, 0.28),
+	local play, setPlay = button(item, "JoinButton", "Jugar", pick(0.795, 0.64), pick(0.5, 0.75), pick(0.15, 0.28),
 		pick(0.66, 0.38), palette, "primary", 15)
 	local watch, setWatch = button(item, "WatchButton", "", pick(0.93, 0.9), pick(0.5, 0.75), pick(0.1, 0.16),
 		pick(0.66, 0.38), palette, "quiet", 15)
@@ -366,8 +384,8 @@ function RoomBrowserView:render(model)
 	self.counter.Position = UDim2.fromScale(self.narrow and 0.5 or 0.84, self.narrow and 0.138 or 0.075)
 	self.counter.Size = UDim2.fromScale(0.24, self.narrow and 0.036 or 0.06)
 	local privates = model:privateCount()
-	self.counter.Text = string.format("%d/%d SALAS", model:liveCount(), model.MAX_ROOMS)
-		.. (privates > 0 and string.format(" · %d PRIV.", privates) or "")
+	self.counter.Text = string.format("%d/%d salas", model:liveCount(), model.MAX_ROOMS)
+		.. (privates > 0 and string.format(" · %d priv.", privates) or "")
 	local allowed, why = model:canCreate()
 	self.setCreateEnabled(allowed)
 	local private = model.private
@@ -376,10 +394,10 @@ function RoomBrowserView:render(model)
 	self.createButton.Visible = not managed
 	self.privateButton.Position = UDim2.fromScale(managed and 0.66 or 0.43, 0.92)
 	self.privateButton.Size = UDim2.fromScale(managed and 0.62 or 0.28, 0.1)
-	self.title.Text = private and "SALA PRIVADA" or "SALAS PÚBLICAS"
-	self.privateButton.Text = private and "SALIR AL HUB" or (managed and "CREAR O UNIRSE A UNA PRIVADA" or "PRIVADA")
+	self.title.Text = private and "Sala privada" or "Salas públicas"
+	self.privateButton.Text = private and "Salir al hub" or (managed and "Crear o unirse a una privada" or "Privada")
 	self.setPrivateEnabled(model.pending == nil)
-	local code = private and private.code and ("CÓDIGO " .. private.code .. " · COMPÁRTELO PARA INVITAR")
+	local code = private and private.code and ("Código " .. private.code .. " · compártelo para invitar")
 	self.message.Text = model.message or (not allowed and why) or code or ""
 end
 

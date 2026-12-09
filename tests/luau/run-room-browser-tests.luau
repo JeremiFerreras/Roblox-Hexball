@@ -28,8 +28,8 @@ check("a new model has no rooms and may create one", #model:rows() == 0 and mode
 model:applyList({ room("a", "waiting", 3, { ownerName = "Ana" }), room("b", "active", 8, { roster = { red = 4, blue = 4 } }) })
 local rows = model:rows()
 check("rows follow the server list", #rows == 2 and rows[1].id == "a" and rows[2].id == "b" and changes == 1)
-check("occupancy and status texts are ready to draw", rows[1].occupancy == "3/8" and rows[1].statusText == "EN ESPERA"
-	and rows[2].statusText == "JUGANDO" and rows[1].ownerName == "Ana")
+check("occupancy and status texts are ready to draw", rows[1].occupancy == "3/8" and rows[1].statusText == "En espera"
+	and rows[2].statusText == "Jugando" and rows[1].ownerName == "Ana")
 check("a running room shows its roster, a waiting one its chosen sides", rows[1].rosterText == "0 vs 0"
 	and rows[2].rosterText == "4 vs 4")
 check("a room with open slots can be played, a full one cannot, only a running one watched",
@@ -52,7 +52,7 @@ check("inside a room we cannot create, play or watch another one", model:canCrea
 model:applyResult({ action = "join", ok = false, reason = "room-full" })
 check("a failed request shows a Spanish message", model.message == Model.Reasons["room-full"])
 model:applyResult({ action = "join", ok = false, reason = "session-create-failed:boom" })
-check("unknown reasons never leak internals", model.message == "No se pudo completar la acción.")
+check("unknown reasons never leak internals", model.message == "Algo salió mal. Prueba otra vez.")
 
 model:applyList({})
 check("when our room disappears the membership ends", model.myRoomId == nil and model:canCreate() == true)
@@ -203,8 +203,8 @@ withPrivate:applyList({
 })
 local prow = withPrivate:rows()[2]
 check("a listed private room shows its lock and asks for a password only when it has one",
-	prow.isPrivate and prow.lockText == "AMIGOS + CONTRASEÑA" and prow.needsPassword == true and prow.code == "ABC234"
-	and withPrivate:rows()[3].needsPassword == false and withPrivate:rows()[3].lockText == "SOLO AMIGOS")
+	prow.isPrivate and prow.lockText == "Amigos y contraseña" and prow.needsPassword == true and prow.code == "ABC234"
+	and withPrivate:rows()[3].needsPassword == false and withPrivate:rows()[3].lockText == "Solo amigos")
 check("private rows can be joined but not watched", prow.canPlay == true and prow.canWatch == false)
 check("private rooms of other servers do not count against the server's own rooms",
 	withPrivate:liveCount() == 1 and withPrivate:privateCount() == 2)

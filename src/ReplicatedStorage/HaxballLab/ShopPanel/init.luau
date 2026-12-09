@@ -35,11 +35,11 @@ local Color = {
 Panel.Colors = Color
 
 local TABS = {
-	{ id = "cosmetics", label = "COSMÉTICOS" },
-	{ id = "passes", label = "GAME PASS" },
+	{ id = "cosmetics", label = "Cosméticos" },
+	{ id = "passes", label = "Pases" },
 }
 
-local WINDOW_W, WINDOW_H = 780, 480
+local WINDOW_W, WINDOW_H = 900, 580
 local ROW_H = 30
 local LIST_W = 248
 
@@ -65,15 +65,51 @@ local function stroke(object, color, thickness, transparency)
 	})
 end
 
-local function tween(object, seconds, goal, style, direction)
-	local animation = TweenService:Create(
-		object,
-		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
-		goal
-	)
+local activeTweens = setmetatable({}, { __mode = "k" })
+
+local function tween(object, seconds, goal, style, direction, delaySeconds)
+	local propertyTweens = activeTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		activeTweens[object] = propertyTweens
+	end
+
+	-- Cancel only animations that touch the same properties; unrelated effects can keep running.
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+	-- Cancel may synchronously fire Completed and clear an exhausted map; re-register it
+	-- before storing the replacement tween.
+	activeTweens[object] = propertyTweens
+
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
+		0, false, delaySeconds or 0)
+	local animation = TweenService:Create(object, info, goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and activeTweens[object] == propertyTweens then
+			activeTweens[object] = nil
+		end
+	end)
 	animation:Play()
 	return animation
 end
+
+
 
 local function label(parent, name, text, size, color, font, alignment)
 	return create("TextLabel", parent, {
@@ -128,7 +164,7 @@ function Panel:button(parent, options)
 	round(button, 12)
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
-	local text = label(button, "Label", "TIENDA", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+	local text = label(button, "Label", "Tienda", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
 	-- A narrow button with the key hint gets a smaller icon, text and hint so nothing overlaps.
 	local width = options.Size and options.Size.X.Offset or 150
 	local compact = width < 150 and UserInputService.KeyboardEnabled
@@ -213,7 +249,7 @@ end
 -- Building ---------------------------------------------------------------------------------------------------------------
 
 function Panel:_buildHeader(window)
-	local title = label(window, "Title", "SHOP", 34, Color.ink, Enum.Font.GothamBlack)
+	local title = label(window, "Title", "Tienda", 34, Color.ink, Enum.Font.GothamBlack)
 	title.Position = UDim2.fromOffset(26, 0)
 	title.Size = UDim2.fromOffset(280, 56)
 
@@ -336,11 +372,11 @@ function Panel:_buildPassesPage(body)
 		item.TextWrapped = true
 		return item
 	end
-	line("PassTitle", "COSMÉTICOS CON ROBUX", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
-	line("PassText", "Cada cosmético se puede comprar con dinero del juego o con Robux desde la pestaña "
-		.. "COSMÉTICOS. Solo cambian la apariencia: no dan ninguna ventaja.", 96, 56, 16, Color.muted,
+	line("PassTitle", "Pases de juego", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
+	line("PassText", "Desbloquean el mismo cosmético que puedes comprar con dinero del juego. "
+		.. "Ninguno da ventajas en el partido.", 96, 56, 16, Color.muted,
 		Enum.Font.GothamBold)
-	line("PassHelp", "¿Compraste uno y no aparece?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
+	line("PassHelp", "¿No aparece tu compra?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
 	local restore = create("TextButton", page, {
 		Name = "RestoreButton",
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -348,7 +384,7 @@ function Panel:_buildPassesPage(body)
 		Size = UDim2.fromOffset(300, 48),
 		BackgroundColor3 = Color.green,
 		BorderSizePixel = 0,
-		Text = "REVISAR MIS COMPRAS",
+		Text = "Revisar compras",
 		TextColor3 = Color.white,
 		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
@@ -357,10 +393,10 @@ function Panel:_buildPassesPage(body)
 	stroke(restore, Color.greenDark, 1.4)
 	restore.Activated:Connect(function()
 		if not self.remote then
-			self:_say("La tienda no está disponible ahora", false)
+			self:_say("La tienda no está disponible.", false)
 			return
 		end
-		self:_say("Revisando tus compras...", true)
+		self:_say("Comprobando compras…", true)
 		self.remote:FireServer("restore")
 	end)
 	self.pages.passes = { frame = page }
@@ -411,8 +447,7 @@ function Panel:_buildRow(item)
 	local holder = self.art.newHolder(realUI, disc, 4)
 	-- This 13 px disc is a list thumbnail; omit parts that would be sub-pixel.
 	-- Use the smallest supported UIScale so only pieces that fall below 0.5 screen px are culled.
-    self.art.apply(realUI, holder, item.id, 4, 0.5, 13 * 0.4)
-
+    -- Draw only when this row enters the visible scroll area.
 	local name = label(card, "Name", item.name, 13, Color.ink, Enum.Font.GothamBold)
 	name.Position = UDim2.fromOffset(38, 0)
 	name.Size = UDim2.new(1, -100, 1, 0)
@@ -449,6 +484,7 @@ function Panel:_buildRow(item)
 	local row = {
 		item = item, slot = slot, hit = hit, card = card, cardStroke = cardStroke, scale = scale, name = name,
 		tag = tag, action = action, actionStroke = actionStroke, actionScale = actionScale, expanded = false,
+		cosmeticHolder = holder, thumbnailReady = false, thumbnailQueued = false, thumbnailFailed = false,
 	}
 	self.rows[item.id] = row
 
@@ -477,6 +513,66 @@ function Panel:_buildRow(item)
 		self:_activate(item.id)
 	end)
 	return row
+end
+
+function Panel:_queueVisibleThumbnails()
+	local scroll = self.listScroll
+	if not self.opened or self.tab ~= "cosmetics" or not scroll then
+		return
+	end
+	local viewport = scroll.AbsoluteSize
+	if viewport.Y <= 0 then
+		return
+	end
+	local top = scroll.AbsolutePosition.Y
+	local bottom = top + viewport.Y
+	self.thumbnailQueue = self.thumbnailQueue or {}
+	for _, row in pairs(self.rows) do
+		if not row.thumbnailReady and not row.thumbnailQueued and not row.thumbnailFailed then
+			local rowTop = row.slot.AbsolutePosition.Y
+			if rowTop + ROW_H >= top - ROW_H and rowTop <= bottom + ROW_H then
+				row.thumbnailQueued = true
+				table.insert(self.thumbnailQueue, row)
+			end
+		end
+	end
+	if self.thumbnailQueueRunning or #self.thumbnailQueue == 0 then
+		return
+	end
+	if not (task and task.spawn) then
+		for _, row in ipairs(self.thumbnailQueue) do
+			local ok = pcall(self.art.apply, realUI, row.cosmeticHolder, row.item.id, 4, 0.5, 13 * 0.4)
+			row.thumbnailReady, row.thumbnailFailed, row.thumbnailQueued = ok, not ok, false
+		end
+		table.clear(self.thumbnailQueue)
+		return
+	end
+	self.thumbnailQueueRunning = true
+	task.spawn(function()
+		while #self.thumbnailQueue > 0 do
+			local row = table.remove(self.thumbnailQueue, 1)
+			if row then
+				row.thumbnailQueued = false
+				if self.opened and self.tab == "cosmetics" and not row.thumbnailReady then
+					local currentTop = scroll.AbsolutePosition.Y
+					local currentBottom = currentTop + scroll.AbsoluteSize.Y
+					local rowTop = row.slot.AbsolutePosition.Y
+					local stillVisible = rowTop + ROW_H >= currentTop - ROW_H
+						and rowTop <= currentBottom + ROW_H
+					if stillVisible then
+						local ok = pcall(self.art.apply, realUI, row.cosmeticHolder, row.item.id, 4, 0.5, 13 * 0.4)
+						row.thumbnailReady = ok
+						row.thumbnailFailed = not ok
+					end
+				end
+			end
+			RunService.Heartbeat:Wait()
+		end
+		self.thumbnailQueueRunning = false
+		if self.opened and self.tab == "cosmetics" then
+			self:_queueVisibleThumbnails()
+		end
+	end)
 end
 
 function Panel:_buildCosmeticsPage(body)
@@ -522,6 +618,13 @@ function Panel:_buildCosmeticsPage(body)
 	for _, item in ipairs(self.catalog.Cosmetics) do
 		self:_buildRow(item)
 	end
+	local queueThumbnails = function()
+		self:_queueVisibleThumbnails()
+	end
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(queueThumbnails))
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueThumbnails))
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("AbsolutePosition"):Connect(queueThumbnails))
+	task.defer(queueThumbnails)
 
 	-- Right: the larger playback.
 	local preview = create("Frame", page, {
@@ -558,7 +661,7 @@ function Panel:_buildCosmeticsPage(body)
 		Name = "RobuxButton",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 52),
-		Size = UDim2.fromOffset(230, 40),
+		Size = UDim2.fromOffset(230, 48),
 		BackgroundColor3 = Color.gold,
 		BorderSizePixel = 0,
 		Text = "",
@@ -574,8 +677,8 @@ function Panel:_buildCosmeticsPage(body)
 
 	local stage = create("Frame", preview, {
 		Name = "Stage",
-		Position = UDim2.fromOffset(10, 98),
-		Size = UDim2.new(1, -20, 1, -142),
+		Position = UDim2.fromOffset(10, 104),
+		Size = UDim2.new(1, -20, 1, -148),
 		BackgroundTransparency = 1,
 	})
 	self.pitch = create("Frame", stage, {
@@ -752,22 +855,22 @@ function Panel:_refreshRows()
 		local isOwned = owned[id] == true
 		local isEquipped = equipped == id
 		if isEquipped then
-			row.tag.Text = "EN USO"
+			row.tag.Text = "En uso"
 			row.tag.TextColor3 = Color.green
 		elseif isOwned then
-			row.tag.Text = "TUYO"
+			row.tag.Text = "Tuyo"
 			row.tag.TextColor3 = Color.blue
 		else
 			row.tag.Text = "$" .. money(self, price)
 			row.tag.TextColor3 = balance >= price and Color.greenDark or Color.muted
 		end
 		if isEquipped then
-			row.action.Text = "QUITAR"
+			row.action.Text = "Quitar"
 			row.action.BackgroundColor3 = Color.redSoft
 			row.actionStroke.Color = Color3.fromRGB(130, 60, 50)
 			row.action.BackgroundTransparency = 0
 		elseif isOwned then
-			row.action.Text = "EQUIPAR"
+			row.action.Text = "Equipar"
 			row.action.BackgroundColor3 = Color.blue
 			row.actionStroke.Color = Color3.fromRGB(40, 70, 130)
 			row.action.BackgroundTransparency = 0
@@ -796,16 +899,16 @@ function Panel:_refreshPreviewInfo()
 	local pass = self.catalog.passFor(id)
 	self.robuxButton.Visible = pass ~= nil and self:_owned()[id] ~= true
 	if pass then
-		self.robuxButton.Text = "COMPRAR CON ROBUX · " .. pass.robux
+		self.robuxButton.Text = "Comprar con Robux · " .. pass.robux
 	end
 	self.previewName.Text = item.name
 	self.previewBlurb.Text = item.blurb
 	local owned, equipped = self:_owned(), self:_equipped()
 	if equipped == id then
-		self.previewPriceText.Text = "EN USO"
+		self.previewPriceText.Text = "En uso"
 		self.previewPrice.BackgroundColor3 = Color.greenDark
 	elseif owned[id] then
-		self.previewPriceText.Text = "TUYO"
+		self.previewPriceText.Text = "Tuyo"
 		self.previewPrice.BackgroundColor3 = Color.blue
 	else
 		self.previewPriceText.Text = "$" .. money(self, item.price)
@@ -900,7 +1003,7 @@ function Panel:_activate(id)
 	end
 	local owned, equipped = self:_owned(), self:_equipped()
 	if not self.remote then
-		self:_say("La tienda no está disponible ahora", false)
+		self:_say("La tienda no está disponible.", false)
 		return
 	end
 	if self.pending and os.clock() - self.pending < 1.5 then
@@ -933,30 +1036,30 @@ function Panel:_buyWithRobux(id)
 		game:GetService("MarketplaceService"):PromptGamePassPurchase(self.player, pass.id)
 	end)
 	if not ok then
-		self:_say("No se pudo abrir la compra", false)
+		self:_say("No se pudo abrir la compra.", false)
 	end
 end
 
 local REASONS = {
-	unverified = "Sin confirmar: revisa tus compras más tarde",
-	["too-fast"] = "Espera unos segundos",
-	funds = "No tienes suficiente dinero",
-	owned = "Ya tienes este cosmético",
-	loading = "Tu perfil aún se está cargando",
-	notowned = "Primero debes comprarlo",
-	unknown = "Ese artículo no existe",
+	unverified = "La compra todavía no se ha confirmado.",
+	["too-fast"] = "Espera un momento.",
+	funds = "No tienes suficiente dinero.",
+	owned = "Ya tienes este cosmético.",
+	loading = "Tu perfil todavía se está cargando.",
+	notowned = "Primero necesitas comprarlo.",
+	unknown = "Ese artículo no existe.",
 }
 
 function Panel:_onReply(kind, id, ok, reason)
 	self.pending = nil
 	local item = type(id) == "string" and self.catalog.get(id) or nil
 	if not ok then
-		self:_say(REASONS[reason] or "No se pudo completar", false)
+		self:_say(REASONS[reason] or "Algo salió mal. Prueba otra vez.", false)
 		return
 	end
 	if kind == "restore" then
 		local count = tonumber(reason) or 0
-		self:_say(count > 0 and ("Compras recuperadas: " .. count) or "Todo al día", true)
+		self:_say(count > 0 and ("Se recuperaron " .. count .. " compras") or "Tus compras están al día.", true)
 	elseif kind == "pass" and item then
 		self:_say("¡Comprado! " .. item.name .. " equipado", true)
 		self.popPending = true
@@ -1035,17 +1138,10 @@ function Panel:_stepPreview(dt)
 	end
 	if self.shownPlay ~= info.index then
 		self.shownPlay = info.index
-		self.playTitle.Text = "JUGADA " .. info.index .. "/" .. info.count .. " · " .. info.title
+		self.playTitle.Text = "Jugada " .. info.index .. "/" .. info.count .. " · " .. info.title
 		for index, dot in ipairs(self.dots) do
 			dot.BackgroundTransparency = index == info.index and 0.05 or 0.75
 		end
-	end
-	if info.changed then
-		task.defer(function()
-			pcall(function()
-				self.show:prepareNext()
-			end)
-		end)
 	end
 end
 
@@ -1070,6 +1166,18 @@ function Panel:_stopLoop()
 	if self.loop then
 		self.loop:Disconnect()
 		self.loop = nil
+	end
+end
+
+function Panel:_stopTabPulses()
+	for _, entry in pairs(self.pages or {}) do
+		if entry.pulseTween then
+			entry.pulseTween:Cancel()
+			entry.pulseTween = nil
+		end
+		if entry.pulse then
+			entry.pulse.Scale = 1
+		end
 	end
 end
 
@@ -1105,7 +1213,12 @@ function Panel:setTab(id, instant)
 				entry.frame.Position = UDim2.fromOffset(46 * direction, 0)
 				tween(entry.frame, 0.34, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
 			end
+			if entry.pulseTween then
+				entry.pulseTween:Cancel()
+				entry.pulseTween = nil
+			end
 			if entry.pulse then
+				entry.pulse.Scale = 1
 				entry.pulseTween = TweenService:Create(entry.pulse,
 					TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.05 })
 				entry.pulseTween:Play()
@@ -1122,9 +1235,16 @@ function Panel:setTab(id, instant)
 	if self.opened and self.running then
 		if id == "cosmetics" then
 			self:_ensurePreview()
+			if self.show and type(self.show.prepareAll) == "function" then
+				self.show:prepareAll()
+			end
 			if not self.previewFailed then self:_startLoop() end
+			self:_queueVisibleThumbnails()
 		else
 			self:_stopLoop()
+			if self.show and type(self.show.cancelPreparation) == "function" then
+				self.show:cancelPreparation()
+			end
 		end
 	end
 end
@@ -1174,11 +1294,11 @@ function Panel:open()
 	self:_refreshFocus()
 	self:setTab(self.tab or "cosmetics", true)
 	self.scrim.BackgroundTransparency = 1
-	self.animScale.Scale = 0.84
-	self.window.Position = UDim2.new(0.5, 0, 0.5, 26)
-	tween(self.scrim, 0.28, { BackgroundTransparency = 0.45 })
-	tween(self.animScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-	tween(self.window, 0.4, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
+	self.animScale.Scale = 0.94
+	self.window.Position = UDim2.new(0.5, 0, 0.5, 18)
+	tween(self.scrim, 0.24, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
+	tween(self.animScale, 0.32, { Scale = 1 }, Enum.EasingStyle.Quint)
+	tween(self.window, 0.32, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
 	for _, listener in ipairs(self.listeners) do
 		task.spawn(listener, true)
 	end
@@ -1189,9 +1309,13 @@ function Panel:close()
 		return
 	end
 	self.opened = false
+	self:_stopTabPulses()
 	self.hoveredId = nil
+	if self.show and type(self.show.cancelPreparation) == "function" then
+		self.show:cancelPreparation()
+	end
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
-	tween(self.animScale, 0.2, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(self.animScale, 0.18, { Scale = 0.96 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 	tween(self.window, 0.2, { Position = UDim2.new(0.5, 0, 0.5, 18) }, Enum.EasingStyle.Quad,
 		Enum.EasingDirection.In)
 	task.delay(0.22, function()
@@ -1216,6 +1340,10 @@ end
 
 function Panel:destroy()
 	self:_stopLoop()
+	self:_stopTabPulses()
+	if self.show and type(self.show.cancelPreparation) == "function" then
+		self.show:cancelPreparation()
+	end
 	for _, connection in ipairs(self.connections) do
 		connection:Disconnect()
 	end

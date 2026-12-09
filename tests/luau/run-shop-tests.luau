@@ -21,7 +21,8 @@ local seen, cheapest, atMinimum = {}, math.huge, 0
 local sorted = true
 for index, item in ipairs(items) do
 	check(item.id .. " has a unique id, a name and an integer price",
-		not seen[item.id] and type(item.name) == "string" and item.price % 1 == 0)
+		not seen[item.id] and type(item.name) == "string" and type(item.blurb) == "string"
+			and #item.blurb > 0 and item.price % 1 == 0)
 	seen[item.id] = true
 	cheapest = math.min(cheapest, item.price)
 	atMinimum += item.price == Catalog.MIN_PRICE and 1 or 0
@@ -134,7 +135,7 @@ local ui = {
 local function live(holder)
 	local n = 0
 	for _, child in ipairs(holder.Children) do
-		if child.Name == "CosmeticPart" and not child.Destroyed then
+		if child.Name == "CosmeticPart" and not child.Destroyed and child.Visible ~= false then
 			n += 1
 		end
 	end
@@ -174,6 +175,10 @@ for _, child in ipairs(holder.Children) do
 	end
 end
 check("no cosmetic part draws its own stroke (no seams between pieces)", strokes == 0)
+local allocatedAfterWarmup = #holder.Children
+Art.apply(ui, holder, "headband", 24)
+Art.apply(ui, holder, "crown", 24)
+check("cosmetic swaps reuse the warmed GUI part pool", #holder.Children == allocatedAfterWarmup)
 check("every cosmetic validates", Art.validate() == true)
 check("applying nil removes the cosmetic", Art.apply(ui, holder, nil) == false and live(holder) == 0)
 check("applying an unknown id removes it too", Art.apply(ui, holder, "bogus") == false and live(holder) == 0)

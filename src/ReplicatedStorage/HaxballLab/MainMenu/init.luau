@@ -131,13 +131,51 @@ local function label(parent, name, text, x, y, width, height, color, maxSize, fo
 	return item
 end
 
+local activeTweens = setmetatable({}, { __mode = "k" })
+
 local function tween(object, seconds, goal, style, direction, delaySeconds)
-	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out, 0,
-		false, delaySeconds or 0)
+	local propertyTweens = activeTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		activeTweens[object] = propertyTweens
+	end
+
+	-- Cancel only animations that touch the same properties; unrelated effects can keep running.
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+	-- Cancel may synchronously fire Completed and clear an exhausted map; re-register it
+	-- before storing the replacement tween.
+	activeTweens[object] = propertyTweens
+
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
+		0, false, delaySeconds or 0)
 	local animation = TweenService:Create(object, info, goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and activeTweens[object] == propertyTweens then
+			activeTweens[object] = nil
+		end
+	end)
 	animation:Play()
 	return animation
 end
+
+
 
 local function button(parent, name, text, x, y, width, height, colors, textColor, maxSize)
 	local item = create("TextButton", parent, {
@@ -567,110 +605,160 @@ end
 
 -- "Jugar" leads here: the list of public rooms or, once in one, its waiting room.
 function MainMenu:_buildRooms()
-	if self.roomsPage then return end
-	local page = frame(self.backdrop, "RoomsPage", 1.5, 0.5, 1, 1, Palette.panel, 0.34)
-	page.Visible = false
-	self.roomsPage = page
-	local net, model = self.rooms.net, self.rooms.model
-	self.browser = self.options.RoomBrowserView.new({
-		parent = page,
-		palette = Palette,
-		onCreate = function()
-			net:create()
-		end,
-		onPlay = function(roomId)
-			local room = model:room(roomId)
-			if room and room.isPrivate then
-				-- A private room is another server: with a password the page asks for it, otherwise
-				-- (friends only) the server checks the friendship and takes me there.
-				if room.lock == "password" or room.lock == "both" then
-					model.message = nil
-					self.private:prefill(room.code)
-					self.privateOpen = true
-					self:_renderRooms()
-				else
-					net:privateJoin(room.code)
-				end
-				return
+	if self.roomsReady or self.roomsBuilding or self.closed or not self.rooms then return end
+	self.roomsBuilding = true
+	task.spawn(function()
+		local net, model = self.rooms.net, self.rooms.model
+		local ok, failure = pcall(function()
+			local page = frame(self.backdrop, "RoomsPage", 1.5, 0.5, 1, 1, Palette.panel, 0.34)
+			page.Visible = false
+			self.roomsPage = page
+			self.browser = self.options.RoomBrowserView.new({
+				parent = page,
+				palette = Palette,
+				onCreate = function()
+					net:create()
+				end,
+				onPlay = function(roomId)
+					local room = model:room(roomId)
+					if room and room.isPrivate then
+						if room.lock == "password" or room.lock == "both" then
+							model.message = nil
+							self.private:prefill(room.code)
+							self.privateOpen = true
+							self:_renderRooms()
+						else
+							net:privateJoin(room.code)
+						end
+						return
+					end
+					net:join(roomId, "player")
+				end,
+				onWatch = function(roomId)
+					if net:watch(roomId) then
+						local room = model:room(roomId)
+						self.preview:reset(room and room.name)
+						self.wantUnwatch = false
+						self:_renderRooms()
+					end
+				end,
+				onBack = function()
+					self:showHome()
+				end,
+				onPrivate = function()
+					if model.private then
+						net:privateExit()
+					else
+						model.message = nil
+						self.privateOpen = true
+						self:_renderRooms()
+					end
+				end,
+			})
+		end)
+		if ok and not self.closed then
+			task.wait()
+			ok, failure = pcall(function()
+				self.private = self.options.PrivateRoomView.new({
+					parent = self.roomsPage,
+					palette = Palette,
+					onCreate = function(friendsOnly, password)
+						net:privateCreate(friendsOnly, password)
+					end,
+					onJoin = function(code, password)
+						net:privateJoin(code, password)
+					end,
+					onBack = function()
+						model.message = nil
+						self.privateOpen = false
+						self:_renderRooms()
+					end,
+				})
+			end)
+		end
+		if ok and not self.closed then
+			task.wait()
+			ok, failure = pcall(function()
+				self.preview = self.options.RoomPreviewView.new({
+					parent = self.roomsPage,
+					palette = Palette,
+					onClose = function()
+						self:_stopWatching()
+					end,
+					onFull = function()
+						if model.watching and net:join(model.watching, "spectator") then
+							self:_stopWatching()
+						end
+					end,
+				})
+			end)
+		end
+		if ok and not self.closed then
+			task.wait()
+			ok, failure = pcall(function()
+				self.waiting = self.options.RoomWaitingView.new({
+					parent = self.roomsPage,
+					palette = Palette,
+					onTeam = function(team)
+						net:setTeam(team)
+					end,
+					onStart = function()
+						net:start()
+					end,
+					onLeave = function()
+						net:leave()
+					end,
+					onEnter = function()
+						self:_enterRoom({ roomId = model.myRoomId })
+					end,
+				})
+			end)
+		end
+
+		if not ok or self.closed then
+			if self.unsubscribeRooms then
+				self.unsubscribeRooms()
+				self.unsubscribeRooms = nil
 			end
-			net:join(roomId, "player")
-		end,
-		onWatch = function(roomId)
-			if net:watch(roomId) then
-				local room = model:room(roomId)
-				self.preview:reset(room and room.name)
-				self.wantUnwatch = false
-				self:_renderRooms()
+			if self.roomsPage then
+				self.roomsPage:Destroy()
 			end
-		end,
-		onBack = function()
-			self:showHome()
-		end,
-		onPrivate = function()
-			if model.private then
-				net:privateExit()
-			else
-				model.message = nil
-				self.privateOpen = true
-				self:_renderRooms()
+			self.roomsPage = nil
+			self.browser, self.private, self.preview, self.waiting = nil, nil, nil, nil
+			self.roomsBuilding = false
+			self.pendingBrowser = false
+			if not self.closed then
+				self.roomsBuildFailed = true
+				warn("Simple Soccer room UI failed to build: " .. tostring(failure))
 			end
-		end,
-	})
-	self.private = self.options.PrivateRoomView.new({
-		parent = page,
-		palette = Palette,
-		onCreate = function(friendsOnly, password)
-			net:privateCreate(friendsOnly, password)
-		end,
-		onJoin = function(code, password)
-			net:privateJoin(code, password)
-		end,
-		onBack = function()
-			model.message = nil
-			self.privateOpen = false
-			self:_renderRooms()
-		end,
-	})
-	self.preview = self.options.RoomPreviewView.new({
-		parent = page,
-		palette = Palette,
-		onClose = function()
-			self:_stopWatching()
-		end,
-		onFull = function()
-			-- Watching the whole match is a membership of the room, without a seat.
-			if model.watching and net:join(model.watching, "spectator") then
-				self:_stopWatching()
-			end
-		end,
-	})
-	self.waiting = self.options.RoomWaitingView.new({
-		parent = page,
-		palette = Palette,
-		onTeam = function(team)
-			net:setTeam(team)
-		end,
-		onStart = function()
-			net:start()
-		end,
-		onLeave = function()
-			net:leave()
-		end,
-		onEnter = function()
-			self:_enterRoom({ roomId = model.myRoomId })
-		end,
-	})
-	self.unsubscribeRooms = model:subscribe(function()
+			return
+		end
+
+		self.unsubscribeRooms = model:subscribe(function()
+			self.roomsDirty = true
+		end)
+		self.roomsReady = true
+		self.roomsBuilding = false
 		self.roomsDirty = true
+		local rendered, renderFailure = pcall(function()
+			self:_renderRooms()
+		end)
+		if not rendered then
+			warn("Simple Soccer room UI initial render failed: " .. tostring(renderFailure))
+		end
+		if self.pendingBrowser then
+			self.pendingBrowser = false
+			self:showBrowser()
+		end
 	end)
-	self.roomsDirty = true
 end
 
 function MainMenu:_ensureRooms()
-	if self.roomsPage then return true end
-	if not self.rooms then return false end
-	self:_buildRooms()
-	return self.roomsPage ~= nil
+	if self.roomsReady then return true end
+	if not self.roomsBuildFailed then
+		self:_buildRooms()
+	end
+	return false
 end
 
 -- Closes the preview at once; the order to the server is retried if it could not be sent yet.
@@ -681,14 +769,14 @@ function MainMenu:_stopWatching()
 		if self.wantUnwatch then
 			rooms.model:setWatching(nil)
 		end
-		if self.roomsPage then
+		if self.roomsReady then
 			self:_renderRooms()
 		end
 	end
 end
 
 function MainMenu:_renderRooms()
-	if not self.roomsPage then return end
+	if not self.roomsReady or not self.roomsPage then return end
 	local model = self.rooms.model
 	self.roomsDirty = false
 	local mine = model:myRoom()
@@ -793,7 +881,7 @@ function MainMenu:_updateRooms(dt)
 		self.roomsWidth, self.roomsHeight = screen.X, screen.Y
 		self.roomsDirty = true
 	end
-	if self.roomsPage and (self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout())) then
+	if self.roomsReady and self.roomsPage and (self.roomsDirty or (self.page == "browser" and self.browser.page.Visible and self.browser:needsLayout())) then
 		self:_renderRooms()
 	end
 	local watched = model:takeSpectate()
@@ -813,7 +901,11 @@ function MainMenu:showBrowser()
 		return
 	end
 	local fromTeams = self.page == "teams"
-	if not self:_ensureRooms() then return end
+	if not self:_ensureRooms() then
+		self.pendingBrowser = true
+		return
+	end
+	self.pendingBrowser = false
 	self.page = "browser"
 	self.pageChangedAt = os.clock()
 	if self.roomTarget then
@@ -821,27 +913,60 @@ function MainMenu:showBrowser()
 		self.refreshDefaultRoster()
 	end
 	self.wantRoomList = true
-	self.roomsPage.Visible = true
-	self.roomsPage.Position = UDim2.fromScale(fromTeams and -0.5 or 1.5, 0.5)
-	local style, direction = Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
-	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, style, direction)
-	if self.teams then
-		tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, style, direction)
-	end
-	tween(self.roomsPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, style, direction)
+	-- Build the room rows while the page is hidden, before the first animated frame.
 	self:_renderRooms()
+	local token = self:_beginPageTransition()
+	self.roomsPage.Position = UDim2.fromScale(fromTeams and -0.5 or 1.5, 0.5)
+	self.roomsPage.Visible = true
+	self:_tweenPage(self.home, UDim2.fromScale(-0.5, 0.5), token)
+	if self.teams then
+		self:_tweenPage(self.teams, UDim2.fromScale(1.5, 0.5), token)
+	end
+	self:_tweenPage(self.roomsPage, UDim2.fromScale(0.5, 0.5), token)
 end
 
--- Slides the rooms page out to the given side and hides it once another page is showing.
-function MainMenu:_hideRooms(x)
+function MainMenu:_beginPageTransition()
+	self.transitionToken = (self.transitionToken or 0) + 1
+	self.pageTweens = self.pageTweens or {}
+	for _, animation in pairs(self.pageTweens) do
+		animation:Cancel()
+	end
+	table.clear(self.pageTweens)
+	return self.transitionToken
+end
+
+function MainMenu:_tweenPage(page, goalPosition, token, onComplete)
+	if not page or not page.Parent then
+		return nil
+	end
+	local previous = self.pageTweens[page]
+	if previous then
+		previous:Cancel()
+	end
+	local animation = TweenService:Create(page,
+		TweenInfo.new(0.56, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+		{ Position = goalPosition })
+	self.pageTweens[page] = animation
+	animation.Completed:Connect(function(state)
+		if self.pageTweens[page] == animation then
+			self.pageTweens[page] = nil
+		end
+		if state == Enum.PlaybackState.Completed and token == self.transitionToken and onComplete then
+			onComplete()
+		end
+	end)
+	animation:Play()
+	return animation
+end
+
+function MainMenu:_hideRooms(x, token)
 	self.privateOpen = false
 	local page = self.roomsPage
 	if not page or not page.Visible then
 		return
 	end
-	local hiding = tween(page, 0.45, { Position = UDim2.fromScale(x, 0.5) }, Enum.EasingStyle.Quint,
-		Enum.EasingDirection.InOut)
-	hiding.Completed:Once(function()
+	token = token or self:_beginPageTransition()
+	self:_tweenPage(page, UDim2.fromScale(x, 0.5), token, function()
 		if self.page ~= "browser" then
 			page.Visible = false
 		end
@@ -913,6 +1038,11 @@ function MainMenu.new(options)
 		options = options,
 		page = "home",
 		pageChangedAt = 0,
+		transitionToken = 0,
+		pageTweens = {},
+		roomsBuilding = false,
+		roomsReady = false,
+		pendingBrowser = false,
 		pendingTeam = nil,
 		pendingSince = 0,
 		retryAt = 0,
@@ -1094,16 +1224,16 @@ function MainMenu:openLobby()
 	self.page = "lobby"
 	self.pageChangedAt = os.clock()
 	self.lobbyStatus.Text = ""
-	self.lobbyPage.Visible = true
+	local token = self:_beginPageTransition()
 	self.lobbyPage.Position = UDim2.fromScale(1.5, 0.5)
-	local style, direction = Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
-	tween(self.home, 0.45, { Position = UDim2.fromScale(-0.5, 0.5) }, style, direction)
-	tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, style, direction)
+	self.lobbyPage.Visible = true
+	self:_tweenPage(self.home, UDim2.fromScale(-0.5, 0.5), token)
+	self:_tweenPage(self.lobbyPage, UDim2.fromScale(0.5, 0.5), token)
 end
 
--- VOLVER: leave the waiting room and bring the home page back.
 function MainMenu:leaveLobby()
 	if self.closed or self.page ~= "lobby" or self.pendingTeam then return end
+	local token = self:_beginPageTransition()
 	self.page = "home"
 	self.pageChangedAt = os.clock()
 	if self.options.lobby then
@@ -1111,9 +1241,8 @@ function MainMenu:leaveLobby()
 	end
 	self:_unmountLobby()
 	self.lobbyStatus.Text = ""
-	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	local hiding = tween(self.lobbyPage, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	hiding.Completed:Once(function()
+	self:_tweenPage(self.home, UDim2.fromScale(0.5, 0.5), token)
+	self:_tweenPage(self.lobbyPage, UDim2.fromScale(1.5, 0.5), token, function()
 		if self.page ~= "lobby" and self.lobbyPage then
 			self.lobbyPage.Visible = false
 		end
@@ -1133,7 +1262,8 @@ function MainMenu:showTeams(roomId)
 		return
 	end
 	self:_stopWatching()
-	self:_hideRooms(-0.5)
+	local token = self:_beginPageTransition()
+	self:_hideRooms(-0.5, token)
 	self.page = "teams"
 	self.pageChangedAt = os.clock()
 	self.status.Text = ""
@@ -1142,14 +1272,14 @@ function MainMenu:showTeams(roomId)
 		self.lobbyPage.Visible = false
 	end
 	self.teams.Position = UDim2.fromScale(1.5, 0.5)
-	tween(self.home, 0.5, { Position = UDim2.fromScale(-0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	tween(self.teams, 0.5, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	local delaySeconds = 0.22
+	self:_tweenPage(self.home, UDim2.fromScale(-0.5, 0.5), token)
+	self:_tweenPage(self.teams, UDim2.fromScale(0.5, 0.5), token)
+	local delaySeconds = 0.08
 	for _, team in ipairs({ "red", "blue" }) do
 		local scale = self.cards[team].scale
-		scale.Scale = 0.78
-		tween(scale, 0.42, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out, delaySeconds)
-		delaySeconds = delaySeconds + 0.09
+		scale.Scale = 0.96
+		tween(scale, 0.32, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, delaySeconds)
+		delaySeconds = delaySeconds + 0.06
 	end
 	self:_refreshCards()
 end
@@ -1159,15 +1289,16 @@ function MainMenu:showHome()
 		return
 	end
 	self:_stopWatching()
-	self:_hideRooms(1.5)
+	local token = self:_beginPageTransition()
+	self:_hideRooms(1.5, token)
 	self.page = "home"
 	self.pageChangedAt = os.clock()
 	if self.roomTarget then
 		self.roomTarget = nil
 		self.refreshDefaultRoster()
 	end
-	tween(self.home, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	tween(self.teams, 0.45, { Position = UDim2.fromScale(1.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	self:_tweenPage(self.home, UDim2.fromScale(0.5, 0.5), token)
+	self:_tweenPage(self.teams, UDim2.fromScale(1.5, 0.5), token)
 end
 
 function MainMenu:chooseTeam(team)
@@ -1238,6 +1369,7 @@ function MainMenu:close(onCovered)
 		return
 	end
 	self.closed = true
+	self:_beginPageTransition()
 	if self.unsubscribeRooms then
 		self.unsubscribeRooms()
 	end

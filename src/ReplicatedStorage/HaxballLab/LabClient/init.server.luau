@@ -526,6 +526,60 @@ matchHud.Enabled = false
 
 local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
+
+local uiTweens = setmetatable({}, { __mode = "k" })
+
+local function animateUi(object, seconds, goal, style, direction)
+	local propertyTweens = uiTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		uiTweens[object] = propertyTweens
+	end
+
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+	-- Re-register after cancellation in case Completed ran immediately and cleared the map.
+	uiTweens[object] = propertyTweens
+
+	local animation = TweenService:Create(object,
+		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and uiTweens[object] == propertyTweens then
+			uiTweens[object] = nil
+		end
+	end)
+	animation:Play()
+	return animation
+end
+
+local function cancelUiTweens(object)
+	local propertyTweens = uiTweens[object]
+	if not propertyTweens then return end
+	local active = {}
+	for _, animation in pairs(propertyTweens) do
+		active[animation] = true
+	end
+	uiTweens[object] = nil
+	for animation in pairs(active) do
+		animation:Cancel()
+	end
+end
 local awardToastContainer = Instance.new("Frame")
 awardToastContainer.Name = "MatchAwardFeed"
 awardToastContainer.AnchorPoint = Vector2.new(1, 0)
@@ -568,10 +622,7 @@ local function clearAwardFeed()
         if wrapper and wrapper.Parent then
             local card = wrapper:FindFirstChild("Card")
             if card then
-                local tween = card:GetAttribute("ActiveTween")
-                if typeof(tween) == "Instance" and tween:IsA("Tween") then
-                    tween:Cancel()
-                end
+                cancelUiTweens(card)
             end
             wrapper:Destroy()
         end
@@ -725,7 +776,11 @@ local function removeAwardWrapper(wrapper)
             break
         end
     end
-    if wrapper and wrapper.Parent then wrapper:Destroy() end
+    if wrapper and wrapper.Parent then
+        local card = wrapper:FindFirstChild("Card")
+        if card then cancelUiTweens(card) end
+        wrapper:Destroy()
+    end
 end
 
 local function showAwardToast(award)
@@ -739,26 +794,23 @@ local function showAwardToast(award)
     -- Match the reference clip: right-aligned rows, three at most, newest at the top.
     while #activeAwardWrappers > 3 do
         local oldest = table.remove(activeAwardWrappers, 1)
-        if oldest and oldest.Parent then oldest:Destroy() end
+        if oldest and oldest.Parent then
+            local card = oldest:FindFirstChild("Card")
+            if card then cancelUiTweens(card) end
+            oldest:Destroy()
+        end
     end
 
-    local enter = TweenService:Create(
-        toast,
-        TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }
-    )
-    enter:Play()
+    animateUi(toast, 0.2,
+        { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }, Enum.EasingStyle.Quint)
 
     local holdSeconds = award.eventName == "Gol" and 2.65
         or ((award.points or 0) <= -30 and 2.35 or 1.8)
     task.delay(0.16 + holdSeconds, function()
         if not wrapper.Parent then return end
-        local leave = TweenService:Create(
-            toast,
-            TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            { Position = UDim2.new(1, 14, 0, 0), GroupTransparency = 1 }
-        )
-        leave:Play()
+        local leave = animateUi(toast, 0.18,
+            { Position = UDim2.new(1, 14, 0, 0), GroupTransparency = 1 }, Enum.EasingStyle.Quint,
+            Enum.EasingDirection.In)
         leave.Completed:Once(function()
             removeAwardWrapper(wrapper)
         end)
@@ -1318,27 +1370,28 @@ local leaveRequestSequence = 0
 local function hideLeaveConfirmation(instant)
     leaveConfirmOpen = false
     if instant then
+        cancelUiTweens(leaveConfirm)
+        cancelUiTweens(leaveConfirmScale)
         leaveConfirm.Visible = false
         leaveConfirm.GroupTransparency = 1
         leaveConfirmScale.Scale = 0.96
         return
     end
-    local close = TweenService:Create(leaveConfirm, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+    local close = animateUi(leaveConfirm, 0.16, {
         GroupTransparency = 1,
         Position = UDim2.fromOffset(12, leaveTopInset + 45),
-    })
-    close:Play()
+    }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     close.Completed:Once(function()
         if not leaveConfirmOpen then leaveConfirm.Visible = false end
     end)
-    TweenService:Create(leaveConfirmScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-        Scale = 0.96,
-    }):Play()
+    animateUi(leaveConfirmScale, 0.16, { Scale = 0.96 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 end
 
 local function openLeaveConfirmation()
     if not leaveButton.Visible or leaveRequestPending or leaveConfirmOpen then return end
     leaveConfirmOpen = true
+    cancelUiTweens(leaveConfirm)
+    cancelUiTweens(leaveConfirmScale)
     leaveConfirm.Visible = true
     leaveConfirmStatus.Text = "Volverás al HUB."
     leaveAcceptButton.Text = "SALIR"
@@ -1346,13 +1399,11 @@ local function openLeaveConfirmation()
     leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 45)
     leaveConfirm.GroupTransparency = 1
     leaveConfirmScale.Scale = 0.96
-    TweenService:Create(leaveConfirm, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+    animateUi(leaveConfirm, 0.2, {
         GroupTransparency = 0,
         Position = UDim2.fromOffset(12, leaveTopInset + 40),
-    }):Play()
-    TweenService:Create(leaveConfirmScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-        Scale = 1,
-    }):Play()
+    }, Enum.EasingStyle.Quint)
+    animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
 
 local function refreshLeaveVisibility()
@@ -1378,20 +1429,12 @@ end
 
 leaveButton.Activated:Connect(openLeaveConfirmation)
 leaveButton.MouseEnter:Connect(function()
-    TweenService:Create(leaveButton, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(86, 34),
-    }):Play()
-    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        TextTransparency = 0,
-    }):Play()
+    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
+    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
 end)
 leaveButton.MouseLeave:Connect(function()
-    TweenService:Create(leaveButton, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(38, 34),
-    }):Play()
-    TweenService:Create(leaveButtonLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-        TextTransparency = 1,
-    }):Play()
+    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
+    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 end)
 leaveCancelButton.Activated:Connect(function()
     if not leaveRequestPending then hideLeaveConfirmation(false) end
@@ -1459,15 +1502,15 @@ local function showControlHint()
     end
     controlHintShown = true
     controlHint.Visible = true
-    TweenService:Create(controlHint, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { GroupTransparency = 0 }):Play()
+    cancelUiTweens(controlHint)
+    animateUi(controlHint, 0.28, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
     task.delay(CONTROL_HINT_SECONDS, function()
-        local leave = TweenService:Create(controlHint, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            { GroupTransparency = 1 })
+        if not controlHint or not controlHint.Parent then return end
+        local leave = animateUi(controlHint, 0.52, { GroupTransparency = 1 },
+            Enum.EasingStyle.Quint, Enum.EasingDirection.In)
         leave.Completed:Once(function()
             controlHint.Visible = false
         end)
-        leave:Play()
     end)
 end
 -- (snapshotAge, lastSent*, syntheticInputDelayMs and delayedInputQueue are declared once, above, so the

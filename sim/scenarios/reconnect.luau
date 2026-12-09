@@ -188,9 +188,11 @@ function Scenario.run(sim)
 	sim.server.teleportFails = 3
 	press(far, "ResumeButton")
 	sim:run(5)
+	local failedTripMessage = string.lower((sim:findGui(far, "HubStatus") or {}).Text or "")
 	sim:check("across servers: a failed teleport says so and can be tried again",
 		sim.server.teleports == nil and offered(far)
-			and sim:findGui(far, "HubStatus").Text == "No se pudo cambiar de servidor. Inténtalo de nuevo.",
+			and string.find(failedTripMessage, "no se pudo", 1, true) ~= nil
+			and string.find(failedTripMessage, "otra vez", 1, true) ~= nil,
 		tostring(sim:findGui(far, "HubStatus") and sim:findGui(far, "HubStatus").Text))
 	-- The server reports the trips that failed; here they were meant to, so exactly that warning is taken out.
 	local reported = 0

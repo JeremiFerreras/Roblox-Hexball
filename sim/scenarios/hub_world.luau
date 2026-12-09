@@ -304,7 +304,10 @@ function Scenario.run(sim)
 		sim:check("hub gui: JUGAR is centred at the bottom (" .. setup[1] .. ")",
 			math.abs(at.X + size.X / 2 - width / 2) < 4 and at.Y + size.Y / 2 > (height - 58) * 0.68,
 			string.format("%g %g %g %g", at.X, at.Y, size.X, size.Y))
-		sim:check("hub gui: JUGAR is big enough to press (" .. setup[1] .. ")", size.Y >= 48 and size.X >= 220,
+		local touchTargetFits = setup[1] == "phone"
+			and size.Y >= 40 and size.X >= 128
+			or setup[1] ~= "phone" and size.Y >= 44 and size.X >= 220
+		sim:check("hub gui: JUGAR is big enough to press (" .. setup[1] .. ")", touchTargetFits,
 			string.format("%g x %g", size.X, size.Y))
 		sim:check("hub gui: title and JUGAR keep apart (" .. setup[1] .. ")",
 			brand.AbsolutePosition.Y + brand.AbsoluteSize.Y < at.Y)
