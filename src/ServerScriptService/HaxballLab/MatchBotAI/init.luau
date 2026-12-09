@@ -1032,8 +1032,10 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 	reserve(plan.pressSlot and frame.players[plan.pressSlot])
 	reserve(plan.plannedReceiverSlot and frame.players[plan.plannedReceiverSlot])
 	reserve(plan.blockerSlot and frame.players[plan.blockerSlot])
+	reserve(plan.humanSupportTarget)
 	for _, member in ipairs(plan.members) do
-		if not member.isBot then
+		if not member.isBot and (member.slot == plan.humanFocusSlot
+			or dist(member.x - frame.ball.x, member.y - frame.ball.y) <= 95) then
 			reserve(member)
 		end
 	end
@@ -1043,6 +1045,7 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 		local entry = shape.members[bot.slot]
 		local busy = bot.slot == plan.pressSlot
 			or bot.slot == plan.plannedReceiverSlot
+			or bot.slot == plan.humanSupportSlot
 			or (plan.possessionTeam == team and plan.carrier ~= nil and plan.carrier.slot == bot.slot)
 			or (phase == "defend" and bot.slot == plan.blockerSlot)
 		if entry and not busy then
@@ -1382,22 +1385,36 @@ function BotAI:teamPlan(frame, team, attack)
 		sticky.pressSlot = nil
 	end
 
-	-- A human teammate who is already on a realistic interception line keeps priority.
+	-- A human is not a fixed role. They only take the first contest when their
+	-- current movement shows intent, or they are already close enough to touch.
+	-- A stationary human outside contact range must not make every bot wait for them.
 	local humanHasPriority = false
 	local humanPressSlot = nil
 	local humanBestEta = math.huge
 	local humanBestDistance = math.huge
+	local humanCarrier = frame.carrier and frame.carrier.team == team and not frame.carrier.isBot
+		and frame.carrier or nil
 	for _, human in ipairs(humans) do
 		local _, _, eta = self:findInterception(frame, human)
-		local initialDistance = dist(human.x - frame.ball.x, human.y - frame.ball.y)
-		if eta < humanBestEta - 1e-4
-			or (math.abs(eta - humanBestEta) <= 1e-4 and initialDistance < humanBestDistance) then
-			humanBestDistance = initialDistance
-			humanBestEta = eta
-			humanPressSlot = human.slot
+		local dx, dy = frame.ball.x - human.x, frame.ball.y - human.y
+		local initialDistance = dist(dx, dy)
+		local ux, uy = unit(dx, dy)
+		local vx, vy = human.vx or 0, human.vy or 0
+		local speed = dist(vx, vy)
+		local velocityTowardBall = vx * ux + vy * uy
+		local alreadyContesting = initialDistance <= CONTROL_RADIUS + 16
+		local movingIntoContest = speed >= 0.55 and velocityTowardBall >= 0.35
+		local hasIntent = alreadyContesting or movingIntoContest
+		if hasIntent and initialDistance <= PRESSURE_RADIUS + 25 then
+			if eta < humanBestEta - 1e-4
+				or (math.abs(eta - humanBestEta) <= 1e-4 and initialDistance < humanBestDistance) then
+				humanBestDistance = initialDistance
+				humanBestEta = eta
+				humanPressSlot = human.slot
+			end
 		end
 	end
-	if humanPressSlot and humanBestDistance <= PRESSURE_RADIUS + 25
+	if frame.possessionTeam ~= team and humanPressSlot
 		and (pressEta == nil or humanBestEta <= pressEta + (sticky.humanPriority and 14 or 6)) then
 		humanHasPriority = true
 	end
@@ -1406,6 +1423,46 @@ function BotAI:teamPlan(frame, team, attack)
 	local pressSlot = nil
 	if frame.possessionTeam ~= team and not humanHasPriority and pressCandidate then
 		pressSlot = pressCandidate.slot
+	end
+
+	-- One bot becomes a moving outlet/cover around an active human. The remaining
+	-- bots keep their independent shape, marks and defensive responsibilities.
+	local humanFocus = humanCarrier or (humanHasPriority and frame.players[humanPressSlot] or nil)
+	local humanFocusMode = humanCarrier and "carry"
+		or humanFocus and (rivalHasBall and "defend" or "press") or nil
+	local humanSupportSlot, humanSupportTarget = nil, nil
+	if humanFocus then
+		local idealGap = humanFocusMode == "carry" and 122 or 132
+		local candidateScores = {}
+		local bestSupportScore
+		for _, botPlayer in ipairs(bots) do
+			if botPlayer.slot ~= keeperSlot and botPlayer.slot ~= pressSlot
+				and botPlayer.slot ~= plannedReceiverSlot then
+				local gap = dist(botPlayer.x - humanFocus.x, botPlayer.y - humanFocus.y)
+				local opponentSpace = 150
+				for _, opponent in ipairs(opponents) do
+					opponentSpace = math.min(opponentSpace,
+						dist(opponent.x - botPlayer.x, opponent.y - botPlayer.y))
+				end
+				local score = math.abs(gap - idealGap) * 0.62
+					+ math.max(0, 58 - opponentSpace) * 0.48
+				if botPlayer.slot == sticky.humanSupportSlot then
+					score -= 10
+				end
+				candidateScores[botPlayer.slot] = score
+				if bestSupportScore == nil or score < bestSupportScore then
+					humanSupportSlot, bestSupportScore = botPlayer.slot, score
+				end
+			end
+		end
+		local previous = sticky.humanSupportSlot
+		if previous and candidateScores[previous] and humanSupportSlot ~= previous
+			and candidateScores[previous] <= (bestSupportScore or math.huge) + 15 then
+			humanSupportSlot = previous
+		end
+		sticky.humanSupportSlot = humanSupportSlot
+	else
+		sticky.humanSupportSlot = nil
 	end
 
 	-- Mark the most goal-side opponents first. The presser handles the carrier;
@@ -1418,7 +1475,8 @@ function BotAI:teamPlan(frame, team, attack)
 	end
 	local coverBots = {}
 	for _, player in ipairs(bots) do
-		if player.slot ~= keeperSlot and player.slot ~= pressSlot then
+		if player.slot ~= keeperSlot and player.slot ~= pressSlot
+			and player.slot ~= humanSupportSlot then
 			table.insert(coverBots, player)
 		end
 	end
@@ -1462,7 +1520,21 @@ function BotAI:teamPlan(frame, team, attack)
 		humanPressSlot = humanPressSlot,
 		marks = marks,
 		blockerSlot = blockerSlot,
+		humanFocus = humanFocus,
+		humanFocusMode = humanFocusMode,
+		humanFocusSlot = humanFocus and humanFocus.slot or nil,
+		humanSupportSlot = humanSupportSlot,
 	}
+	if humanFocus and humanSupportSlot then
+		local supportPlayer = frame.players[humanSupportSlot]
+		local supportBot = self.bots[humanSupportSlot]
+		if supportPlayer and supportBot then
+			humanSupportTarget = self:humanOutletTarget(
+				frame, supportPlayer, supportBot, attack, humanFocus, humanFocusMode
+			)
+			plan.humanSupportTarget = humanSupportTarget
+		end
+	end
 	if not self.useKeeper then
 		plan.shape = self:buildShape(frame, team, attack, plan, sticky)
 	end
@@ -1843,28 +1915,83 @@ function BotAI:supportTarget(frame, me, bot, attack, carrier)
 	}
 end
 
--- Outlet for a bot whose human teammate is taking a loose ball: ahead of the ball and well
--- to one side, so the bot neither stands in the human's dribbling line nor follows them
--- around. The side is kept between thinks and only turns when the touchline leaves no room.
-function BotAI:humanOutletTarget(frame, me, bot, attack, human)
-	local ball = frame.ball
-	local side = bot.outletSide or (me.y >= human.y and 1 or -1)
-	if ball.y * side > FIELD_Y - 100 then
-		side = -side
+-- Give an active human one nearby support option without assuming their role or
+-- path. The bot reads the human's actual movement, scores several outlet pockets,
+-- and keeps a soft side preference so the support lane does not oscillate.
+function BotAI:humanOutletTarget(frame, me, bot, attack, human, mode)
+	local vx, vy = human.vx or 0, human.vy or 0
+	local speed = dist(vx, vy)
+	local headingX, headingY
+	if mode == "defend" then
+		local ownGoalX = attack == 1 and self.profile.Goals.leftX or self.profile.Goals.rightX
+		headingX, headingY = unit(ownGoalX - human.x, -human.y)
+	elseif speed >= 0.55 then
+		headingX, headingY = unit(vx, vy)
+	elseif mode == "press" then
+		headingX, headingY = unit(frame.ball.x - human.x, frame.ball.y - human.y)
+	else
+		headingX, headingY = attack, 0
 	end
-	bot.outletSide = side
-
-	local x = clamp(ball.x + attack * 70, -FIELD_X + 48, FIELD_X - 48)
-	local y = clamp(ball.y + side * 115, -FIELD_Y + 32, FIELD_Y - 32)
-	if dist(me.x - human.x, me.y - human.y) < TEAMMATE_AVOID_RADIUS then
-		-- Already on top of the human: clear them first, then take up the outlet.
-		y = clamp(human.y + side * 115, -FIELD_Y + 32, FIELD_Y - 32)
+	if headingX == 0 and headingY == 0 then
+		headingX, headingY = attack, 0
 	end
-	if dist(x - human.x, y - human.y) < TEAMMATE_AVOID_RADIUS then
-		-- A corner squeezes the outlet onto the human: drop behind the play instead.
-		x = clamp(human.x - attack * 120, -FIELD_X + 48, FIELD_X - 48)
+	local sideX, sideY = -headingY, headingX
+	local candidates = {
+		{ forward = 92, lateral = 72 },
+		{ forward = 112, lateral = -72 },
+		{ forward = 148, lateral = 0 },
+		{ forward = 28, lateral = 122 },
+		{ forward = 28, lateral = -122 },
+		{ forward = -72, lateral = 86 },
+		{ forward = -72, lateral = -86 },
+		{ forward = 72, lateral = 0 },
+	}
+	local best, bestScore, bestSide
+	for _, candidate in ipairs(candidates) do
+		local x = clamp(human.x + headingX * candidate.forward + sideX * candidate.lateral,
+			-FIELD_X + 48, FIELD_X - 48)
+		local y = clamp(human.y + headingY * candidate.forward + sideY * candidate.lateral,
+			-FIELD_Y + 32, FIELD_Y - 32)
+		local humanGap = dist(x - human.x, y - human.y)
+		local nearestOpponent, nearestMate = 160, math.huge
+		local laneClearance = 86
+		local routeX, routeY = x - human.x, y - human.y
+		local routeLength = math.max(1, dist(routeX, routeY))
+		local routeUx, routeUy = routeX / routeLength, routeY / routeLength
+		for _, other in pairs(frame.players) do
+			if other.team ~= me.team then
+				nearestOpponent = math.min(nearestOpponent, dist(other.x - x, other.y - y))
+				local ox, oy = other.x - human.x, other.y - human.y
+				local along = ox * routeUx + oy * routeUy
+				if along > 0 and along < routeLength then
+					local across = math.abs(ox * routeUy - oy * routeUx)
+					laneClearance = math.min(laneClearance, across - (other.radius or 15) - 12)
+				end
+			elseif other.slot ~= me.slot and other.slot ~= human.slot then
+				nearestMate = math.min(nearestMate, dist(other.x - x, other.y - y))
+			end
+		end
+		local score = 38 - math.abs(humanGap - 126) * 0.28
+		score += clamp(nearestOpponent, 0, 150) * 0.38
+		score += clamp(laneClearance, -38, 76) * 0.46
+		score -= math.max(0, 72 - nearestMate) * 0.72
+		score -= dist(x - me.x, y - me.y) * 0.12
+		score += clamp((x - human.x) * attack, -85, 150) * 0.09
+		if mode == "press" then
+			score += clamp((x - frame.ball.x) * attack, -80, 150) * 0.07
+		end
+		local chosenSide = candidate.lateral >= 0 and 1 or -1
+		if bot.outletSide == chosenSide then
+			score += 5
+		end
+		if bestScore == nil or score > bestScore then
+			best, bestScore, bestSide = { x = x, y = y }, score, chosenSide
+		end
 	end
-	return { x = x, y = y }
+	bot.outletSide = bestSide or bot.outletSide
+	best = best or { x = human.x + attack * 110, y = human.y + 75 }
+	best.radius = 36
+	return best
 end
 
 function BotAI:coverTarget(frame, me, bot, attack, plan)
@@ -2363,6 +2490,18 @@ function BotAI:lagView(frame, bot)
 		for slot, opponent in pairs(plan.marks or {}) do
 			projected.marks[slot] = players[opponent.slot] or opponent
 		end
+		projected.humanFocus = plan.humanFocus and players[plan.humanFocus.slot] or nil
+		if projected.humanFocus and plan.humanSupportSlot then
+			local supportPlayer = players[plan.humanSupportSlot]
+			local supportBot = self.bots[plan.humanSupportSlot]
+			if supportPlayer and supportBot then
+				local attack = team == "red" and 1 or -1
+				projected.humanSupportTarget = self:humanOutletTarget({
+					players = players,
+					ball = predictedBall,
+				}, supportPlayer, supportBot, attack, projected.humanFocus, plan.humanFocusMode)
+			end
+		end
 
 		if plan.pressTick ~= nil then
 			local remaining = math.max(0, plan.pressTick - LAG_TICKS)
@@ -2510,6 +2649,16 @@ function BotAI:decide(frame, bot)
 		return self:moveTo(frame, me, bot, target, 0.12, 0.75)
 	end
 
+	if plan.humanSupportSlot == bot.slot and plan.humanFocus and plan.humanSupportTarget
+		and not isKeeper then
+		local mode = plan.humanFocusMode
+		bot.role = mode == "carry" and "human-outlet" or mode == "defend" and "human-cover" or "human-outlet"
+		local phase = mode == "defend" and "defend" or "attack"
+		local target = self:opportunityTarget(frame, me, bot, attack,
+			plan.humanFocus, plan.humanSupportTarget, phase)
+		return self:moveTo(frame, me, bot, target, 0.16, 0.72)
+	end
+
 	if ourPossession then
 		if carrier and carrier.slot == bot.slot then
 			if isKeeper and plan.keeperEngaged then
@@ -2564,17 +2713,14 @@ function BotAI:decide(frame, bot)
 	end
 
 	if plan.humanHasPriority then
-		bot.role = "human-support"
-		local target
-		for _, mate in pairs(frame.players) do
-			if mate.slot == plan.humanPressSlot then
-				target = self:humanOutletTarget(frame, me, bot, attack, mate)
-				break
-			end
-		end
+		-- The selected outlet already helps the human. The rest of the team keeps
+		-- its own lanes instead of copying the human's route.
+		bot.role = "shape"
 		local spot = self:shapeTarget(frame, me, bot, plan)
-		spot = spot or target or self:supportTarget(frame, me, bot, attack, nil)
-		spot.radius = spot.radius or ZONE_ATTACK_RADIUS
+		if not spot then
+			spot = self:supportTarget(frame, me, bot, attack, nil)
+			spot.radius = ZONE_ATTACK_RADIUS
+		end
 		local zoneTarget = self:opportunityTarget(frame, me, bot, attack, nil, spot, "attack")
 		return self:moveTo(frame, me, bot, zoneTarget, 0.18, 0.68)
 	end

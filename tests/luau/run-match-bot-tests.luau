@@ -835,6 +835,76 @@ do
 		string.format("%s: %.2f,%.2f", tostring(ai.bots[2].role), input.x, input.y))
 end
 
+-- Human cooperation is situational, not a permanent role or unconditional ball priority.
+do
+	local idleAI = newAI({ useKeeper = false })
+	idleAI:AddBot(2, "red", -2)
+	local idleFrame = frame({
+		[1] = disc(1, "red", 48, 0, false),
+		[2] = disc(2, "red", 105, 0, true),
+		[5] = disc(5, "blue", 300, 100, false),
+	}, { x = 0, y = 0 })
+	idleAI:prepareFrame(idleFrame)
+	check("human freedom: an idle human outside touch range does not make the bot surrender the loose-ball press",
+		idleFrame.plans.red.humanHasPriority == false and idleFrame.plans.red.pressSlot == 2)
+
+	local movingAI = newAI({ useKeeper = false })
+	movingAI:AddBot(2, "red", -2)
+	local movingHuman = disc(1, "red", 72, 0, false)
+	movingHuman.vx = -1.4
+	local movingFrame = frame({
+		[1] = movingHuman,
+		[2] = disc(2, "red", 110, 35, true),
+		[5] = disc(5, "blue", 300, 100, false),
+	}, { x = 0, y = 0 })
+	movingAI:prepareFrame(movingFrame)
+	check("human freedom: a human actively moving toward the ball may take priority",
+		movingFrame.plans.red.humanHasPriority == true
+			and movingFrame.plans.red.humanFocusMode == "press")
+end
+
+-- Teams with one, two or three bots still give a human one adaptive support outlet.
+do
+	for botCount = 1, 3 do
+		local ai = newAI({ useKeeper = false })
+		local botSlots = {}
+		for index = 1, botCount do
+			local slot = index + 1
+			ai:AddBot(slot, "red", -slot)
+			table.insert(botSlots, slot)
+		end
+		local human = disc(1, "red", -20, 0, false)
+		local f = frame({
+			[1] = human,
+			[2] = botCount >= 1 and disc(2, "red", -105, 60, true) or nil,
+			[3] = botCount >= 2 and disc(3, "red", -180, -50, true) or nil,
+			[4] = botCount >= 3 and disc(4, "red", -260, 45, true) or nil,
+			[5] = disc(5, "blue", 180, 110, false),
+			[6] = disc(6, "blue", 240, -110, false),
+		}, { x = -12, y = 4 })
+		ai:prepareFrame(f)
+		local plan = f.plans.red
+		check(string.format("human support: %d bots designate exactly one flexible outlet", botCount),
+			plan.humanFocusMode == "carry" and plan.humanSupportSlot ~= nil
+				and plan.humanSupportTarget ~= nil)
+		local supportSlot = plan.humanSupportSlot
+		local input = ai:decide(f, ai.bots[supportSlot])
+		check(string.format("human support: %d bots can move to an outlet without occupying the human's space", botCount),
+			ai.bots[supportSlot].role == "human-outlet"
+				and (input.x ~= 0 or input.y ~= 0))
+		if botCount >= 2 then
+			local otherBotsKeepShape = 0
+			for _, slot in ipairs(botSlots) do
+				if slot ~= supportSlot and plan.shape and plan.shape.spots[slot] then
+					otherBotsKeepShape += 1
+				end
+			end
+			check(string.format("human support: %d bots leave the remaining teammates in separate shape zones", botCount),
+				otherBotsKeepShape == botCount - 1)
+		end
+	end
+end
+
 -- Passing threshold is contextual: pressure creates an early outlet, while an unpressured
 -- carrier can keep the ball briefly and a longer hold increases the wish to pass.
 do
