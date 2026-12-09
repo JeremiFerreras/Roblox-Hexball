@@ -1,6 +1,6 @@
--- Measures keeperless team shape in a real 4v4 bot match.
--- Tracks role coverage, passing intentions, teammate spacing and double-chasing without
--- changing the match physics or scripting the bots' movement.
+-- Measures keeperless team shape and off-ball movement in an actual 4v4 bot match.
+-- Red has one neutral human plus three balancing bots; blue is a full four-bot side.
+-- Tracks role coverage, pass intentions, zone decisions, teammate spacing and chasing.
 local Scenario = { title = "Juego en equipo: roles, formaciones, pases y espacios" }
 
 local function distance(a, b)
@@ -78,27 +78,28 @@ function Scenario.run(sim)
 		local ball = match.state.ball
 		for _, team in ipairs({ "red", "blue" }) do
 			local bots = {}
-			for _, player in ipairs(match.state.players) do
+			for slot, player in ipairs(match.state.players) do
 				if player.enabled ~= false and player.isBot and player.ownerUserId ~= nil
 					and player.team == team then
-					table.insert(bots, player)
+					table.insert(bots, { slot = slot, disc = player })
 				end
 			end
 			if #bots >= 2 and match.state.tick % 6 == 0 then
 				local totalGap, pairs, nearBall = 0, 0, 0
 				for i = 1, #bots do
-					local player = bots[i]
-					local previous = previousPositions[player.slot]
-					if previous and roleBySlot[player.slot] ~= "carrier" then
+					local current = bots[i]
+					local player, slot = current.disc, current.slot
+					local previous = previousPositions[slot]
+					if previous and roleBySlot[slot] ~= "carrier" then
 						offBallPath[team] += distance(player, previous)
 						offBallSamples[team] += 1
 					end
-					previousPositions[player.slot] = { x = player.x, y = player.y }
+					previousPositions[slot] = { x = player.x, y = player.y }
 					if distance(player, ball) < 60 then
 						nearBall += 1
 					end
 					for j = i + 1, #bots do
-						totalGap += distance(bots[i], bots[j])
+						totalGap += distance(current.disc, bots[j].disc)
 						pairs += 1
 					end
 				end
@@ -132,7 +133,8 @@ function Scenario.run(sim)
 			roster[player.team] += 1
 		end
 	end
-	sim:check("bot-team: both sides have three balancing bots", roster.red == 3 and roster.blue == 3,
+	sim:check("bot-team: three balancing bots support the human and four bots fill the rival side",
+		roster.red == 3 and roster.blue == 4,
 		string.format("red %d, blue %d", roster.red, roster.blue))
 	sim:check("bot-team: both sides use the keeperless tactical roles", keeperless
 		and roles.red.libero and roles.red.medio and roles.red.delantero
@@ -145,7 +147,7 @@ function Scenario.run(sim)
 		local average = samples[team] > 0 and pairDistance[team] / samples[team] or 0
 		local close = samples[team] > 0 and closePairSamples[team] / samples[team] or 1
 		local swarm = samples[team] > 0 and doubleChaseSamples[team] / samples[team] or 1
-		sim:metric("bot team " .. team, "passes attempted per minute",
+		sim:metric("bot team " .. team, "new pass intentions per minute",
 			passes[team] * 60 / seconds, "passes/min")
 		sim:metric("bot team " .. team, "off-ball path length", offBallPath[team], "field units")
 		sim:metric("bot team " .. team, "off-ball movement samples", offBallSamples[team], "samples")
