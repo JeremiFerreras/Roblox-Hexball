@@ -1285,22 +1285,24 @@ function BotAI:teamPlan(frame, team, attack)
 						local laneError = math.abs(travelledX * uy - travelledY * ux)
 						local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
 						local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
-						local inFlight = ballSpeed > 1.2 and travelled > 6
+						local carrierStillInControl = frame.carrier and frame.carrier.slot == passer.slot
+						local inFlight = not frame.carrier and ballSpeed > 1.2 and travelled > 6
 							and travelled <= routeLength + 65 and laneError <= 34
 							and along > 1.0 and across <= math.max(1.2, along * 0.7)
-						if inFlight then
+						if carrierStillInControl then
+							-- A fast dribble can follow the planned route; do not treat it as a released pass.
+							plannedReceiverSlot = receiver.slot
+							passPlan = {
+								passerSlot = passer.slot, receiverSlot = receiver.slot,
+								targetX = targetX, targetY = targetY, inFlight = false,
+							}
+							break
+						elseif inFlight then
 							passReceiverSlot = receiver.slot
 							plannedReceiverSlot = receiver.slot
 							passPlan = {
 								passerSlot = passer.slot, receiverSlot = receiver.slot,
 								targetX = targetX, targetY = targetY, inFlight = true,
-							}
-							break
-						elseif frame.carrier and frame.carrier.slot == passer.slot then
-							plannedReceiverSlot = receiver.slot
-							passPlan = {
-								passerSlot = passer.slot, receiverSlot = receiver.slot,
-								targetX = targetX, targetY = targetY, inFlight = false,
 							}
 							break
 						end

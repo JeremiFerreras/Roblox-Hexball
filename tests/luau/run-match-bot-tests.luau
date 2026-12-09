@@ -821,10 +821,10 @@ do
 	}
 	ai.bots[1].attackIntentUntil = 150
 	local f = frame({
-		[1] = disc(1, "red", -100, 0, true),
+		[1] = disc(1, "red", -65, 0, true),
 		[2] = disc(2, "red", 80, -80, true),
 		[5] = disc(5, "blue", 260, 120, false),
-	}, { x = -80, y = 0 })
+	}, { x = -55, y = 0, vx = 3, vy = 0 })
 	ai:prepareFrame(f)
 	local plan = f.plans.red
 	local input = ai:decide(f, ai.bots[2])
