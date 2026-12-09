@@ -225,6 +225,7 @@ function Prediction:restore(s, slot)
 	self.kickoffTeam = s.kickoffTeam
 	self.world.tick = s.tick
 	self.confirmedTick = s.tick
+	self.world.lastTouch = s.lastTouch and table.clone(s.lastTouch) or nil
 	local ball = self.world.discs[1]
 	ball.x, ball.y, ball.vx, ball.vy = s.ball.x, s.ball.y, s.ball.vx, s.ball.vy
 	local lastMasks = self.lastMasks

@@ -53,6 +53,8 @@ local showPerformanceAward = nil
 local clearPerformanceFeed = nil
 local earlyPerformanceEvents = {}
 local earlyStadiumEvents = {}
+local breakawayAssistActive, breakawayAssistCarrierSlot = false, nil
+local breakawayAssistMatchId, breakawayAssistRound = nil, nil
 local processSnapshot = nil
 local processStatePacket = nil
 local processControlEvent = nil
@@ -278,6 +280,17 @@ settingsPanel:onToggle(function(isOpen)
     end
 end)
 processStadiumEvent = function(kind, payload)
+    if kind == "breakawayAssist" then
+        breakawayAssistActive = payload ~= nil and payload.active == true
+        breakawayAssistCarrierSlot = breakawayAssistActive and payload.carrierSlot or nil
+        breakawayAssistMatchId = payload and payload.matchId or nil
+        breakawayAssistRound = payload and payload.round or nil
+        return
+    end
+    if kind == "matchSync" then
+        breakawayAssistActive, breakawayAssistCarrierSlot = false, nil
+        breakawayAssistMatchId, breakawayAssistRound = payload and payload.matchId or nil, payload and payload.round or nil
+    end
     if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" or kind == "performanceAward" then
         if handlePerformanceMessage then
             handlePerformanceMessage(kind, payload)
@@ -2351,7 +2364,13 @@ RunService.RenderStepped:Connect(function(dt)
 				actor.label = latest.matchPhase == "finished" and "" or playerLabels[slot]
 				-- Marks the player's own disc (the renderer draws the small TÚ pointer under it).
 				actor.isYou = slot == ownSlot and latest.matchPhase ~= "finished"
-				actor.visible = true
+                actor.breakawayAssist = actor.isYou
+                    and breakawayAssistActive
+                    and breakawayAssistMatchId == latest.matchId
+                    and breakawayAssistRound == latest.round
+                    and latest.matchPhase == "playing"
+                actor.assistTargetSlot = actor.breakawayAssist and breakawayAssistCarrierSlot or nil
+                actor.visible = true
 				playerActors[slot] = actor
 			end
 		end
@@ -2361,14 +2380,16 @@ RunService.RenderStepped:Connect(function(dt)
 		first.id, first.team = 1, "red"
 		first.x, first.y = poses.player.x, poses.player.y
 		first.radius, first.label, first.visible = latest.player.radius or 15, "01", true
-		playerActors[1] = first
+        first.breakawayAssist, first.assistTargetSlot = false, nil
+        playerActors[1] = first
 
 		local second = playerActorRecords[2]
 		if not second then second = {}; playerActorRecords[2] = second end
 		second.id, second.team = 2, "blue"
 		second.x, second.y = poses.player2.x, poses.player2.y
 		second.radius, second.label, second.visible = latest.player2.radius or 15, "02", extraDiscMode == true
-		playerActors[2] = second
+        second.breakawayAssist, second.assistTargetSlot = false, nil
+        playerActors[2] = second
 	end
 
 	-- Keep the ball on the authoritative interpolated timeline shared with remote players.

@@ -167,20 +167,19 @@ Profile.PhysicsBaseline = {
 }
 
 -- Breakaway recovery assist (live match + client prediction only; the sealed showcase has its own
--- private physics and never reads this). When the ball carrier runs past the LAST defender with a
--- long way still to go, the two nearest beaten defenders get a small acceleration boost, applied
--- only along the direction to the carrier. Every factor is a smooth 0..1 weight multiplied
--- together, so the assist fades in and out instead of switching on, and it needs no replicated state.
+-- private physics and never reads this). It is not triggered by "nearest player to ball": the carrier
+-- must be the player from a recent physical player-ball contact, still close to the ball, with the
+-- ball not rapidly separating away from them. A kick is a deliberate release, not proof of a carry.
+-- The control-contact window is continuously renewed by a fresh physical touch; it is not a cooldown.
 --
--- It is a catch-up, not a gift, so it rewards the attacker and demands effort from the defender:
+-- It is a recovery aid, not a reversal of a won play:
 --  * The better the break (a bigger gap from a great pass, dribble or a badly positioned marker), the
---    LESS help: the chase-gap weight falls continuously from fadeStart to fadeEnd, so a clearly won
---    breakaway gets none and a narrow one gets the most.
---  * The defender must already be running at the carrier (chaseSpeed). One who reacted late, is
---    still turning or is moving the wrong way gets nothing, exactly as if the assist did not exist.
---  * Nothing helps a loose ball, a short run, or a carrier who is not running at goal.
--- Tuned with a pure-pursuit model: at maxBoost 0.16 the terminal speed goes 2.40 -> 2.78 at most and,
--- on a long run, a defender who commits at once can still contest gaps up to about 40-60 units.
+--    LESS help: the chase-gap weight falls continuously from fadeStart to fadeEnd.
+--  * Only the nearest two beaten defenders qualify, and only if already moving at the carrier.
+--  * The defender must direct their current input toward the carrier. A defender who reacted late,
+--    turns away or runs elsewhere receives no extra acceleration.
+--  * The original boost cap remains 16%; proximity, possession, goal distance and chase quality
+--    all reduce it. Loose balls, deliberate releases and short runs do not trigger it.
 Profile.BreakawayAssist = {
     -- Red scores in the right goal, so it attacks towards +x; blue towards -x.
     attackDirection = { [Profile.Goals.scoringTeams.right] = 1, [Profile.Goals.scoringTeams.left] = -1 },
@@ -189,8 +188,13 @@ Profile.BreakawayAssist = {
     maxBoost = 0.16,       -- extra acceleration fraction for the nearest chaser at full weight
     secondChaserFactor = 0.6, -- the second nearest chaser gets this share of the boost
     chaserCount = 2,
-    -- Edge gap between the carrier and the ball: a loose ball is not a breakaway.
-    carryGap = { full = 25, zero = 55 },
+    -- A recent real contact plus this small edge-gap is the control test; mere proximity never counts.
+    contactFreshTicks = 5, -- 83 ms at 60 Hz; renewed by real contacts, not a cooldown
+    controlGap = { full = 0, zero = 18 },
+    -- A ball separating rapidly from the player is treated as a pass/clearance, not a carry.
+    ballSeparationSpeed = { full = 1.2, zero = 3.25 },
+    -- A directional input must be at least this aligned with the recovery vector.
+    inputAlignment = 0.66,
     -- How far the carrier is past the last defender (the offside-style line).
     lineMargin = { start = 8, full = 40 },
     -- Distance from the carrier to the goal he attacks: no help when the shot is already close.

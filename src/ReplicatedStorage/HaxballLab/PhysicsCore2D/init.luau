@@ -76,9 +76,17 @@ function Core.newWorld(config)
 	if assist ~= nil then
 		assert(type(assist) == "table" and type(assist.attackDirection) == "table", "breakawayAssist needs attackDirection")
 		assert(finite(assist.goalLineX) and finite(assist.maxBoost) and assist.maxBoost >= 0, "invalid breakawayAssist")
-		for _, key in ipairs({ "carryGap", "lineMargin", "goalDistance", "runSpeed", "chaseGap", "chaseSpeed" }) do
+		for _, key in ipairs({ "controlGap", "ballSeparationSpeed", "lineMargin", "goalDistance", "runSpeed", "chaseGap", "chaseSpeed" }) do
 			assert(type(assist[key]) == "table", "breakawayAssist." .. key .. " is required")
 		end
+		assert(
+			finite(assist.contactFreshTicks)
+				and assist.contactFreshTicks >= 1
+				and math.floor(assist.contactFreshTicks) == assist.contactFreshTicks,
+			"breakawayAssist.contactFreshTicks must be a positive integer"
+		)
+		assert(finite(assist.inputAlignment) and assist.inputAlignment >= 0 and assist.inputAlignment <= 1,
+			"breakawayAssist.inputAlignment must be between 0 and 1")
 		assert(finite(assist.secondChaserFactor), "breakawayAssist.secondChaserFactor is required")
 	end
 	return {
@@ -87,6 +95,8 @@ function Core.newWorld(config)
 		discs = {},
 		discById = {},
 		events = {},
+		lastTouch = nil,
+		lastBreakawayAssistApplied = {},
 		planes = {},
 		segments = {},
 		geometryById = {},
@@ -279,10 +289,11 @@ local function smoothstep(edge0, edge1, x)
 	return t * t * (3 - 2 * t)
 end
 
--- Breakaway recovery assist. Pure function of the current disc positions and velocities: it keeps
--- no state, so the server and the client prediction compute the same result from the same snapshot.
--- Returns nil when inactive, otherwise { [chaserDisc] = { boost, x, y } } where (x, y) is the unit
--- vector from the chaser to the ball carrier.
+-- Breakaway recovery assist. The carrier must be the player identified by a recent, real
+-- player-ball contact in the deterministic physics event stream; proximity alone is never proof
+-- of possession. Kicks are deliberate releases, not controlled carries. The same recorded touch
+-- is restored from snapshots and then evolved by this function on both server and prediction.
+-- Returns nil when inactive, otherwise { [chaserDisc] = { boost, x, y, carrierId } }.
 local function computeBreakawayAssist(world)
 	local cfg = world.config.breakawayAssist
 	if not cfg or cfg.enabled == false then
@@ -299,22 +310,40 @@ local function computeBreakawayAssist(world)
 		return nil
 	end
 
-	local direction = cfg.attackDirection
-	local carrier, carrierGap = nil, math.huge
-	for _, disc in ipairs(world.discs) do
-		if disc.enabled and disc.kind == "player" and direction[disc.team] then
-			local dx, dy = ball.x - disc.x, ball.y - disc.y
-			local gap = math.sqrt(dx * dx + dy * dy) - disc.radius - ball.radius
-			if gap < carrierGap then
-				carrier, carrierGap = disc, gap
-			end
-		end
-	end
-	if not carrier then
+	local touch = world.lastTouch
+	if not touch or touch.kind ~= "contact" or type(touch.playerId) ~= "number" or not finite(touch.tick) then
 		return nil
 	end
-	local carry = 1 - smoothstep(cfg.carryGap.full, cfg.carryGap.zero, carrierGap)
+	local touchAge = world.tick - touch.tick
+	if touchAge < 0 or touchAge > cfg.contactFreshTicks then
+		return nil
+	end
+
+	local direction = cfg.attackDirection
+	local carrier = world.discById[idKey(touch.playerId)]
+	if not carrier or not carrier.enabled or carrier.kind ~= "player"
+		or carrier.team ~= touch.team or not direction[carrier.team] then
+		return nil
+	end
+
+	local dx, dy = ball.x - carrier.x, ball.y - carrier.y
+	local centerDistance = math.sqrt(dx * dx + dy * dy)
+	local carrierGap = centerDistance - carrier.radius - ball.radius
+	local carry = 1 - smoothstep(cfg.controlGap.full, cfg.controlGap.zero, carrierGap)
 	if carry <= 0 then
+		return nil
+	end
+	-- A fast ball escaping away from the player is a released pass/clearance, not close control.
+	local separatingSpeed = 0
+	if centerDistance > 1e-6 then
+		separatingSpeed = ((ball.vx - carrier.vx) * dx + (ball.vy - carrier.vy) * dy) / centerDistance
+	end
+	local ballControl = 1 - smoothstep(
+		cfg.ballSeparationSpeed.full,
+		cfg.ballSeparationSpeed.zero,
+		separatingSpeed
+	)
+	if ballControl <= 0 then
 		return nil
 	end
 
@@ -335,7 +364,7 @@ local function computeBreakawayAssist(world)
 	local goalDy = carrier.y - (cfg.goalY or 0)
 	local goal = smoothstep(cfg.goalDistance.start, cfg.goalDistance.full, math.sqrt(goalDx * goalDx + goalDy * goalDy))
 	local run = smoothstep(cfg.runSpeed.start, cfg.runSpeed.full, carrier.vx * sign)
-	local common = carry * line * goal * run
+	local common = carry * ballControl * line * goal * run
 	if common <= 0 then
 		return nil
 	end
@@ -366,7 +395,7 @@ local function computeBreakawayAssist(world)
 			local committed = smoothstep(cfg.chaseSpeed.start, cfg.chaseSpeed.full, entry.disc.vx * ux + entry.disc.vy * uy)
 			local boost = cfg.maxBoost * common * gapWeight * committed * (rank == 1 and 1 or cfg.secondChaserFactor)
 			if boost > 0 then
-				result[entry.disc] = { boost = boost, x = ux, y = uy }
+				result[entry.disc] = { boost = boost, x = ux, y = uy, carrierId = carrier.id }
 				any = true
 			end
 		end
@@ -380,6 +409,12 @@ local function applyInputAndKick(world, inputs, events)
 	-- Evaluated once, before any velocity changes this tick, so the result is order independent.
 	local assist = computeBreakawayAssist(world)
 	world.lastBreakawayAssist = assist
+	local applied = world.lastBreakawayAssistApplied
+	if not applied then
+		applied = {}
+		world.lastBreakawayAssistApplied = applied
+	end
+	table.clear(applied)
 	for _, player in ipairs(world.discs) do
 		if player.enabled and player.kind == "player" then
 			local input = inputs[player.id] or inputs[idKey(player.id)] or {}
@@ -435,11 +470,12 @@ local function applyInputAndKick(world, inputs, events)
 			local accel = player.kickArmed and player.kickAcceleration or player.acceleration
 			player.vx += ix * accel
 			player.vy += iy * accel
+			local beforeAssistVx, beforeAssistVy = player.vx, player.vy
 			local help = assist and assist[player]
 			if help then
-				-- Only effort spent towards the carrier is amplified: it is a catch-up, not a free sprint.
+				-- The stick/keys must be deliberately aimed at the carrier; tangential movement is untouched.
 				local along = ix * help.x + iy * help.y
-				if along > 0 then
+				if along >= cfg.breakawayAssist.inputAlignment then
 					local extra = accel * help.boost * along
 					player.vx += help.x * extra
 					player.vy += help.y * extra
@@ -451,6 +487,14 @@ local function applyInputAndKick(world, inputs, events)
 					local scale = player.maxSpeed / speed
 					player.vx *= scale
 					player.vy *= scale
+				end
+			end
+			-- Record a cue only if the speed cap still leaves a positive velocity gain toward the carrier.
+			if help then
+				local appliedTowardCarrier = (player.vx - beforeAssistVx) * help.x
+					+ (player.vy - beforeAssistVy) * help.y
+				if appliedTowardCarrier > 1e-8 then
+					applied[player.id] = { carrierId = help.carrierId, strength = appliedTowardCarrier }
 				end
 			end
 		end
@@ -882,6 +926,30 @@ function Core.stepWorld(world, inputs)
 			end
 		end
 	end
+	-- Keep the latest physical ball touch in the core so prediction and authority share one
+	-- deterministic possession hint. This mirrors MatchRules2D's event ordering exactly.
+	for _, event in ipairs(events) do
+		local playerId, touchKind
+		if event.kind == "kick" and event.targetId == "ball" then
+			playerId, touchKind = event.playerId, "kick"
+		elseif event.kind == "discContact" then
+			if event.discA == "ball" then
+				playerId = event.discB
+			elseif event.discB == "ball" then
+				playerId = event.discA
+			end
+			touchKind = "contact"
+		end
+		local player = type(playerId) == "number" and world.discById[idKey(playerId)] or nil
+		if player and player.enabled and player.kind == "player" and player.team then
+			world.lastTouch = {
+				playerId = player.id,
+				team = player.team,
+				tick = world.tick + 1,
+				kind = touchKind,
+			}
+		end
+	end
 	world.tick += 1
 	world.events = events
 	return world, events, substeps
@@ -913,6 +981,7 @@ function Core.snapshot(world)
 		substeps = world.lastSubsteps,
 		discs = discs,
 		events = table.clone(world.events),
+		lastTouch = world.lastTouch and table.clone(world.lastTouch) or nil,
 	}
 end
 
