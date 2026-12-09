@@ -217,7 +217,7 @@ jobs:
           hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
           assert '"LobbyRoomHost"' not in main_menu and "_mountLobby" not in main_menu
           assert "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
-          assert "humanoid.MoveDirection.Magnitude < 0.12" in main_menu and "INTRO_FADE = 2.2" in main_menu
+          assert "humanoid.MoveDirection.Magnitude<0.12" in main_menu and "INTRO_FADE = 2.2" in main_menu
           assert "HubWorld.build()" in hub_server and "HubWorld.SPAWN_COUNT" in hub_server
           assert "player:LoadCharacterAsync()" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
           assert "SimpleSoccerHubReady" in hub_server and "PracticePitch" in hub_world
