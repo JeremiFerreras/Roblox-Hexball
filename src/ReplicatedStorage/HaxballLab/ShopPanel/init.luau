@@ -39,7 +39,7 @@ local TABS = {
 	{ id = "passes", label = "Pases" },
 }
 
-local WINDOW_W, WINDOW_H = 780, 480
+local WINDOW_W, WINDOW_H = 900, 580
 local ROW_H = 30
 local LIST_W = 248
 
@@ -411,8 +411,7 @@ function Panel:_buildRow(item)
 	local holder = self.art.newHolder(realUI, disc, 4)
 	-- This 13 px disc is a list thumbnail; omit parts that would be sub-pixel.
 	-- Use the smallest supported UIScale so only pieces that fall below 0.5 screen px are culled.
-    self.art.apply(realUI, holder, item.id, 4, 0.5, 13 * 0.4)
-
+    -- Draw only when this row enters the visible scroll area.
 	local name = label(card, "Name", item.name, 13, Color.ink, Enum.Font.GothamBold)
 	name.Position = UDim2.fromOffset(38, 0)
 	name.Size = UDim2.new(1, -100, 1, 0)
@@ -449,6 +448,7 @@ function Panel:_buildRow(item)
 	local row = {
 		item = item, slot = slot, hit = hit, card = card, cardStroke = cardStroke, scale = scale, name = name,
 		tag = tag, action = action, actionStroke = actionStroke, actionScale = actionScale, expanded = false,
+		cosmeticHolder = holder, thumbnailReady = false, thumbnailQueued = false, thumbnailFailed = false,
 	}
 	self.rows[item.id] = row
 
@@ -477,6 +477,66 @@ function Panel:_buildRow(item)
 		self:_activate(item.id)
 	end)
 	return row
+end
+
+function Panel:_queueVisibleThumbnails()
+	local scroll = self.listScroll
+	if not self.opened or self.tab ~= "cosmetics" or not scroll then
+		return
+	end
+	local viewport = scroll.AbsoluteSize
+	if viewport.Y <= 0 then
+		return
+	end
+	local top = scroll.AbsolutePosition.Y
+	local bottom = top + viewport.Y
+	self.thumbnailQueue = self.thumbnailQueue or {}
+	for _, row in pairs(self.rows) do
+		if not row.thumbnailReady and not row.thumbnailQueued and not row.thumbnailFailed then
+			local rowTop = row.slot.AbsolutePosition.Y
+			if rowTop + ROW_H >= top - ROW_H and rowTop <= bottom + ROW_H then
+				row.thumbnailQueued = true
+				table.insert(self.thumbnailQueue, row)
+			end
+		end
+	end
+	if self.thumbnailQueueRunning or #self.thumbnailQueue == 0 then
+		return
+	end
+	if not (task and task.spawn) then
+		for _, row in ipairs(self.thumbnailQueue) do
+			local ok = pcall(self.art.apply, realUI, row.cosmeticHolder, row.item.id, 4, 0.5, 13 * 0.4)
+			row.thumbnailReady, row.thumbnailFailed, row.thumbnailQueued = ok, not ok, false
+		end
+		table.clear(self.thumbnailQueue)
+		return
+	end
+	self.thumbnailQueueRunning = true
+	task.spawn(function()
+		while #self.thumbnailQueue > 0 do
+			local row = table.remove(self.thumbnailQueue, 1)
+			if row then
+				row.thumbnailQueued = false
+				if self.opened and self.tab == "cosmetics" and not row.thumbnailReady then
+					local currentTop = scroll.AbsolutePosition.Y
+					local currentBottom = currentTop + scroll.AbsoluteSize.Y
+					local rowTop = row.slot.AbsolutePosition.Y
+					local stillVisible = rowTop + ROW_H >= currentTop - ROW_H
+						and rowTop <= currentBottom + ROW_H
+					if stillVisible then
+						local ok = pcall(self.art.apply, realUI, row.cosmeticHolder, row.item.id, 4, 0.5, 13 * 0.4)
+						row.thumbnailReady = ok
+						row.thumbnailFailed = not ok
+					end
+				end
+			end
+			RunService.Heartbeat:Wait()
+		end
+		self.thumbnailQueueRunning = false
+		if self.opened and self.tab == "cosmetics" then
+			self:_queueVisibleThumbnails()
+		end
+	end)
 end
 
 function Panel:_buildCosmeticsPage(body)
@@ -522,6 +582,13 @@ function Panel:_buildCosmeticsPage(body)
 	for _, item in ipairs(self.catalog.Cosmetics) do
 		self:_buildRow(item)
 	end
+	local queueThumbnails = function()
+		self:_queueVisibleThumbnails()
+	end
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(queueThumbnails))
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueThumbnails))
+	table.insert(self.connections, self.listScroll:GetPropertyChangedSignal("AbsolutePosition"):Connect(queueThumbnails))
+	task.defer(queueThumbnails)
 
 	-- Right: the larger playback.
 	local preview = create("Frame", page, {
@@ -1040,13 +1107,6 @@ function Panel:_stepPreview(dt)
 			dot.BackgroundTransparency = index == info.index and 0.05 or 0.75
 		end
 	end
-	if info.changed then
-		task.defer(function()
-			pcall(function()
-				self.show:prepareNext()
-			end)
-		end)
-	end
 end
 
 function Panel:_startLoop()
@@ -1122,9 +1182,16 @@ function Panel:setTab(id, instant)
 	if self.opened and self.running then
 		if id == "cosmetics" then
 			self:_ensurePreview()
+			if self.show and type(self.show.prepareAll) == "function" then
+				self.show:prepareAll()
+			end
 			if not self.previewFailed then self:_startLoop() end
+			self:_queueVisibleThumbnails()
 		else
 			self:_stopLoop()
+			if self.show and type(self.show.cancelPreparation) == "function" then
+				self.show:cancelPreparation()
+			end
 		end
 	end
 end
@@ -1190,6 +1257,9 @@ function Panel:close()
 	end
 	self.opened = false
 	self.hoveredId = nil
+	if self.show and type(self.show.cancelPreparation) == "function" then
+		self.show:cancelPreparation()
+	end
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
 	tween(self.animScale, 0.2, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	tween(self.window, 0.2, { Position = UDim2.new(0.5, 0, 0.5, 18) }, Enum.EasingStyle.Quad,
@@ -1216,6 +1286,9 @@ end
 
 function Panel:destroy()
 	self:_stopLoop()
+	if self.show and type(self.show.cancelPreparation) == "function" then
+		self.show:cancelPreparation()
+	end
 	for _, connection in ipairs(self.connections) do
 		connection:Disconnect()
 	end

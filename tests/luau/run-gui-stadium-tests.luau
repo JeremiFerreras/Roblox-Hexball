@@ -1156,7 +1156,7 @@ local cosmeticRenderer = Renderer.new(fakePlayerGui, scene, fakeUI, Scene)
 local function countParts(holder)
     local n = 0
     for _, child in ipairs(holder.Children) do
-        if child.Name == "CosmeticPart" and not child.Destroyed then
+        if child.Name == "CosmeticPart" and not child.Destroyed and child.Visible ~= false then
             n += 1
         end
     end

@@ -424,6 +424,10 @@ end
 -- Simulates one play from its first touch to the end of the goal celebration.
 function Preview.simulate(Core, Profile, Reference, play, options)
 	assert(Core and Profile and Reference and play, "physics core, stadium profile, reference and play are required")
+	local yieldEvery = options and tonumber(options.yieldEvery)
+	if yieldEvery then
+		yieldEvery = math.max(1, math.floor(yieldEvery))
+	end
 	local world, ball, players, baseline = createWorld(Core, Profile, Reference, play)
 	local coast, reach = buildMotionTables(baseline.player.damping, baseline.player.acceleration)
 	local context = {
@@ -574,6 +578,12 @@ function Preview.simulate(Core, Profile, Reference, play, options)
 		end
 
 		capture(kickMask)
+		if yieldEvery and tick % yieldEvery == 0 and task and task.wait then
+			task.wait()
+			if options.cancelled and options.cancelled() then
+				return nil, "cancelled"
+			end
+		end
 		if options and options.stopOnFailure and not goalTick
 			and (report.opponentTouches > 0 or report.strayTouches > 0 or tick - actionStart > 260) then
 			break
@@ -604,12 +614,15 @@ end
 
 local cache = {}
 
-function Preview.getReplay(Core, Profile, Reference, Plays, index)
+function Preview.getReplay(Core, Profile, Reference, Plays, index, options)
 	assert(type(Plays) == "table" and #Plays > 0, "a playbook is required")
 	local wrapped = (index - 1) % #Plays + 1
 	local play = Plays[wrapped]
 	if not cache[play] then
-		cache[play] = Preview.simulate(Core, Profile, Reference, play)
+		local replay = Preview.simulate(Core, Profile, Reference, play, options)
+		if replay then
+			cache[play] = replay
+		end
 	end
 	return cache[play]
 end
@@ -696,7 +709,7 @@ local FADE_SECONDS = 0.35
 -- BallSoundGate: the same audibility rule the server applies to the live match.
 function Preview.newShow(Core, Profile, Reference, Plays, BallSoundGate)
 	assert(BallSoundGate, "a ball sound gate is required")
-	return setmetatable({
+	local show = setmetatable({
 		core = Core,
 		profile = Profile,
 		reference = Reference,
@@ -707,12 +720,54 @@ function Preview.newShow(Core, Profile, Reference, Plays, BallSoundGate)
 		soundGate = BallSoundGate.new(),
 		pose = { players = {}, ball = {}, trail = {} },
 		replay = Preview.getReplay(Core, Profile, Reference, Plays, 1),
+		prepareGeneration = 0,
+		preparingAll = false,
 	}, Show)
+	show:prepareAll()
+	return show
 end
 
--- Builds the following play ahead of time so the cut between two moves never stalls a frame.
+-- Precompute the playlist in small Heartbeat slices, never inside the RenderStepped renderer.
+function Show:prepareAll()
+	if self.preparingAll or not (task and task.defer and task.wait) then
+		return false
+	end
+	self.preparingAll = true
+	self.prepareGeneration += 1
+	local generation = self.prepareGeneration
+	task.defer(function()
+		for index = 1, #self.plays do
+			if self.prepareGeneration ~= generation then
+				break
+			end
+			local play = self.plays[index]
+			if not cache[play] then
+				local ok, replay = pcall(Preview.getReplay, self.core, self.profile, self.reference, self.plays, index, {
+					yieldEvery = 12,
+						cancelled = function()
+							return self.prepareGeneration ~= generation
+						end,
+				})
+				if not ok or not replay then
+					break
+				end
+			end
+			task.wait()
+		end
+		if self.prepareGeneration == generation then
+			self.preparingAll = false
+		end
+	end)
+	return true
+end
+
 function Show:prepareNext()
-	Preview.getReplay(self.core, self.profile, self.reference, self.plays, self.index + 1)
+	return self:prepareAll()
+end
+
+function Show:cancelPreparation()
+	self.prepareGeneration += 1
+	self.preparingAll = false
 end
 
 function Show:select(index)
