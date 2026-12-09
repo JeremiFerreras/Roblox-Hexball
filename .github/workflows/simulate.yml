@@ -72,6 +72,7 @@ jobs:
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
 
       - name: Run the simulator
+        id: simulation
         shell: bash
         env:
           SCENARIOS: ${{ github.event.inputs.scenarios }}
@@ -98,7 +99,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate the emulation against the Roblox API
-        if: ${{ success() }}
+        if: ${{ always() && steps.simulation.outcome != 'cancelled' && hashFiles('build/sim/report/results.json') != '' }}
         run: python sim/validate_api.py
 
       - name: Publish the summary
