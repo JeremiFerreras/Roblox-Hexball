@@ -221,7 +221,7 @@ jobs:
           assert "player:LoadCharacterAsync()" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
           assert "SimpleSoccerHubReady" in hub_server and "PracticePitch" in hub_world
           assert "SpawnCount" in hub_world and "HubGeometryVersion" in hub_world
-          assert "RunService.RenderStepped:Connect" in hub_presentation
+          assert ".RenderStepped:Connect" in hub_presentation
           assert "BloomEffect" not in hub_presentation and "SunRaysEffect" not in hub_presentation
           assert "LobbyButton" not in main_menu and "LobbyPage" not in main_menu and "openLobby" not in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
