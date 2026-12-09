@@ -62,21 +62,21 @@ function PrivateRoomView.new(options)
 	text(panel, "Title", "Sala privada", 0.5, 0.075, 0.8, 0.09, palette.text, 30)
 
 	self.createTitle = text(panel, "CreateTitle", "Crear", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
-	self.friends = button(panel, "FriendsToggle", "SOLO AMIGOS: NO", 0.5, 0.5, 0.4, 0.1, palette, "quiet", 16)
+	self.friends = button(panel, "FriendsToggle", "Solo amigos: no", 0.5, 0.5, 0.4, 0.1, palette, "quiet", 16)
 	self.newPassword = field(panel, "NewPassword", "Contraseña (opcional)", palette)
-	self.createButton, self.setCreate = button(panel, "PrivateCreate", "CREAR Y ENTRAR", 0.5, 0.5, 0.4, 0.1, palette,
+	self.createButton, self.setCreate = button(panel, "PrivateCreate", "Crear y entrar", 0.5, 0.5, 0.4, 0.1, palette,
 		"primary", 18)
 	self.joinTitle = text(panel, "JoinTitle", "Entrar con código", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
 	self.code = field(panel, "JoinCode", "Código de 6 letras", palette)
 	self.joinPassword = field(panel, "JoinPassword", "Contraseña (si tiene)", palette)
-	self.joinButton, self.setJoin = button(panel, "PrivateJoin", "ENTRAR", 0.5, 0.5, 0.4, 0.1, palette, "primary", 18)
+	self.joinButton, self.setJoin = button(panel, "PrivateJoin", "Entrar", 0.5, 0.5, 0.4, 0.1, palette, "primary", 18)
 	self.message = text(panel, "PrivateMessage", HINT, 0.5, 0.835, 0.92, 0.055, palette.muted, 14,
 		Enum.Font.GothamMedium)
-	local back = button(panel, "PrivateBack", "VOLVER", 0.5, 0.93, 0.3, 0.095, palette, "quiet", 16)
+	local back = button(panel, "PrivateBack", "Volver", 0.5, 0.93, 0.3, 0.095, palette, "quiet", 16)
 
 	self.friends.Activated:Connect(function()
 		self.friendsOnly = not self.friendsOnly
-		self.friends.Text = "SOLO AMIGOS: " .. (self.friendsOnly and "SÍ" or "NO")
+		self.friends.Text = "Solo amigos: " .. (self.friendsOnly and "sí" or "no")
 	end)
 	self.createButton.Activated:Connect(function()
 		if self.createButton:GetAttribute("Enabled") and options.onCreate then

@@ -489,7 +489,7 @@ function SettingsPanel:_buildCodes(footer)
 		BackgroundColor3 = Palette.button,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
-		Text = "CANJEAR",
+		Text = "Canjear",
 		TextColor3 = Palette.buttonText,
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
