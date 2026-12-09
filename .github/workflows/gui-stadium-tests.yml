@@ -23,9 +23,6 @@ on:
       - "src/ReplicatedStorage/HaxballLab/ShowcasePhysics/**"
       - "tools/showcase_seal.*"
       - "src/ReplicatedStorage/HaxballLab/MainMenu/**"
-      - "src/ReplicatedStorage/HaxballLab/HubPresentation/**"
-      - "src/ServerScriptService/HaxballLab/HubWorld/**"
-      - "src/ServerScriptService/HaxballLab/HubServer/**"
       - "src/Players/instance.json"
       - "src/ReplicatedStorage/HaxballLab/PredictionLab2D/**"
       - "src/ReplicatedStorage/HaxballLab/SnapshotBuffer/**"
@@ -156,9 +153,6 @@ jobs:
           match = Path("src/ServerScriptService/HaxballLab/LocalMatch2D/init.luau").read_text()
           profile_rules = Path("src/ReplicatedStorage/HaxballLab/StadiumReference2D/init.luau").read_text()
           renderer = Path("src/ReplicatedStorage/HaxballLab/GuiStadiumRenderer/init.luau").read_text()
-          hub_world = Path("src/ServerScriptService/HaxballLab/HubWorld/init.luau").read_text()
-          hub_server = Path("src/ServerScriptService/HaxballLab/HubServer/init.server.luau").read_text()
-          hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
           players_config = json.loads(Path("src/Players/instance.json").read_text())
           lighting_config = json.loads(Path("src/Lighting/instance.json").read_text())
           lighting_properties = next(field["children"] for field in lighting_config["fields"] if field["tag"] == "Properties")
@@ -298,17 +292,10 @@ jobs:
           player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
           assert player_values.get("MaxPlayersInternal") == "28"
           assert player_values.get("PreferredPlayersInternal") == "28"
-          assert "player:LoadCharacterAsync()" in hub_server
-          assert "LoadCharacterWithAvatarRulesAsync" not in hub_server
-          assert "HumanoidRootPart" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
           # LightingStyle and PrioritizeLightingQuality are serialized in the place, not assigned
           # by runtime Luau (Roblox guards these writes with PluginOrOpenCloud).
           assert lighting_values.get("LightingStyle") == "0", "Lighting must be authored as Realistic in Studio"
           assert lighting_values.get("PrioritizeLightingQuality") == "true"
-          assert "Lighting.LightingStyle =" not in hub_world
-          assert "Lighting.PrioritizeLightingQuality =" not in hub_world
-          assert "Enum.PartType.Ball" in hub_world and "Scoreboard" in hub_world and "ModelStreamingMode.Persistent" in hub_world
-          assert "RenderStepped:Connect" in hub_presentation and "math.sin" in hub_presentation
           menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
           assert "self:_buildLobby()" in menu_constructor, "the returned lobby page must be constructed with the Hub menu"

@@ -82,10 +82,6 @@ jobs:
           # A stalled scenario must fail fast instead of holding the whole CI run for three minutes.
           python sim/run.py --timeout 60 "${chosen[@]}"
 
-      - name: Print the Hub geometry
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: grep -h -E '^HUB(PART|GUI)' build/sim/hub_world.log || true
 
       - name: Record simulation provenance
         if: ${{ !cancelled() }}

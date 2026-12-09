@@ -129,8 +129,6 @@
     "ServerScriptService/HaxballLab/LobbyServer",
     "ServerScriptService/HaxballLab/MatchBotAI",
     "ServerScriptService/HaxballLab/AdminCommandConfig",
-    "ServerScriptService/HaxballLab/HubWorld",
-    "ServerScriptService/HaxballLab/HubServer",
     "ServerScriptService/HaxballLab/PublicRoomRegistry",
     "ServerScriptService/HaxballLab/MatchSession",
     "ServerScriptService/HaxballLab/MatchSessionManager",
