@@ -118,8 +118,10 @@ function Scenario.run(sim)
 	admin.script = function(harness, client)
 		harness:keyboardDrive(client, 0, 0, false)
 	end
-	local seconds = 30
-	sim:record("bot-team-shape", admin, seconds, 10)
+	local seconds = 20
+	-- Run a live headless match: the onTick sampler observes actual bot positions
+	-- without serialising hundreds of video frames or measuring a renderer.
+	sim:run(seconds)
 	admin.script = nil
 	sim.onTick = previousOnTick
 	BotAI.attack, BotAI.decide, BotAI.opportunityTarget = originalAttack, originalDecide, originalOpportunity

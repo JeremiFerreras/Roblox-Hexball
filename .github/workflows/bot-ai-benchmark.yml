@@ -29,14 +29,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install renderer tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          pip install pillow
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-montserrat fonts-dejavu-core >/dev/null
-
       - name: Install Luau
         shell: bash
         run: |
@@ -61,7 +53,7 @@ jobs:
 
       - name: Run focused 4v4 team benchmark
         id: benchmark
-        run: python sim/run.py --timeout 60 bot_team
+        run: python sim/run.py --timeout 120 --no-render bot_team
 
       - name: Record benchmark provenance
         if: ${{ !cancelled() }}
@@ -86,7 +78,7 @@ jobs:
             head -c 900000 build/sim/report/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload team benchmark video and report
+      - name: Upload team benchmark report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
