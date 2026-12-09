@@ -546,6 +546,8 @@ local function animateUi(object, seconds, goal, style, direction)
 	for previous in pairs(previousTweens) do
 		previous:Cancel()
 	end
+	-- Re-register after cancellation in case Completed ran immediately and cleared the map.
+	uiTweens[object] = propertyTweens
 
 	local animation = TweenService:Create(object,
 		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)

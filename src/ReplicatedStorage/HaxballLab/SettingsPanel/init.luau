@@ -52,6 +52,9 @@ local function tween(object, seconds, goal, style, direction, delaySeconds)
 	for previous in pairs(previousTweens) do
 		previous:Cancel()
 	end
+	-- Cancel may synchronously fire Completed and clear an exhausted map; re-register it
+	-- before storing the replacement tween.
+	activeTweens[object] = propertyTweens
 
 	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
 		0, false, delaySeconds or 0)
