@@ -23,6 +23,12 @@ on:
       - "src/ReplicatedStorage/HaxballLab/ShowcasePhysics/**"
       - "tools/showcase_seal.*"
       - "src/ReplicatedStorage/HaxballLab/MainMenu/**"
+      - "src/ReplicatedStorage/HaxballLab/HubPresentation/**"
+      - "src/ServerScriptService/HaxballLab/HubWorld/**"
+      - "src/ServerScriptService/HaxballLab/HubServer/**"
+      - "sim/scenarios/smoke.luau"
+      - "sim/scenarios/hub_world.luau"
+      - "sim/runtime/world.luau"
       - "src/Players/instance.json"
       - "src/ReplicatedStorage/HaxballLab/PredictionLab2D/**"
       - "src/ReplicatedStorage/HaxballLab/SnapshotBuffer/**"
@@ -205,10 +211,19 @@ jobs:
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "showTeams" in main_menu and "options.Preview" not in main_menu, "the home page no longer runs the demo; the shop does"
           assert 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
-          # The 2D lobby is the home page: JUGAR (button or E) leaves it, E/Q drive the treadmill; no LOBBY page or plates.
-          assert '"LobbyRoomHost"' in main_menu and "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
-          assert "Enum.KeyCode.Q" in main_menu and "requestBelt" in main_menu and "_onTreadmill" in main_menu
-          assert "LobbyButton" not in main_menu and "LobbyPage" not in main_menu and "openLobby" not in main_menu and "Plates" not in main_menu
+          # Home is the restrained shared 3D Hub; the 2D room remains available for match intermission.
+          hub_world = Path("src/ServerScriptService/HaxballLab/HubWorld/init.luau").read_text()
+          hub_server = Path("src/ServerScriptService/HaxballLab/HubServer/init.server.luau").read_text()
+          hub_presentation = Path("src/ReplicatedStorage/HaxballLab/HubPresentation/init.luau").read_text()
+          assert '"LobbyRoomHost"' not in main_menu and "_mountLobby" not in main_menu
+          assert "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
+          assert "HubWorld.build()" in hub_server and "HubWorld.SPAWN_COUNT" in hub_server
+          assert "player:LoadCharacterAsync()" in hub_server and "SimpleSoccerHubCharacterReady" in hub_server
+          assert "SimpleSoccerHubReady" in hub_server and "PracticePitch" in hub_world
+          assert "SpawnCount" in hub_world and "HubGeometryVersion" in hub_world
+          assert "RunService.RenderStepped:Connect" in hub_presentation
+          assert "BloomEffect" not in hub_presentation and "SunRaysEffect" not in hub_presentation
+          assert "LobbyButton" not in main_menu and "LobbyPage" not in main_menu and "openLobby" not in main_menu
           lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_text()
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
@@ -219,8 +234,8 @@ jobs:
           assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server
           assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server
           assert 'kind == "matchLeft"' in client and "returnToLobby" in client and "mainMenu:showLobby(notice)" in client
-          # The waiting room is a real shared room: a mounted view, a client, and a server that simulates it.
-          assert "self:_mountLobby()" in main_menu and "lobby:enter()" in main_menu and "lobby:leave()" in main_menu
+          # The 2D room stays for match intermission, not Home.
+          assert "_mountLobby" not in main_menu
           assert "lobbyClient = client" in client and "lobbyClient:update(dt, move, kick)" in client
           assert 'SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")' in server
           assert 'participant:SetAttribute("SimpleSoccerInMatch", not isIntermission)' in server
@@ -298,7 +313,7 @@ jobs:
           assert lighting_values.get("PrioritizeLightingQuality") == "true"
           menu_constructor = main_menu[main_menu.index("function MainMenu.new"):main_menu.index("function MainMenu:_refreshCards()")]
           assert "self:_buildHubHome()" in menu_constructor
-          assert "self:_mountLobby()" in menu_constructor, "the returned lobby page must be mounted with the Hub menu"
+          assert "_mountLobby" not in menu_constructor, "Home must not construct a second 2D lobby"
           assert "self:_startShowcase()" not in menu_constructor, "the showcase must not start from the menu"
           print("PASS: 28-player cap, standard R15 avatar loading, stadium plaza and smooth Hub motion")
           print("PASS: render-frame loader, team selection and physics-driven showcase")
@@ -321,3 +336,5 @@ jobs:
           luau tests/luau/run-physics-core-collision-tests.luau
           luau tests/luau/run-room-browser-tests.luau
           luau tests/luau/run-private-room-tests.luau
+          python3 sim/run.py smoke --no-render
+          python3 sim/run.py hub_world --no-render

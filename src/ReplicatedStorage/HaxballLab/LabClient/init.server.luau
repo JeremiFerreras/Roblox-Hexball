@@ -166,6 +166,13 @@ end
 local UserInputService = game:GetService("UserInputService")
 local TouchInput = require(lab:WaitForChild("TouchInput"))
 local touchControls = nil
+local playerControls = nil
+local controlsMode = "hub"
+local function setControlsMode(mode)
+    controlsMode = mode
+    if playerControls then pcall(function() if mode == "hub" then playerControls:Enable() else playerControls:Disable() end end) end
+    if touchControls then touchControls:setEnabled(mode == "match") end
+end
 if TouchInput.isTouchDevice(UserInputService) then
     -- The default Roblox thumbstick/jump button would fight our own controls.
     task.spawn(function()
@@ -173,7 +180,8 @@ if TouchInput.isTouchDevice(UserInputService) then
         local module = scripts and scripts:WaitForChild("PlayerModule", 20)
         if module then
             pcall(function()
-                require(module):GetControls():Disable()
+                playerControls = require(module):GetControls()
+                if controlsMode == "hub" then playerControls:Enable() else playerControls:Disable() end
             end)
         end
     end)
@@ -320,6 +328,7 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
+local hubPresentation = nil
 local mainMenu = nil
 local createMainMenu = nil
 local returnToLobby = nil
@@ -1791,10 +1800,21 @@ do
         warn("Simple Soccer waiting room unavailable: " .. tostring(lobbyFailure))
     end
 
-    -- The lobby is 2D: no avatar or 3D world is needed, so the 3D renderer stays off.
-    pcall(function()
-        RunService:Set3dRenderingEnabled(false)
-    end)
+    -- Wait for the server-created R15 avatar before presenting the shared 3D Home scene.
+    setControlsMode("hub")
+    local hubCharacterDeadline = os.clock() + 35
+    while player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true and os.clock() < hubCharacterDeadline do task.wait(0.05) end
+    if player:GetAttribute("SimpleSoccerHubCharacterReady") ~= true then
+        local reason = player:GetAttribute("SimpleSoccerHubCharacterError")
+        local detail = type(reason) == "string" and reason ~= "" and reason or "El servidor no terminó de preparar tu personaje"
+        setBootStage("ERROR", "No se pudo cargar el avatar R15", detail)
+        warn("Simple Soccer Hub character did not become ready within 35 seconds: " .. detail)
+        return
+    end
+    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    local HubPresentation = require(lab:WaitForChild("HubPresentation"))
+    local motionOk, motion = pcall(function() return HubPresentation.new(RunService, workspace, player) end)
+    if motionOk then hubPresentation = motion else warn("Hub camera presentation failed: " .. tostring(motion)) end
 
     -- Do not expose team buttons while the server is still loading modules or before
     -- Control.OnServerEvent is connected. Early RemoteEvent requests are not queued.
@@ -1814,10 +1834,6 @@ do
     createMainMenu = function()
     mainMenu = MainMenu.new({
         player = player,
-        lobby = lobbyClient,
-        LobbyView = LobbyViewModule,
-        nameOf = nameOfPlayer,
-        cosmeticOf = cosmeticOfUser,
         shop = shopPanel,
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
@@ -1848,10 +1864,8 @@ do
     firstRenderReady = true
     setBootStage("READY", "Menú principal listo · simulación local preparada")
     lab:SetAttribute("ClientBootReady", true)
-    -- The 2D lobby needs no 3D world.
-    pcall(function()
-        RunService:Set3dRenderingEnabled(false)
-    end)
+    setControlsMode("hub")
+    pcall(function() RunService:Set3dRenderingEnabled(true) end)
 end
 
 -- Match intermission is a visit to the same authoritative waiting room as the menu's LOBBY button.
@@ -2111,7 +2125,9 @@ returnToLobby = function(result)
 	if not createMainMenu then
 		return
 	end
-	pcall(function() RunService:Set3dRenderingEnabled(false) end)
+	pcall(function() RunService:Set3dRenderingEnabled(true) end)
+	if hubPresentation then hubPresentation:setActive(true) end
+	setControlsMode("hub")
 	createMainMenu()
 	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
 	if result.draw then
@@ -2150,6 +2166,8 @@ roomClient.openPitch = function(roomId, name)
 		})
 	end
 	roomClient.resetStream()
+	if hubPresentation then hubPresentation:setActive(false) end
+	setControlsMode("spectator")
 	roomClient.watching = roomId
 	nextPingAt = 0
 	local closingMenu = mainMenu
@@ -2210,12 +2228,15 @@ RunService.RenderStepped:Connect(function(dt)
 			-- Switch to the 2D pitch only after the transition curtain covers the screen.
 			local intermissionNow = latest ~= nil and latest.matchPhase == "finished"
 			if not intermissionNow and not ensureStadiumRenderer() then
-				-- Preserve the working Hub and release the seat rather than strand the player
-				-- on an empty match screen if deferred renderer construction fails.
-				pcall(function() RunService:Set3dRenderingEnabled(false) end)
+				-- Preserve the plaza if the deferred match renderer cannot be created.
+				if hubPresentation then hubPresentation:setActive(true) end
+				setControlsMode("hub")
+				pcall(function() RunService:Set3dRenderingEnabled(true) end)
 				controlRemote:FireServer("leaveMatch")
 				return
 			end
+			if hubPresentation then hubPresentation:setActive(false) end
+			setControlsMode("match")
 			pcall(function() RunService:Set3dRenderingEnabled(false) end)
 			if not intermissionNow then
 				if stadiumRenderer and stadiumRenderer.gui then

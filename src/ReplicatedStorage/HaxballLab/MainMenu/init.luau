@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
-local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local MainMenu = {}
@@ -44,17 +43,11 @@ MainMenu.Palette = Palette
 
 -- The home screen over the 2D lobby, in the colours of its scoreboard and its pitch.
 local HomeColors = {
-	ink = rgb(18, 26, 36),
-	card = rgb(28, 38, 50),
-	cardHover = rgb(44, 58, 74),
-	gold = rgb(247, 196, 72),
-	text = rgb(248, 250, 244),
-	red = rgb(214, 76, 66),
-	blue = rgb(62, 118, 212),
-	play = rgb(38, 104, 70),
-	playHover = rgb(48, 122, 82),
-	playPressed = rgb(30, 86, 58),
-	playLine = rgb(110, 186, 140),
+	ink = rgb(24, 34, 27), card = rgb(38, 49, 39), cardHover = rgb(49, 62, 48),
+	gold = rgb(190, 169, 126), text = rgb(240, 240, 226),
+	red = rgb(164, 91, 80), blue = rgb(93, 120, 141),
+	play = rgb(47, 91, 59), playHover = rgb(58, 105, 69),
+	playPressed = rgb(39, 78, 50), playLine = rgb(143, 166, 128),
 }
 
 -- ink: text and details drawn on top of the team colour (dark on the white side).
@@ -230,9 +223,6 @@ function MainMenu:_buildHubHome()
 	self.home = home
 	self.homeScale = create("UIScale", home, { Scale = 1 })
 
-	-- The lobby itself fills the page; everything else on the home page is drawn over it.
-	self.lobbyHost = frame(home, "LobbyRoomHost", 0.5, 0.5, 1, 1, rgb(70, 112, 77), 0)
-
 	-- The title floats over the lobby; no box around it, so the plaza stays the picture.
 	local panel = frame(home, "HubBrandPanel", 0, 0, 0.34, 0.25, HomeColors.ink, 1)
 	panel.AnchorPoint = Vector2.new(0, 0)
@@ -241,18 +231,17 @@ function MainMenu:_buildHubHome()
 	local function title(name, text, y, height, color, maxSize)
 		local item = label(panel, name, text, 0.5, y, 1, height, color, maxSize, Enum.Font.GothamBlack)
 		item.TextXAlignment = Enum.TextXAlignment.Left
-		create("UIStroke", item, { Color = HomeColors.ink, Thickness = 3, Transparency = 0.1 })
+		create("UIStroke", item, { Color = HomeColors.ink, Thickness = 1.2, Transparency = 0.42 })
 		return item
 	end
-	title("GameTitle", "SIMPLE SOCCER", 0.25, 0.46, HomeColors.text, 48)
-	title("GameSubtitle", "GAME", 0.62, 0.28, HomeColors.gold, 30)
-	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
-	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
+	title("GameTitle", "SIMPLE SOCCER", 0.34, 0.52, HomeColors.text, 44)
+	title("GameSubtitle", "CLUB  ·  4V4", 0.76, 0.22, HomeColors.gold, 17)
+	frame(panel, "AccentRule", 0.07, 0.94, 0.2, 0.018, HomeColors.gold, 0)
 
 	-- JUGAR: a flat, deep-green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
 	local dock = frame(home, "PlayDock", 0.5, 1, 0.16, 0.075, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	create("UISizeConstraint", dock, { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(200, 50) })
+	create("UISizeConstraint", dock, { MinSize = Vector2.new(220, 48), MaxSize = Vector2.new(300, 56) })
 	self.playDock = dock
 	-- A keyboard shows the shortcut on the button; a phone or console just says JUGAR.
 	local hasKeyboard = UserInputService.KeyboardEnabled
@@ -274,26 +263,6 @@ function MainMenu:_buildHubHome()
 	online.TextStrokeTransparency = 0.3
 	self.playersOnline = online
 	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
-
-	-- Use Roblox's equipped avatar emotes instead of hard-coded animation asset IDs.
-	-- This keeps greetings compatible with each player's own avatar and animation choices.
-	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
-		idle = HomeColors.card,
-		hover = HomeColors.cardHover,
-		pressed = HomeColors.ink,
-	}, HomeColors.text, 16)
-	gestures.AnchorPoint = Vector2.new(0, 0.5)
-	gestures.Position = UDim2.new(0, 22, 0.94, 0)
-	create("UISizeConstraint", gestures, {
-		MinSize = Vector2.new(92, 34),
-		MaxSize = Vector2.new(148, 44),
-	})
-	outline(gestures, HomeColors.text, 0.78, 1)
-	gestures.Activated:Connect(function()
-		pcall(function()
-			GuiService:SetEmotesMenuOpen(true)
-		end)
-	end)
 
 	-- Only speaks when there is something to say (a result, an error).
 	self.hubStatus = label(home, "HubStatus", "", 0.5, 1, 0.7, 0.045, HomeColors.text, 17, Enum.Font.GothamBold)
@@ -357,38 +326,15 @@ function MainMenu:_layoutHubHeader(portrait)
 	end
 end
 
--- JUGAR (button or E): the room list when the rooms service is up, otherwise straight to the team page.
+-- JUGAR opens the room browser. The Hub uses standard Roblox avatar movement.
 function MainMenu:_play()
-	if self.closed or self.pendingTeam or self.page ~= "home" or self:_onTreadmill() then
-		return
-	end
-	if self.rooms then
-		self:showBrowser()
-	else
-		self:showTeams()
-	end
+	if self.closed or self.pendingTeam or self.page ~= "home" then return end
+	if self.rooms then self:showBrowser() else self:showTeams() end
 end
 
-function MainMenu:_onTreadmill()
-	local lobby = self.options.lobby
-	return lobby ~= nil and lobby.active == true and lobby.onBelt == true
-end
-
--- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUGAR.
 function MainMenu:_onKey(input, processed)
-	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then
-		return
-	end
-	local lobby = self.options.lobby
-	if input.KeyCode == Enum.KeyCode.E then
-		if self:_onTreadmill() then
-			lobby:requestBelt(1)
-		else
-			self:_play()
-		end
-	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
-		lobby:requestBelt(-1)
-	end
+	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then return end
+	if input.KeyCode == Enum.KeyCode.E then self:_play() end
 end
 
 function MainMenu:_refreshMoney()
@@ -414,57 +360,6 @@ end
 function MainMenu:_lobbyNotice(message)
 	if self.hubStatus and not self.pendingTeam then
 		self.hubStatus.Text = message
-	end
-end
-
--- Puts the lobby on the home page and walks into it. If the room cannot be drawn the plain turf stays.
-function MainMenu:_mountLobby()
-	local lobby = self.options.lobby
-	if not (lobby and self.options.LobbyView) then
-		return false
-	end
-	local ok, failure = pcall(function()
-		local view = self.options.LobbyView.new(self.lobbyHost, {
-			nameOf = self.options.nameOf,
-			cosmeticOf = self.options.cosmeticOf,
-			playerRadius = lobby.playerRadius,
-			ballRadius = lobby.ballRadius,
-		})
-		self.lobbyView = view
-		lobby:attachView(view)
-		lobby.onBeltLevel = function(level)
-			view:setBeltLevel(level)
-		end
-		lobby.onFull = function()
-			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
-		end
-		lobby.onBusy = function()
-			self:_lobbyNotice("")
-		end
-		lobby.onFailed = function()
-			self:_lobbyNotice("No se pudo entrar al lobby. Puedes jugar igualmente.")
-		end
-	end)
-	if not ok then
-		warn("Simple Soccer lobby view failed: " .. tostring(failure))
-		return false
-	end
-	lobby:enter()
-	return true
-end
-
-function MainMenu:_unmountLobby()
-	local lobby = self.options.lobby
-	if lobby then
-		lobby.onBeltLevel = nil
-		if lobby:isInside() then
-			lobby:leave()
-		end
-		lobby:detachView()
-	end
-	if self.lobbyView then
-		self.lobbyView:destroy()
-		self.lobbyView = nil
 	end
 end
 
@@ -951,61 +846,30 @@ function MainMenu:_enterHubPanel()
 	tween(self.panel, 0.42, { Position = goal }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end
 
--- The intro texts (title, stripes, players online) are there while the lobby loads; once the player first moves
--- they fade out over INTRO_FADE seconds, as if the game had finished loading.
-local INTRO_FADE = 2.5
-local INTRO_MOVE = 4 -- world units the disc must travel before the fade starts
-
+-- Fade only after the R15 avatar begins moving.
+local INTRO_FADE = 2.2
 function MainMenu:_collectIntro()
-	local list = {}
-	local function add(object, property)
-		table.insert(list, { object = object, property = property, base = object[property] })
-	end
-	local function walk(root)
-		for _, object in ipairs({ root, table.unpack(root:GetDescendants()) }) do
-			if object:IsA("TextLabel") or object:IsA("TextButton") then
-				add(object, "TextTransparency")
-				add(object, "TextStrokeTransparency")
-			elseif object:IsA("UIStroke") then
-				add(object, "Transparency")
-			elseif object:IsA("ImageLabel") then
-				add(object, "ImageTransparency")
-			elseif object:IsA("Frame") then
-				add(object, "BackgroundTransparency")
-			end
-		end
-	end
-	walk(self.panel)
-	walk(self.playersOnline)
-	return list
+ local list={}
+ local function add(obj,prop) table.insert(list,{object=obj,property=prop,base=obj[prop]}) end
+ local function walk(root)
+  for _,obj in ipairs({root,table.unpack(root:GetDescendants())}) do
+   if obj:IsA("TextLabel") or obj:IsA("TextButton") then add(obj,"TextTransparency");add(obj,"TextStrokeTransparency")
+   elseif obj:IsA("UIStroke") then add(obj,"Transparency")
+   elseif obj:IsA("ImageLabel") then add(obj,"ImageTransparency")
+   elseif obj:IsA("Frame") then add(obj,"BackgroundTransparency") end
+  end
+ end
+ walk(self.panel);walk(self.playersOnline);return list
 end
-
 function MainMenu:_fadeIntro(now)
-	if self.introDone then
-		return
-	end
-	local lobby = self.options.lobby
-	local x, y = lobby and lobby.localX, lobby and lobby.localY
-	if not self.introStart then
-		if type(x) ~= "number" or type(y) ~= "number" then
-			return
-		end
-		self.introOrigin = self.introOrigin or { x = x, y = y }
-		if math.abs(x - self.introOrigin.x) + math.abs(y - self.introOrigin.y) < INTRO_MOVE then
-			return
-		end
-		self.introStart = now
-		self.introItems = self:_collectIntro()
-	end
-	local progress = math.clamp((now - self.introStart) / INTRO_FADE, 0, 1)
-	for _, item in ipairs(self.introItems) do
-		item.object[item.property] = item.base + (1 - item.base) * progress
-	end
-	if progress >= 1 then
-		self.introDone = true
-		self.panel.Visible = false
-		self.playersOnline.Visible = false
-	end
+ if self.introDone then return end
+ local player=self.options.player;local character=player and player.Character
+ local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+ if not humanoid or humanoid.MoveDirection.Magnitude<0.12 then return end
+ if not self.introStart then self.introStart=now;self.introItems=self:_collectIntro() end
+ local progress=math.clamp((now-self.introStart)/INTRO_FADE,0,1)
+ for _,item in ipairs(self.introItems) do item.object[item.property]=item.base+(1-item.base)*progress end
+ if progress>=1 then self.introDone=true;self.panel.Visible=false;self.playersOnline.Visible=false end
 end
 
 -- The number of players stays current.
@@ -1025,7 +889,7 @@ function MainMenu:_animateHome(now)
 end
 
 --[[
-	options: playerGui, lab, lobby (LobbyClient), LobbyView, nameOf(userId), cosmeticOf, shop, settings, rooms,
+	options: playerGui, lab, player (R15 Hub avatar), shop, settings, rooms,
 	onJoin(team) is called when the player picks a side.
 ]]
 function MainMenu.new(options)
@@ -1070,7 +934,6 @@ function MainMenu.new(options)
 	self:_buildHubHome()
 	self:_buildTeams()
 	self:_applyOrientation()
-	self:_mountLobby()
 	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
 		self:_onKey(input, processed)
 	end))
@@ -1304,11 +1167,6 @@ function MainMenu:update(dt)
 	local now = os.clock()
 	self:_applyOrientation()
 	self:_animateHome(now)
-	-- Running on the treadmill: no JUGAR button, and E belongs to the belt speed.
-	local running = self:_onTreadmill()
-	if self.playDock.Visible == running then
-		self.playDock.Visible = not running
-	end
 	if self.pendingTeam and now - self.pendingSince > JOIN_TIMEOUT then
 		self:_cancelJoin("La conexión tardó demasiado. Inténtalo de nuevo.")
 	end
@@ -1325,7 +1183,6 @@ function MainMenu:close(onCovered)
 	if self.unsubscribeRooms then
 		self.unsubscribeRooms()
 	end
-	self:_unmountLobby()
 	for _, connection in ipairs(self.connections) do
 		connection:Disconnect()
 	end
