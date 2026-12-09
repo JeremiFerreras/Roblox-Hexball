@@ -5,7 +5,7 @@ on:
     paths:
       - "src/**"
       - "sim/**"
-      - "tools/place.py"
+      - "tools/**"
       - "tests/luau/**"
       - ".github/workflows/simulate.yml"
   workflow_dispatch:
@@ -28,10 +28,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -59,14 +59,8 @@ jobs:
           test -x "$RUNNER_TEMP/luau/luau"
           echo "$RUNNER_TEMP/luau" >> "$GITHUB_PATH"
 
-      - name: Run every Luau regression suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          while IFS= read -r -d '' test_file; do
-            echo "==> $test_file"
-            luau "$test_file"
-          done < <(find tests/luau -type f -name '*.luau' -print0 | sort -z)
+      - name: Run every static check and Luau suite
+        run: python tools/run_tests.py
 
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
@@ -108,7 +102,7 @@ jobs:
 
       - name: Upload report, screenshots and videos
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: simulation-report
           path: |
@@ -119,7 +113,7 @@ jobs:
 
       - name: Upload the place that was simulated
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Simple-Soccer-Game-4v4-simulated
           path: build/Simple-Soccer-Game-4v4.rbxlx

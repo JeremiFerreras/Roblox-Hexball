@@ -39,8 +39,10 @@ usan los nombres de Roblox.
 python3 tools/place.py build build/game.rbxlx      # reconstruir el lugar para Roblox Studio
 python3 tools/place.py export <archivo.rbxlx>       # extraer sobre src/ un lugar .rbxlx de Studio
 python3 tools/showcase_seal.py                      # la física de las demostraciones sigue sellada
-luau tests/luau/run-gui-stadium-tests.luau          # pruebas unitarias
-luau tests/luau/run-stadium-audio-tests.luau
+python3 tools/run_tests.py                          # todo lo estático y todas las suites Luau (la lista de CI)
+luau tests/luau/run-gui-stadium-tests.luau          # una sola suite
+python3 tools/source_checks.py                      # comprobaciones de texto que ningún comportamiento cubre
+luau tests/luau/smoothness-bench.luau               # medir fluidez del buffer de interpolación (no falla)
 python3 sim/run.py                                  # simulación completa (ver sim/README.md)
 python3 sim/run.py smoke mobile                     # solo algunos escenarios
 ```
@@ -59,6 +61,9 @@ GitHub cuando `simulate.yml` existe también en `main`, la rama por defecto.
 - Cambios de `PhysicsCore2D` o `StadiumReference2D` afectan a servidor y predicción: ejecutar los
   escenarios `physics`, `bad_network` y `match_cycle`.
 - Interfaz: ejecutar `smoke` y `mobile`, y **mirar las capturas**.
+- Red o interpolación: ejecutar `network_changes` y `bad_network`; sus límites de fluidez están en `sim/README.md`.
+- Una suite nueva se llama `tests/luau/run-<nombre>.luau`: `tools/run_tests.py` la encuentra sola, no hay que
+  tocar ningún workflow. Antes de añadir una línea a `tools/source_checks.py`, ver si un escenario lo puede probar.
 - Si el simulador no conoce una clase, propiedad o método de Roblox, falla igual que un nombre mal
   escrito: añadirlo en `sim/runtime/` solo si existe en Roblox (CI lo contrasta con el volcado de la API).
 - El simulador no sustituye una prueba en Roblox Studio antes de publicar.
