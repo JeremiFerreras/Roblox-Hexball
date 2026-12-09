@@ -719,6 +719,12 @@ check("the physics pipeline records the actual player-ball contact as lastTouch"
     breakaway.lastTouch ~= nil and breakaway.lastTouch.kind == "contact"
         and breakaway.lastTouch.playerId == carrier.id)
 local help = Core.computeBreakawayAssist(breakaway)
+local debugHelp = help and help[breakawayDefenders[1]]
+print("BREAKAWAY DEBUG", debugHelp and debugHelp.boost or -1,
+    breakaway.lastTouch and breakaway.lastTouch.kind or "nil",
+    breakaway.tick, breakaway.lastTouch and breakaway.lastTouch.tick or -1,
+    carrier.x, carrier.vx, breakawayDefenders[1].x, breakawayDefenders[1].vx,
+    breakaway.discById["string:ball"].x, breakaway.discById["string:ball"].vx)
 check("a confirmed carrier through on goal gets the configured cap when recovery conditions are ideal",
     help ~= nil and help[breakawayDefenders[1]] ~= nil
         and near(help[breakawayDefenders[1]].boost, Assist.maxBoost, 1e-9))
