@@ -834,8 +834,18 @@ do
 	human.vx, human.vy = -0.8, 0
 	local moving = frame(rivals, { x = 0, y = 0 })
 	local movingPass, movingScore = ai:findPass(moving, passer, { passer, human }, 1)
-	check("human passing: a human moving into the reception pocket gets a stronger contextual preference",
-		movingPass ~= nil and movingScore > humanScore + 2.5)
+	local controlPasser = disc(1, "red", -25, 0, true)
+	local controlReceiver = disc(2, "red", 120, 0, true)
+	controlReceiver.vx = -0.8
+	local botControl = frame({
+		[1] = controlPasser, [2] = controlReceiver,
+		[5] = disc(5, "blue", 300, 130, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}, { x = 0, y = 0 })
+	local controlPass, controlScore = ai:findPass(botControl, controlPasser,
+		{ controlPasser, controlReceiver }, 1)
+	check("human passing: an active human run gets more help than an identical bot run",
+		movingPass ~= nil and controlPass ~= nil and movingScore > controlScore + 4.5)
 end
 
 -- A receiver gets a shared team plan and starts moving before the pass leaves the foot.
