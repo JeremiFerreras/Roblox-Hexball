@@ -267,7 +267,7 @@ jobs:
           assert 'DataStoreService:GetDataStore("SimpleSoccerWallet_v1")' in server
           assert 'if event.kind == "matchFinished" then' in server and "awardMatchMoney(result)" in server
           assert "recentTransactions" in server and "UpdateAsync" in server
-          assert 'label(page, "LobbyMoney"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
+          assert 'label(home, "HubWallet"' in main_menu and "function MainMenu:_refreshMoney()" in main_menu
           assert 'Name = "LobbyWalletBalance"' in client and "lobbyWalletLabel.Parent = lobbyGui" in client
           assert "player = player," in client
           # The client must wait until the server's authoritative join handler is ready.
