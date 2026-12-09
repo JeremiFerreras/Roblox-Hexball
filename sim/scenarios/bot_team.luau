@@ -118,8 +118,8 @@ function Scenario.run(sim)
 	admin.script = function(harness, client)
 		harness:keyboardDrive(client, 0, 0, false)
 	end
-	local seconds = 45
-	sim:record("bot-team-shape", admin, seconds, 15)
+	local seconds = 30
+	sim:record("bot-team-shape", admin, seconds, 10)
 	admin.script = nil
 	sim.onTick = previousOnTick
 	BotAI.attack, BotAI.decide, BotAI.opportunityTarget = originalAttack, originalDecide, originalOpportunity
