@@ -65,15 +65,48 @@ local function stroke(object, color, thickness, transparency)
 	})
 end
 
-local function tween(object, seconds, goal, style, direction)
-	local animation = TweenService:Create(
-		object,
-		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
-		goal
-	)
+local activeTweens = setmetatable({}, { __mode = "k" })
+
+local function tween(object, seconds, goal, style, direction, delaySeconds)
+	local propertyTweens = activeTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		activeTweens[object] = propertyTweens
+	end
+
+	-- Cancel only animations that touch the same properties; unrelated effects can keep running.
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
+		0, false, delaySeconds or 0)
+	local animation = TweenService:Create(object, info, goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and activeTweens[object] == propertyTweens then
+			activeTweens[object] = nil
+		end
+	end)
 	animation:Play()
 	return animation
 end
+
+
 
 local function label(parent, name, text, size, color, font, alignment)
 	return create("TextLabel", parent, {
@@ -1133,6 +1166,18 @@ function Panel:_stopLoop()
 	end
 end
 
+function Panel:_stopTabPulses()
+	for _, entry in pairs(self.pages or {}) do
+		if entry.pulseTween then
+			entry.pulseTween:Cancel()
+			entry.pulseTween = nil
+		end
+		if entry.pulse then
+			entry.pulse.Scale = 1
+		end
+	end
+end
+
 -- Tabs and window ------------------------------------------------------------------------------------------------
 
 function Panel:setTab(id, instant)
@@ -1165,7 +1210,12 @@ function Panel:setTab(id, instant)
 				entry.frame.Position = UDim2.fromOffset(46 * direction, 0)
 				tween(entry.frame, 0.34, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
 			end
+			if entry.pulseTween then
+				entry.pulseTween:Cancel()
+				entry.pulseTween = nil
+			end
 			if entry.pulse then
+				entry.pulse.Scale = 1
 				entry.pulseTween = TweenService:Create(entry.pulse,
 					TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.05 })
 				entry.pulseTween:Play()
@@ -1241,11 +1291,11 @@ function Panel:open()
 	self:_refreshFocus()
 	self:setTab(self.tab or "cosmetics", true)
 	self.scrim.BackgroundTransparency = 1
-	self.animScale.Scale = 0.84
-	self.window.Position = UDim2.new(0.5, 0, 0.5, 26)
-	tween(self.scrim, 0.28, { BackgroundTransparency = 0.45 })
-	tween(self.animScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-	tween(self.window, 0.4, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
+	self.animScale.Scale = 0.94
+	self.window.Position = UDim2.new(0.5, 0, 0.5, 18)
+	tween(self.scrim, 0.24, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
+	tween(self.animScale, 0.32, { Scale = 1 }, Enum.EasingStyle.Quint)
+	tween(self.window, 0.32, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
 	for _, listener in ipairs(self.listeners) do
 		task.spawn(listener, true)
 	end
@@ -1256,12 +1306,13 @@ function Panel:close()
 		return
 	end
 	self.opened = false
+	self:_stopTabPulses()
 	self.hoveredId = nil
 	if self.show and type(self.show.cancelPreparation) == "function" then
 		self.show:cancelPreparation()
 	end
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
-	tween(self.animScale, 0.2, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(self.animScale, 0.18, { Scale = 0.96 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 	tween(self.window, 0.2, { Position = UDim2.new(0.5, 0, 0.5, 18) }, Enum.EasingStyle.Quad,
 		Enum.EasingDirection.In)
 	task.delay(0.22, function()
@@ -1286,6 +1337,7 @@ end
 
 function Panel:destroy()
 	self:_stopLoop()
+	self:_stopTabPulses()
 	if self.show and type(self.show.cancelPreparation) == "function" then
 		self.show:cancelPreparation()
 	end

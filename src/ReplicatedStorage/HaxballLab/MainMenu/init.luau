@@ -133,13 +133,48 @@ local function label(parent, name, text, x, y, width, height, color, maxSize, fo
 	return item
 end
 
+local activeTweens = setmetatable({}, { __mode = "k" })
+
 local function tween(object, seconds, goal, style, direction, delaySeconds)
-	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out, 0,
-		false, delaySeconds or 0)
+	local propertyTweens = activeTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		activeTweens[object] = propertyTweens
+	end
+
+	-- Cancel only animations that touch the same properties; unrelated effects can keep running.
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
+		0, false, delaySeconds or 0)
 	local animation = TweenService:Create(object, info, goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and activeTweens[object] == propertyTweens then
+			activeTweens[object] = nil
+		end
+	end)
 	animation:Play()
 	return animation
 end
+
+
 
 local function button(parent, name, text, x, y, width, height, colors, textColor, maxSize)
 	local item = create("TextButton", parent, {

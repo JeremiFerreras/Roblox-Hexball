@@ -32,15 +32,49 @@ local function create(className, parent, properties)
 	object.Parent = parent
 	return object
 end
-local function tween(object, seconds, goal, style, direction)
-	local animation = TweenService:Create(
-		object,
-		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
-		goal
-	)
+local activeTweens = setmetatable({}, { __mode = "k" })
+
+local function tween(object, seconds, goal, style, direction, delaySeconds)
+	local propertyTweens = activeTweens[object]
+	if not propertyTweens then
+		propertyTweens = {}
+		activeTweens[object] = propertyTweens
+	end
+
+	-- Cancel only animations that touch the same properties; unrelated effects can keep running.
+	local previousTweens = {}
+	for property in pairs(goal) do
+		local previous = propertyTweens[property]
+		if previous then
+			previousTweens[previous] = true
+		end
+	end
+	for previous in pairs(previousTweens) do
+		previous:Cancel()
+	end
+
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out,
+		0, false, delaySeconds or 0)
+	local animation = TweenService:Create(object, info, goal)
+	for property in pairs(goal) do
+		propertyTweens[property] = animation
+	end
+	animation.Completed:Connect(function()
+		for property, current in pairs(propertyTweens) do
+			if current == animation then
+				propertyTweens[property] = nil
+			end
+		end
+		if next(propertyTweens) == nil and activeTweens[object] == propertyTweens then
+			activeTweens[object] = nil
+		end
+	end)
 	animation:Play()
 	return animation
 end
+
+
+
 local function round(object, radius)
 	create("UICorner", object, { CornerRadius = radius and UDim.new(0, radius) or UDim.new(1, 0) })
 end
@@ -105,9 +139,9 @@ end
 local function hoverable(button, grow, gear)
 	local scale = create("UIScale", button, { Scale = 1 })
 	local function set(on)
-		tween(scale, 0.18, { Scale = on and grow or 1 }, Enum.EasingStyle.Back)
+		tween(scale, 0.16, { Scale = on and grow or 1 }, Enum.EasingStyle.Quint)
 		if gear then
-			tween(gear, 0.4, { Rotation = on and 90 or 0 }, Enum.EasingStyle.Quad)
+			tween(gear, 0.28, { Rotation = on and 90 or 0 }, Enum.EasingStyle.Quint)
 		end
 	end
 	button.MouseEnter:Connect(function()
@@ -407,11 +441,11 @@ function SettingsPanel:_buildTeamPreference(parent)
 		local scale = create("UIScale", choice, { Scale = selected and 1.035 or 1 })
 		choice.MouseEnter:Connect(function()
 			local active = self.model:getTeamPreference() == option.id
-			tween(scale, 0.16, { Scale = active and 1.06 or 1.025 }, Enum.EasingStyle.Back)
+			tween(scale, 0.16, { Scale = active and 1.055 or 1.025 }, Enum.EasingStyle.Quint)
 		end)
 		choice.MouseLeave:Connect(function()
 			local active = self.model:getTeamPreference() == option.id
-			tween(scale, 0.16, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
+			tween(scale, 0.16, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Quint)
 		end)
 		choice.Activated:Connect(function()
 			self.model:setTeamPreference(option.id)
@@ -421,7 +455,7 @@ function SettingsPanel:_buildTeamPreference(parent)
 					Transparency = active and 0.08 or 0.72,
 					Thickness = active and 2 or 1,
 				}, Enum.EasingStyle.Quint)
-				tween(entry.scale, 0.18, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
+				tween(entry.scale, 0.18, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Quint)
 				tween(entry.gradient, 0.28, { Offset = active and Vector2.new(0.1, 0) or Vector2.zero }, Enum.EasingStyle.Quad)
 			end
 		end)
@@ -691,9 +725,10 @@ function SettingsPanel:open()
 	self.token += 1
 	self.gui.Enabled = true
 	self:_layout()
-	tween(self.scrim, 0.25, { BackgroundTransparency = 0.4 })
-	tween(self.window, 0.22, { GroupTransparency = 0 })
-	tween(self.windowScale, 0.34, { Scale = 1 }, Enum.EasingStyle.Back)
+	self.windowScale.Scale = 0.94
+	tween(self.scrim, 0.24, { BackgroundTransparency = 0.4 }, Enum.EasingStyle.Quint)
+	tween(self.window, 0.28, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+	tween(self.windowScale, 0.28, { Scale = 1 }, Enum.EasingStyle.Quint)
 	for _, listener in ipairs(self.listeners) do
 		listener(true)
 	end
@@ -708,7 +743,7 @@ function SettingsPanel:close()
 	local mine = self.token
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
 	tween(self.window, 0.18, { GroupTransparency = 1 })
-	tween(self.windowScale, 0.2, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(self.windowScale, 0.18, { Scale = 0.96 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 	for _, listener in ipairs(self.listeners) do
 		listener(false)
 	end
