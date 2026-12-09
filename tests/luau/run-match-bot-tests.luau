@@ -810,6 +810,33 @@ do
 		string.format("open %.1f / blocked %.1f", score or -1, blockedScore or -1))
 end
 
+-- A human is helped when they move into a good receiving pocket, not just because they are human.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local passer = disc(1, "red", -25, 0, true)
+	local human = disc(3, "red", 120, 0, false)
+	local botReceiver = disc(2, "red", 120, 80, true)
+	local rivals = {
+		[1] = passer,
+		[2] = botReceiver,
+		[3] = human,
+		[5] = disc(5, "blue", 300, 130, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}
+	local stationary = frame(rivals, { x = 0, y = 0 })
+	local humanPass, humanScore = ai:findPass(stationary, passer, { passer, human }, 1)
+	local botPass, botScore = ai:findPass(stationary, passer, { passer, botReceiver }, 1)
+	check("human passing: a stationary human receives no unconditional bonus",
+		humanPass ~= nil and botPass ~= nil and math.abs(humanScore - botScore) <= 1)
+	human.vx, human.vy = -0.8, 0
+	local moving = frame(rivals, { x = 0, y = 0 })
+	local movingPass, movingScore = ai:findPass(moving, passer, { passer, human }, 1)
+	check("human passing: a human moving into the reception pocket gets a contextual preference",
+		movingPass ~= nil and movingScore > humanScore + 3)
+end
+
 -- A receiver gets a shared team plan and starts moving before the pass leaves the foot.
 do
 	local ai = newAI({ useKeeper = false })

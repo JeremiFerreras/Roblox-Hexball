@@ -2111,7 +2111,18 @@ function BotAI:findPass(frame, me, mates, attack)
 					score -= 12 + math.abs(progress) * 0.38
 				end
 				if not mate.isBot then
-					score += 5
+					-- Help a human only when their movement or arrival pocket shows
+					-- that the pass is useful. A stationary/unavailable player gets no
+					-- automatic preference over a better bot option.
+					local humanUx, humanUy = unit(targetX - mate.x, targetY - mate.y)
+					local humanSpeed = dist(mate.vx or 0, mate.vy or 0)
+					local movingIntoPocket = humanSpeed >= 0.5
+						and (mate.vx or 0) * humanUx + (mate.vy or 0) * humanUy >= 0.25
+					if movingIntoPocket and space >= 42 and laneClearance >= -5 then
+						score += 5
+					elseif space >= 78 and laneClearance >= 24 then
+						score += 2
+					end
 				end
 				if space < 38 then
 					score -= (38 - space) * 1.2
