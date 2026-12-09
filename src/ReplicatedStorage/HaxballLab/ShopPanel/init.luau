@@ -10,7 +10,6 @@
 -- and SimpleSoccerCosmetic from the local player.
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
-local ButtonMotion = require(script.Parent:WaitForChild("ButtonMotion"))
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
@@ -128,7 +127,7 @@ function Panel:button(parent, options)
 	})
 	round(button, 12)
 	stroke(button, Color.green, 2.2)
-	ButtonMotion.bind(button, { hoverScale = 1.055, pressScale = 0.965 })
+	local scale = create("UIScale", button, { Scale = 1 })
 	local text = label(button, "Label", "Tienda", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
 	-- A narrow button with the key hint gets a smaller icon, text and hint so nothing overlaps.
 	local width = options.Size and options.Size.X.Offset or 150
@@ -163,16 +162,19 @@ function Panel:button(parent, options)
 		key.Size = UDim2.fromScale(1, 1)
 		key.ZIndex = (options.ZIndex or 6) + 2
 	end
-	local buttonColorTween
-	local function paintButton(color)
-		if buttonColorTween then buttonColorTween:Cancel() end
-		buttonColorTween = tween(button, 0.14, { BackgroundColor3 = color })
-	end
 	button.MouseEnter:Connect(function()
-		paintButton(Color.creamLight)
+		tween(scale, 0.14, { Scale = 1.06 })
+		tween(button, 0.14, { BackgroundColor3 = Color.creamLight })
 	end)
 	button.MouseLeave:Connect(function()
-		paintButton(Color.cream)
+		tween(scale, 0.14, { Scale = 1 })
+		tween(button, 0.14, { BackgroundColor3 = Color.cream })
+	end)
+	button.MouseButton1Down:Connect(function()
+		tween(scale, 0.08, { Scale = 0.96 })
+	end)
+	button.MouseButton1Up:Connect(function()
+		tween(scale, 0.1, { Scale = 1.06 })
 	end)
 	button.Activated:Connect(function()
 		self:toggle()
@@ -243,7 +245,13 @@ function Panel:_buildHeader(window)
 		Font = Enum.Font.GothamBlack,
 	})
 	round(close, 18)
-	ButtonMotion.bind(close, { hoverScale = 1.08 })
+	local closeScale = create("UIScale", close, { Scale = 1 })
+	close.MouseEnter:Connect(function()
+		tween(closeScale, 0.12, { Scale = 1.12 })
+	end)
+	close.MouseLeave:Connect(function()
+		tween(closeScale, 0.12, { Scale = 1 })
+	end)
 	close.Activated:Connect(function()
 		self:close()
 	end)
@@ -294,11 +302,19 @@ function Panel:_buildTabs(window)
 			Font = Enum.Font.GothamBlack,
 		})
 		round(button, 10)
-		ButtonMotion.bind(button, { hoverScale = 1.05 })
+		local scale = create("UIScale", button, { Scale = 1 })
+		button.MouseEnter:Connect(function()
+			if self.tab ~= tab.id then
+				tween(scale, 0.12, { Scale = 1.05 })
+			end
+		end)
+		button.MouseLeave:Connect(function()
+			tween(scale, 0.12, { Scale = 1 })
+		end)
 		button.Activated:Connect(function()
 			self:setTab(tab.id)
 		end)
-		self.tabButtons[tab.id] = { button = button }
+		self.tabButtons[tab.id] = { button = button, scale = scale }
 	end
 end
 
@@ -327,7 +343,6 @@ function Panel:_buildPassesPage(body)
 	line("PassHelp", "¿No aparece tu compra?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
 	local restore = create("TextButton", page, {
 		Name = "RestoreButton",
-		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 212),
 		Size = UDim2.fromOffset(300, 48),
@@ -340,7 +355,6 @@ function Panel:_buildPassesPage(body)
 	})
 	round(restore, 12)
 	stroke(restore, Color.greenDark, 1.4)
-	ButtonMotion.bind(restore)
 	restore.Activated:Connect(function()
 		if not self.remote then
 			self:_say("La tienda no está disponible.", false)
@@ -429,11 +443,11 @@ function Panel:_buildRow(item)
 	})
 	round(action, 6)
 	local actionStroke = stroke(action, Color.greenDark, 1.4)
-	ButtonMotion.bind(action, { hoverScale = 1.055 })
+	local actionScale = create("UIScale", action, { Scale = 1 })
 
 	local row = {
 		item = item, slot = slot, hit = hit, card = card, cardStroke = cardStroke, scale = scale, name = name,
-		tag = tag, action = action, actionStroke = actionStroke, expanded = false,
+		tag = tag, action = action, actionStroke = actionStroke, actionScale = actionScale, expanded = false,
 		cosmeticHolder = holder, thumbnailReady = false, thumbnailQueued = false, thumbnailFailed = false,
 	}
 	self.rows[item.id] = row
@@ -453,7 +467,12 @@ function Panel:_buildRow(item)
 		self.selectedId = item.id
 		self:_refreshFocus()
 	end)
-	
+	action.MouseEnter:Connect(function()
+		tween(actionScale, 0.1, { Scale = 1.07 })
+	end)
+	action.MouseLeave:Connect(function()
+		tween(actionScale, 0.1, { Scale = 1 })
+	end)
 	action.Activated:Connect(function()
 		self:_activate(item.id)
 	end)
@@ -604,7 +623,6 @@ function Panel:_buildCosmeticsPage(body)
 	-- The same cosmetic for Robux: Roblox shows its own purchase window with the real price.
 	self.robuxButton = create("TextButton", preview, {
 		Name = "RobuxButton",
-		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 52),
 		Size = UDim2.fromOffset(230, 40),
@@ -617,7 +635,6 @@ function Panel:_buildCosmeticsPage(body)
 		Visible = false,
 	})
 	round(self.robuxButton, 10)
-	ButtonMotion.bind(self.robuxButton)
 	self.robuxButton.Activated:Connect(function()
 		self:_buyWithRobux(self.previewId)
 	end)
@@ -676,7 +693,6 @@ function Panel:_buildCosmeticsPage(body)
 			Text = "",
 		})
 		round(dot, 6)
-		ButtonMotion.bind(dot, { hoverScale = 1.08 })
 		dot.Activated:Connect(function()
 			if self.show then
 				self.show:select(index)
@@ -1139,7 +1155,7 @@ function Panel:setTab(id, instant)
 			BackgroundColor3 = selected and Color.green or Color.creamDeep,
 			TextColor3 = selected and Color.cream or Color.muted,
 		})
-		ButtonMotion.refresh(entry.button)
+		tween(entry.scale, 0.2, { Scale = 1 })
 	end
 	local direction = (nextIndex or 1) >= (previousIndex or 1) and 1 or -1
 	for pageId, entry in pairs(self.pages) do

@@ -6,7 +6,6 @@ local UserInputService = game:GetService("UserInputService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
-local ButtonMotion = require(script.Parent:WaitForChild("ButtonMotion"))
 
 local SettingsPanel = {}
 SettingsPanel.__index = SettingsPanel
@@ -104,12 +103,11 @@ end
 
 -- Grows while hovered/touched/selected and spins the gear; shrinks back when it leaves.
 local function hoverable(button, grow, gear)
-	ButtonMotion.bind(button, { hoverScale = grow, pressScale = 0.965 })
-	local gearTween
+	local scale = create("UIScale", button, { Scale = 1 })
 	local function set(on)
+		tween(scale, 0.18, { Scale = on and grow or 1 }, Enum.EasingStyle.Back)
 		if gear then
-			if gearTween then gearTween:Cancel() end
-			gearTween = tween(gear, 0.4, { Rotation = on and 90 or 0 }, Enum.EasingStyle.Quad)
+			tween(gear, 0.4, { Rotation = on and 90 or 0 }, Enum.EasingStyle.Quad)
 		end
 	end
 	button.MouseEnter:Connect(function()
@@ -169,7 +167,7 @@ function SettingsPanel:menuButton(parent, x, y, width, height)
 	label.TextScaled = true
 	label.ZIndex = 4
 	create("UITextSizeConstraint", label, { MinTextSize = 11, MaxTextSize = 18 })
-	hoverable(button, 1.08, gear)
+	hoverable(button, 1.1, gear)
 	button.Activated:Connect(function()
 		self:toggle()
 	end)
@@ -194,7 +192,7 @@ function SettingsPanel:gameButton(parent, position)
 	gear.Position = UDim2.fromScale(0.5, 0.5)
 	gear.Size = UDim2.fromScale(1, 0.52)
 	gear.ZIndex = 6
-	hoverable(button, 1.1, gear)
+	hoverable(button, 1.15, gear)
 	button.Activated:Connect(function()
 		self:toggle()
 	end)
@@ -314,7 +312,6 @@ local function makeSection(self, title, order, bodyHeight, build, headerWidth)
 		AutoButtonColor = false,
 	})
 	round(header, 12)
-	ButtonMotion.bind(header)
 	local label = text(header, "Title", title, 17, Palette.text, Enum.Font.GothamBold)
 	label.Position = UDim2.new(0, 16, 0, 0)
 	label.Size = UDim2.new(1, -60, 1, 0)
@@ -407,7 +404,15 @@ function SettingsPanel:_buildTeamPreference(parent)
 			Thickness = selected and 2 or 1,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		})
-		ButtonMotion.bind(choice, { hoverScale = 1.055, pressScale = 0.965 })
+		local scale = create("UIScale", choice, { Scale = selected and 1.035 or 1 })
+		choice.MouseEnter:Connect(function()
+			local active = self.model:getTeamPreference() == option.id
+			tween(scale, 0.16, { Scale = active and 1.06 or 1.025 }, Enum.EasingStyle.Back)
+		end)
+		choice.MouseLeave:Connect(function()
+			local active = self.model:getTeamPreference() == option.id
+			tween(scale, 0.16, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
+		end)
 		choice.Activated:Connect(function()
 			self.model:setTeamPreference(option.id)
 			for _, entry in ipairs(self.preferenceButtons) do
@@ -416,10 +421,11 @@ function SettingsPanel:_buildTeamPreference(parent)
 					Transparency = active and 0.08 or 0.72,
 					Thickness = active and 2 or 1,
 				}, Enum.EasingStyle.Quint)
+				tween(entry.scale, 0.18, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Back)
 				tween(entry.gradient, 0.28, { Offset = active and Vector2.new(0.1, 0) or Vector2.zero }, Enum.EasingStyle.Quad)
 			end
 		end)
-		self.preferenceButtons[index] = { id = option.id, stroke = stroke, gradient = gradient }
+		self.preferenceButtons[index] = { id = option.id, stroke = stroke, scale = scale, gradient = gradient }
 	end
 end
 
@@ -612,7 +618,7 @@ function SettingsPanel:_build()
 		TextSize = 16,
 	})
 	round(close)
-	hoverable(close, 1.08)
+	hoverable(close, 1.12)
 	close.Activated:Connect(function()
 		self:close()
 	end)
