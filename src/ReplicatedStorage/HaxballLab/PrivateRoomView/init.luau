@@ -10,7 +10,7 @@ local create, round, outline, text, button = Kit.create, Kit.round, Kit.outline,
 local PrivateRoomView = {}
 PrivateRoomView.__index = PrivateRoomView
 
-local HINT = "EL CÓDIGO APARECE AL ENTRAR A TU SALA: COMPÁRTELO PARA INVITAR"
+local HINT = "Al entrar, verás el código para invitar a tus amigos."
 
 local function field(parent, name, placeholder, palette)
 	local box = create("TextBox", parent, {
@@ -59,16 +59,16 @@ function PrivateRoomView.new(options)
 	outline(panel, palette.line, 0.55, 1.5)
 	create("UISizeConstraint", panel, { MaxSize = Vector2.new(980, 640), MinSize = Vector2.new(320, 220) })
 	self.panel = panel
-	text(panel, "Title", "SALA PRIVADA", 0.5, 0.075, 0.8, 0.09, palette.text, 30)
+	text(panel, "Title", "Sala privada", 0.5, 0.075, 0.8, 0.09, palette.text, 30)
 
-	self.createTitle = text(panel, "CreateTitle", "CREAR", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
+	self.createTitle = text(panel, "CreateTitle", "Crear", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
 	self.friends = button(panel, "FriendsToggle", "SOLO AMIGOS: NO", 0.5, 0.5, 0.4, 0.1, palette, "quiet", 16)
-	self.newPassword = field(panel, "NewPassword", "CONTRASEÑA (OPCIONAL)", palette)
+	self.newPassword = field(panel, "NewPassword", "Contraseña (opcional)", palette)
 	self.createButton, self.setCreate = button(panel, "PrivateCreate", "CREAR Y ENTRAR", 0.5, 0.5, 0.4, 0.1, palette,
 		"primary", 18)
-	self.joinTitle = text(panel, "JoinTitle", "ENTRAR CON CÓDIGO", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
-	self.code = field(panel, "JoinCode", "CÓDIGO DE 6 LETRAS", palette)
-	self.joinPassword = field(panel, "JoinPassword", "CONTRASEÑA (SI TIENE)", palette)
+	self.joinTitle = text(panel, "JoinTitle", "Entrar con código", 0.5, 0.5, 0.4, 0.05, palette.muted, 16)
+	self.code = field(panel, "JoinCode", "Código de 6 letras", palette)
+	self.joinPassword = field(panel, "JoinPassword", "Contraseña (si tiene)", palette)
 	self.joinButton, self.setJoin = button(panel, "PrivateJoin", "ENTRAR", 0.5, 0.5, 0.4, 0.1, palette, "primary", 18)
 	self.message = text(panel, "PrivateMessage", HINT, 0.5, 0.835, 0.92, 0.055, palette.muted, 14,
 		Enum.Font.GothamMedium)

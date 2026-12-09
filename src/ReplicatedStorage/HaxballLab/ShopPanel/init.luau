@@ -36,7 +36,7 @@ Panel.Colors = Color
 
 local TABS = {
 	{ id = "cosmetics", label = "COSMÉTICOS" },
-	{ id = "passes", label = "GAME PASS" },
+	{ id = "passes", label = "PASES" },
 }
 
 local WINDOW_W, WINDOW_H = 780, 480
@@ -213,7 +213,7 @@ end
 -- Building ---------------------------------------------------------------------------------------------------------------
 
 function Panel:_buildHeader(window)
-	local title = label(window, "Title", "SHOP", 34, Color.ink, Enum.Font.GothamBlack)
+	local title = label(window, "Title", "TIENDA", 34, Color.ink, Enum.Font.GothamBlack)
 	title.Position = UDim2.fromOffset(26, 0)
 	title.Size = UDim2.fromOffset(280, 56)
 
@@ -336,11 +336,11 @@ function Panel:_buildPassesPage(body)
 		item.TextWrapped = true
 		return item
 	end
-	line("PassTitle", "COSMÉTICOS CON ROBUX", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
-	line("PassText", "Cada cosmético se puede comprar con dinero del juego o con Robux desde la pestaña "
-		.. "COSMÉTICOS. Solo cambian la apariencia: no dan ninguna ventaja.", 96, 56, 16, Color.muted,
+	line("PassTitle", "Pases de juego", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
+	line("PassText", "Desbloquean el mismo cosmético que puedes comprar con dinero del juego. "
+		.. "Ninguno da ventajas en el partido.", 96, 56, 16, Color.muted,
 		Enum.Font.GothamBold)
-	line("PassHelp", "¿Compraste uno y no aparece?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
+	line("PassHelp", "¿No aparece tu compra?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
 	local restore = create("TextButton", page, {
 		Name = "RestoreButton",
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -348,7 +348,7 @@ function Panel:_buildPassesPage(body)
 		Size = UDim2.fromOffset(300, 48),
 		BackgroundColor3 = Color.green,
 		BorderSizePixel = 0,
-		Text = "REVISAR MIS COMPRAS",
+		Text = "REVISAR COMPRAS",
 		TextColor3 = Color.white,
 		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
@@ -357,10 +357,10 @@ function Panel:_buildPassesPage(body)
 	stroke(restore, Color.greenDark, 1.4)
 	restore.Activated:Connect(function()
 		if not self.remote then
-			self:_say("La tienda no está disponible ahora", false)
+			self:_say("La tienda no está disponible.", false)
 			return
 		end
-		self:_say("Revisando tus compras...", true)
+		self:_say("Comprobando compras…", true)
 		self.remote:FireServer("restore")
 	end)
 	self.pages.passes = { frame = page }
@@ -900,7 +900,7 @@ function Panel:_activate(id)
 	end
 	local owned, equipped = self:_owned(), self:_equipped()
 	if not self.remote then
-		self:_say("La tienda no está disponible ahora", false)
+		self:_say("La tienda no está disponible.", false)
 		return
 	end
 	if self.pending and os.clock() - self.pending < 1.5 then
@@ -933,30 +933,30 @@ function Panel:_buyWithRobux(id)
 		game:GetService("MarketplaceService"):PromptGamePassPurchase(self.player, pass.id)
 	end)
 	if not ok then
-		self:_say("No se pudo abrir la compra", false)
+		self:_say("No se pudo abrir la compra.", false)
 	end
 end
 
 local REASONS = {
-	unverified = "Sin confirmar: revisa tus compras más tarde",
-	["too-fast"] = "Espera unos segundos",
-	funds = "No tienes suficiente dinero",
-	owned = "Ya tienes este cosmético",
-	loading = "Tu perfil aún se está cargando",
-	notowned = "Primero debes comprarlo",
-	unknown = "Ese artículo no existe",
+	unverified = "La compra todavía no se ha confirmado.",
+	["too-fast"] = "Espera un momento.",
+	funds = "No tienes suficiente dinero.",
+	owned = "Ya tienes este cosmético.",
+	loading = "Tu perfil todavía se está cargando.",
+	notowned = "Primero necesitas comprarlo.",
+	unknown = "Ese artículo no existe.",
 }
 
 function Panel:_onReply(kind, id, ok, reason)
 	self.pending = nil
 	local item = type(id) == "string" and self.catalog.get(id) or nil
 	if not ok then
-		self:_say(REASONS[reason] or "No se pudo completar", false)
+		self:_say(REASONS[reason] or "Algo salió mal. Prueba otra vez.", false)
 		return
 	end
 	if kind == "restore" then
 		local count = tonumber(reason) or 0
-		self:_say(count > 0 and ("Compras recuperadas: " .. count) or "Todo al día", true)
+		self:_say(count > 0 and ("Se recuperaron " .. count .. " compras") or "Tus compras están al día.", true)
 	elseif kind == "pass" and item then
 		self:_say("¡Comprado! " .. item.name .. " equipado", true)
 		self.popPending = true
@@ -1035,7 +1035,7 @@ function Panel:_stepPreview(dt)
 	end
 	if self.shownPlay ~= info.index then
 		self.shownPlay = info.index
-		self.playTitle.Text = "JUGADA " .. info.index .. "/" .. info.count .. " · " .. info.title
+		self.playTitle.Text = "Jugada " .. info.index .. "/" .. info.count .. " · " .. info.title
 		for index, dot in ipairs(self.dots) do
 			dot.BackgroundTransparency = index == info.index and 0.05 or 0.75
 		end
