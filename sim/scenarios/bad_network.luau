@@ -22,7 +22,7 @@ function Scenario.run(sim)
 	sim:screenshot(players[1], "01-partido")
 	local rate = ((players[1].decoded or 0) - before) / 45
 	sim:metric("network", "state packets per second received", rate, "Hz")
-	sim:check("network: the state stream keeps arriving despite the loss", rate > 20, string.format("%.1f Hz", rate))
+	sim:check("network: the state stream keeps arriving despite the loss", rate > 48, string.format("%.1f Hz", rate))
 	sim:check("physics: the match advances", sim.stats.kicks > 0)
 end
 
