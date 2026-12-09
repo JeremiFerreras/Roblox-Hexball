@@ -51,7 +51,11 @@ function Scenario.run(sim)
   local v=sim:addPlayer("Home"..setup[1],{viewport=setup[2],touch=setup[3]});local ready=sim:waitUntil(15,function() return v.menu~=nil and sim:findGui(v,"SimpleSoccerBoot")==nil end)
   sim:check("hub gui: Home ready "..setup[1],ready);sim:run(.4)
   local brand=sim:findGui(v,"HubBrandPanel");local play=sim:findGui(v,"PlayButton");local online=sim:findGui(v,"PlayersOnline");local pos,size=play.AbsolutePosition,play.AbsoluteSize
-  sim:check("hub gui: JUGAR centered "..setup[1],math.abs(pos.X+size.X/2-setup[2][1]/2)<4 and pos.Y+size.Y>setup[2][2]-68)
+  local centerError=math.abs(pos.X+size.X/2-setup[2][1]/2)
+  local bottom=pos.Y+size.Y
+  sim:check("hub gui: JUGAR centered "..setup[1],centerError<4 and bottom>setup[2][2]-68,
+   string.format("centerError=%.1f bottom=%.1f minimum=%.1f pos=(%.1f,%.1f) size=(%.1f,%.1f)",
+    centerError,bottom,setup[2][2]-68,pos.X,pos.Y,size.X,size.Y))
   sim:check("hub gui: JUGAR target usable "..setup[1],size.X>=220 and size.Y>=48)
   sim:check("hub gui: title/button separation "..setup[1],brand.AbsolutePosition.Y+brand.AbsoluteSize.Y<pos.Y)
   sim:check("hub gui: online count below JUGAR "..setup[1],online.AbsolutePosition.Y>=pos.Y+size.Y-2 and string.find(online.Text,"en línea")~=nil)
