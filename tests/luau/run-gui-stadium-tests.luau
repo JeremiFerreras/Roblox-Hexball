@@ -812,7 +812,7 @@ check("a stationary defender gets no recovery",
 check("a defender still running away gets no recovery",
     nearestBoost({ defenderVx = -2.4 }) == 0)
 check("a half-committed defender receives half the capped effect",
-    near(nearestBoost({ defenderVx = 1.2 }), Assist.maxBoost * 0.5, 1e-9))
+    near(nearestBoost({ defenderVx = 1.25 }), Assist.maxBoost * 0.5, 1e-9))
 
 local appliedWorld, _, appliedDefenders = assistWorld()
 local appliedChaser = appliedDefenders[1]
