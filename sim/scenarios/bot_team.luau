@@ -27,6 +27,19 @@ function Scenario.run(sim)
 	}
 	local formations = { red = {}, blue = {} }
 	local keeperless = true
+	local offBallPath = { red = 0, blue = 0 }
+	local offBallSamples = { red = 0, blue = 0 }
+	local previousPositions = {}
+	local roleBySlot = {}
+	local zoneDecisions = { red = 0, blue = 0 }
+	local zoneRepositions = { red = 0, blue = 0 }
+	local originalOpportunity = BotAI.opportunityTarget
+	BotAI.opportunityTarget = function(self, frame, me, bot, ...)
+		local target = originalOpportunity(self, frame, me, bot, ...)
+		zoneDecisions[me.team] += 1
+		if distance(target, me) > 8 then zoneRepositions[me.team] += 1 end
+		return target
+	end
 
 	BotAI.attack = function(self, frame, me, bot, ...)
 		local previousAt = bot.attackIntentAt
@@ -39,6 +52,7 @@ function Scenario.run(sim)
 
 	BotAI.decide = function(self, frame, bot, ...)
 		local result = originalDecide(self, frame, bot, ...)
+		roleBySlot[bot.slot] = bot.role
 		local plan = frame.plans and frame.plans[bot.team]
 		if plan then
 			keeperless = keeperless and plan.keeperSlot == nil
@@ -73,7 +87,14 @@ function Scenario.run(sim)
 			if #bots >= 2 and match.state.tick % 6 == 0 then
 				local totalGap, pairs, nearBall = 0, 0, 0
 				for i = 1, #bots do
-					if distance(bots[i], ball) < 60 then
+					local player = bots[i]
+					local previous = previousPositions[player.slot]
+					if previous and roleBySlot[player.slot] ~= "carrier" then
+						offBallPath[team] += distance(player, previous)
+						offBallSamples[team] += 1
+					end
+					previousPositions[player.slot] = { x = player.x, y = player.y }
+					if distance(player, ball) < 60 then
 						nearBall += 1
 					end
 					for j = i + 1, #bots do
@@ -101,7 +122,7 @@ function Scenario.run(sim)
 	sim:record("bot-team-shape", admin, seconds, 15)
 	admin.script = nil
 	sim.onTick = previousOnTick
-	BotAI.attack, BotAI.decide = originalAttack, originalDecide
+	BotAI.attack, BotAI.decide, BotAI.opportunityTarget = originalAttack, originalDecide, originalOpportunity
 
 	local roster = { red = 0, blue = 0 }
 	for _, player in ipairs(sim.match.state.players) do
@@ -124,6 +145,10 @@ function Scenario.run(sim)
 		local swarm = samples[team] > 0 and doubleChaseSamples[team] / samples[team] or 1
 		sim:metric("bot team " .. team, "passes attempted per minute",
 			passes[team] * 60 / seconds, "passes/min")
+		sim:metric("bot team " .. team, "off-ball path length", offBallPath[team], "field units")
+		sim:metric("bot team " .. team, "off-ball movement samples", offBallSamples[team], "samples")
+		sim:metric("bot team " .. team, "zone decisions", zoneDecisions[team])
+		sim:metric("bot team " .. team, "zone repositions", zoneRepositions[team])
 		sim:metric("bot team " .. team, "average teammate spacing", average, "field units")
 		sim:metric("bot team " .. team, "samples with team average gap below 50",
 			close * 100, "%")
@@ -134,6 +159,12 @@ function Scenario.run(sim)
 			formationCount += 1
 		end
 		sim:metric("bot team " .. team, "number of formations observed", formationCount)
+		sim:check("bot-team: non-carriers actively move off the ball",
+			offBallSamples[team] > 100 and offBallPath[team] > 80,
+			string.format("%s path %.1f / %d samples", team, offBallPath[team], offBallSamples[team]))
+		sim:check("bot-team: zone controller evaluates and changes occupancy",
+			zoneDecisions[team] > 50 and zoneRepositions[team] > 5,
+			string.format("%s decisions %d / repositions %d", team, zoneDecisions[team], zoneRepositions[team]))
 	end
 end
 

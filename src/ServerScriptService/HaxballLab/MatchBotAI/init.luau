@@ -101,6 +101,10 @@ local SPOT_OFFSETS = {
 local DIGITAL_INPUT = true
 local DIGITAL_DEAD_ZONE = 0.15
 local DIGITAL_THRESHOLD = 0.3827 -- sin(22.5 degrees), sector boundary for eight directions
+local ZONE_ATTACK_RADIUS = 48
+local ZONE_DEFEND_RADIUS = 34
+local ZONE_STAY_ADVANTAGE = 8
+local PASS_FLIGHT_LIMIT = 96
 
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
@@ -117,6 +121,15 @@ local function unit(x, y)
 		return 0, 0
 	end
 	return x / d, y / d
+end
+
+-- Bounded coasting forecast: assumes no new input while the pass is travelling.
+local function projectedPosition(player, ticks, damping)
+	local vx, vy = player.vx or 0, player.vy or 0
+	local multiplier = damping >= 0.9999 and ticks
+		or (1 - damping ^ math.max(0, ticks)) / math.max(1e-4, 1 - damping)
+	return player.x + clamp(vx * multiplier, -55, 55),
+		player.y + clamp(vy * multiplier, -55, 55)
 end
 
 -- Humans send eight digital directions. PhysicsCore normalises diagonals, so the
@@ -286,6 +299,8 @@ function BotAI.new(profile, deps)
 		playerDamping = damping,
 		playerHardMaxSpeed = playerPhysics.maxSpeed,
 		playerMaxSpeed = playerPhysics.maxSpeed or terminalSpeed,
+		ballDamping = ballPhysics.damping or 0.99,
+		ballKickSpeed = (playerPhysics.kickStrength or 5) * (ballPhysics.invMass or 1),
 		playerBoundX = (bounds.halfWidth or 420) - (playerPhysics.radius or 15),
 		playerBoundY = (bounds.halfHeight or 200) - (playerPhysics.radius or 15),
 		physicsCore = PhysicsCore2D,
@@ -1015,7 +1030,7 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 		reserve(plan.carrier)
 	end
 	reserve(plan.pressSlot and frame.players[plan.pressSlot])
-	reserve(plan.passReceiverSlot and frame.players[plan.passReceiverSlot])
+	reserve(plan.plannedReceiverSlot and frame.players[plan.plannedReceiverSlot])
 	reserve(plan.blockerSlot and frame.players[plan.blockerSlot])
 	for _, member in ipairs(plan.members) do
 		if not member.isBot then
@@ -1027,7 +1042,7 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 	for _, bot in ipairs(bots) do
 		local entry = shape.members[bot.slot]
 		local busy = bot.slot == plan.pressSlot
-			or bot.slot == plan.passReceiverSlot
+			or bot.slot == plan.plannedReceiverSlot
 			or (plan.possessionTeam == team and plan.carrier ~= nil and plan.carrier.slot == bot.slot)
 			or (phase == "defend" and bot.slot == plan.blockerSlot)
 		if entry and not busy then
@@ -1066,7 +1081,11 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 		end
 		local x, y = self:pickShapeSpot(frame, team, attack, band, desiredX, desiredY,
 			source, taken, mode, previousSpots[item.bot.slot])
-		spots[item.bot.slot] = { x = x, y = y }
+		spots[item.bot.slot] = {
+			x = x,
+			y = y,
+			radius = mode == "attack" and ZONE_ATTACK_RADIUS or ZONE_DEFEND_RADIUS,
+		}
 		table.insert(taken, { x = x, y = y })
 	end
 
@@ -1086,6 +1105,121 @@ function BotAI:shapeTarget(frame, me, bot, plan)
 		bot.teamRole, bot.subRole, bot.formation = entry.role, entry.sub, shape.formation
 	end
 	return shape.spots and shape.spots[me.slot]
+end
+
+-- Choose a good location INSIDE a tactical zone, rather than occupying one exact point.
+-- Current occupancy is sticky unless a materially better pocket or passing lane opens.
+function BotAI:opportunityTarget(frame, me, bot, attack, carrier, zone, phase)
+	if not zone then
+		return { x = me.x, y = me.y }
+	end
+	local radius = clamp(zone.radius or (phase == "attack" and ZONE_ATTACK_RADIUS or ZONE_DEFEND_RADIUS), 18, 72)
+	local cx, cy = zone.x, zone.y
+	local candidates, seen = {}, {}
+	local function add(x, y)
+		x = clamp(x, -self.playerBoundX, self.playerBoundX)
+		y = clamp(y, -self.playerBoundY, self.playerBoundY)
+		local dx, dy = x - cx, y - cy
+		if dx * dx + dy * dy > radius * radius + 1 then return end
+		local key = tostring(math.floor(x * 10 + 0.5)) .. ":" .. tostring(math.floor(y * 10 + 0.5))
+		if not seen[key] then
+			seen[key] = true
+			table.insert(candidates, { x = x, y = y })
+		end
+	end
+	local alreadyInZone = dist(me.x - cx, me.y - cy) <= radius * 0.82
+	if alreadyInZone then add(me.x, me.y) end
+	add(cx, cy)
+	for ring = 1, 2 do
+		local r = radius * (ring == 1 and 0.48 or 0.88)
+		for index = 0, 7 do
+			local angle = index * math.pi / 4
+			add(cx + math.cos(angle) * r, cy + math.sin(angle) * r)
+		end
+	end
+
+	local plan = frame.plans and frame.plans[me.team]
+	local marked = plan and plan.marks and plan.marks[me.slot]
+	if marked then marked = frame.players[marked.slot] or marked end
+	local source = carrier or frame.ball
+	local function score(point)
+		local nearestOpponent, nearestMate = 145, math.huge
+		for _, player in pairs(frame.players) do
+			if player.team ~= me.team then
+				nearestOpponent = math.min(nearestOpponent, dist(player.x - point.x, player.y - point.y))
+			elseif player.slot ~= me.slot then
+				nearestMate = math.min(nearestMate, dist(player.x - point.x, player.y - point.y))
+			end
+		end
+		local value = clamp(nearestOpponent, 0, 145) * 0.30
+		if nearestMate < 68 then
+			value -= (68 - nearestMate) * 0.9
+		elseif nearestMate < 180 then
+			value += 4
+		else
+			value -= math.min(12, (nearestMate - 180) * 0.08)
+		end
+		value -= dist(point.x - me.x, point.y - me.y) * 0.14
+
+		if phase == "attack" and source then
+			local dx, dy = point.x - source.x, point.y - source.y
+			local gap = dist(dx, dy)
+			if gap < 62 then
+				value -= (62 - gap) * 0.55
+			elseif gap <= 225 then
+				value += 10
+			else
+				value -= (gap - 225) * 0.16
+			end
+			value += clamp(dx * attack, -85, 145) * 0.10
+			if gap > 1 then
+				local ux, uy = dx / gap, dy / gap
+				local clearance = 82
+				local lookahead = math.min(12, math.ceil(self:passTravelTicks(gap) * 0.5))
+				for _, opponent in pairs(frame.players) do
+					if opponent.team ~= me.team then
+						local ox, oy = projectedPosition(opponent, lookahead, self.playerDamping)
+						local rx, ry = ox - source.x, oy - source.y
+						local along = rx * ux + ry * uy
+						if along > 0 and along < gap then
+							local across = math.abs(rx * uy - ry * ux)
+							clearance = math.min(clearance, across - (opponent.radius or 15) - 12)
+						end
+					end
+				end
+				value += clamp(clearance, -42, 82) * 0.52
+			end
+		elseif phase == "defend" and marked then
+			local markGap = dist(marked.x - point.x, marked.y - point.y)
+			if markGap < 42 then
+				value -= (42 - markGap) * 0.28
+			elseif markGap <= 115 then
+				value += 5
+			else
+				value -= math.min(12, (markGap - 115) * 0.12)
+			end
+		end
+		return value
+	end
+
+	local best, bestScore
+	for _, point in ipairs(candidates) do
+		local value = score(point)
+		if bestScore == nil or value > bestScore then best, bestScore = point, value end
+	end
+	if alreadyInZone then
+		local currentScore = score({ x = me.x, y = me.y })
+		if best == nil or bestScore < currentScore + ZONE_STAY_ADVANTAGE then
+			best = { x = me.x, y = me.y }
+		end
+	end
+	best = best or { x = cx, y = cy }
+	bot.zoneDecisionCount = (bot.zoneDecisionCount or 0) + 1
+	if dist(best.x - me.x, best.y - me.y) > 8 then
+		bot.zoneRepositionCount = (bot.zoneRepositionCount or 0) + 1
+	end
+	bot.lastZoneTarget = { x = best.x, y = best.y, centerX = cx, centerY = cy, radius = radius }
+	return best
 end
 
 -- Return one shared tactical plan for every bot on a team.
@@ -1119,45 +1253,56 @@ function BotAI:teamPlan(frame, team, attack)
 	local sticky = self.teamState[team]
 	local keeperSlot = self.useKeeper and #bots >= 2 and bots[#bots].slot or nil
 	local passReceiverSlot = nil
+	local plannedReceiverSlot = nil
+	local passPlan = nil
 	local goals = self.profile.Goals
 	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
 	local rivalHasBall = frame.possessionTeam ~= nil and frame.possessionTeam ~= team
 
-	-- Keep the intended receiver active while a bot-to-bot pass is travelling on its lane.
+	-- Assign the receiver before the kick, then confirm the same lane after release.
 	if frame.possessionTeam == nil or frame.possessionTeam == team then
 		local ballSpeed = dist(frame.ball.vx or 0, frame.ball.vy or 0)
-		if ballSpeed > 1.2 then
-			for _, passer in ipairs(bots) do
-				local passerState = self.bots[passer.slot]
-				local intent = passerState and passerState.attackIntent
-				local intentActive = intent and intent.kind == "pass"
-					and frame.tick <= (passerState.attackIntentUntil or 0)
-				local senderStillRelevant = not frame.carrier or frame.carrier.slot == passer.slot
-				if intentActive and senderStillRelevant then
-					local receiver = frame.players[intent.receiverSlot]
-					if receiver and receiver.team == team and receiver.isBot
-						and receiver.slot ~= keeperSlot
-						and (not frame.carrier or receiver.slot ~= frame.carrier.slot) then
-						local targetX = clamp(receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
-							-self.playerBoundX, self.playerBoundX)
-						local targetY = clamp(receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
-							-self.playerBoundY, self.playerBoundY)
-						local sourceX = intent.sourceX or frame.ball.x
-						local sourceY = intent.sourceY or frame.ball.y
-						local routeX, routeY = targetX - sourceX, targetY - sourceY
-						local routeLength = dist(routeX, routeY)
-						if routeLength > 1 then
-							local ux, uy = routeX / routeLength, routeY / routeLength
-							local travelledX, travelledY = frame.ball.x - sourceX, frame.ball.y - sourceY
-							local travelled = travelledX * ux + travelledY * uy
-							local laneError = math.abs(travelledX * uy - travelledY * ux)
-							local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
-							local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
-							if travelled > 6 and laneError <= 26 and along > 1.0
-								and across <= math.max(1.2, along * 0.45) then
-								passReceiverSlot = receiver.slot
-								break
-							end
+		for _, passer in ipairs(bots) do
+			local passerState = self.bots[passer.slot]
+			local intent = passerState and passerState.attackIntent
+			local intentActive = intent and intent.kind == "pass"
+				and frame.tick <= (passerState.attackIntentUntil or 0)
+			local senderStillRelevant = not frame.carrier or frame.carrier.slot == passer.slot
+			if intentActive and senderStillRelevant then
+				local receiver = frame.players[intent.receiverSlot]
+				if receiver and receiver.team == team and receiver.isBot
+					and receiver.slot ~= keeperSlot
+					and (not frame.carrier or receiver.slot ~= frame.carrier.slot) then
+					local targetX = intent.targetX or receiver.x
+					local targetY = intent.targetY or receiver.y
+					local sourceX, sourceY = intent.sourceX or frame.ball.x, intent.sourceY or frame.ball.y
+					local routeX, routeY = targetX - sourceX, targetY - sourceY
+					local routeLength = dist(routeX, routeY)
+					if routeLength > 1 then
+						local ux, uy = routeX / routeLength, routeY / routeLength
+						local travelledX, travelledY = frame.ball.x - sourceX, frame.ball.y - sourceY
+						local travelled = travelledX * ux + travelledY * uy
+						local laneError = math.abs(travelledX * uy - travelledY * ux)
+						local along = (frame.ball.vx or 0) * ux + (frame.ball.vy or 0) * uy
+						local across = math.abs((frame.ball.vx or 0) * uy - (frame.ball.vy or 0) * ux)
+						local inFlight = ballSpeed > 1.2 and travelled > 6
+							and travelled <= routeLength + 65 and laneError <= 34
+							and along > 1.0 and across <= math.max(1.2, along * 0.7)
+						if inFlight then
+							passReceiverSlot = receiver.slot
+							plannedReceiverSlot = receiver.slot
+							passPlan = {
+								passerSlot = passer.slot, receiverSlot = receiver.slot,
+								targetX = targetX, targetY = targetY, inFlight = true,
+							}
+							break
+						elseif frame.carrier and frame.carrier.slot == passer.slot then
+							plannedReceiverSlot = receiver.slot
+							passPlan = {
+								passerSlot = passer.slot, receiverSlot = receiver.slot,
+								targetX = targetX, targetY = targetY, inFlight = false,
+							}
+							break
 						end
 					end
 				end
@@ -1309,6 +1454,8 @@ function BotAI:teamPlan(frame, team, attack)
 		pressTick = pressTick,
 		pressEta = pressEta,
 		passReceiverSlot = passReceiverSlot,
+		plannedReceiverSlot = plannedReceiverSlot,
+		passPlan = passPlan,
 		humanHasPriority = humanHasPriority,
 		humanPressSlot = humanPressSlot,
 		marks = marks,
@@ -1775,50 +1922,80 @@ function BotAI:coverTarget(frame, me, bot, attack, plan)
 	}
 end
 
+function BotAI:passTravelTicks(distance)
+	local speed = math.max(0.5, self.ballKickSpeed or 5)
+	local damping = clamp(self.ballDamping or 0.99, 0.90, 1)
+	local travelled = 0
+	for tick = 1, PASS_FLIGHT_LIMIT do
+		travelled += speed
+		if travelled >= distance then
+			return tick
+		end
+		speed *= damping
+	end
+	return PASS_FLIGHT_LIMIT
+end
+
 function BotAI:findPass(frame, me, mates, attack)
 	local best, bestScore
 	for _, mate in ipairs(mates) do
 		if mate.slot ~= me.slot then
-			local dx, dy = mate.x - frame.ball.x, mate.y - frame.ball.y
+			local initialGap = dist(mate.x - frame.ball.x, mate.y - frame.ball.y)
+			local travelTicks = self:passTravelTicks(initialGap)
+			local targetX, targetY = projectedPosition(mate, math.min(travelTicks, 14), self.playerDamping)
+			local dx, dy = targetX - frame.ball.x, targetY - frame.ball.y
 			local d, progress = dist(dx, dy), dx * attack
-			-- Include square and safe backward outlets. Reject only passes that
-			-- are excessively long or retreat so far that they stop being useful.
-			if d >= 58 and d <= 255 and progress >= -85 and progress <= 235 then
-				local _, space = closest(frame.players, { x = mate.x, y = mate.y },
-					function(player) return player.team ~= me.team end)
+			-- Evaluate the receiver's projected arrival pocket and the likely interception lane.
+			if d >= 58 and d <= 275 and progress >= -85 and progress <= 235 then
+				local arrivalTicks = math.min(travelTicks, 16)
+				local space = 160
+				for _, opponent in pairs(frame.players) do
+					if opponent.team ~= me.team then
+						local ox, oy = projectedPosition(opponent, arrivalTicks, self.playerDamping)
+						space = math.min(space, dist(ox - targetX, oy - targetY))
+					end
+				end
 
 				local passUx, passUy = unit(dx, dy)
 				local laneClearance = 85
+				local blockerTicks = math.min(12, math.ceil(travelTicks * 0.5))
 				for _, blocker in pairs(frame.players) do
 					if blocker.slot ~= me.slot and blocker.slot ~= mate.slot then
-						local ox, oy = blocker.x - frame.ball.x, blocker.y - frame.ball.y
+						local bx, by = projectedPosition(blocker, blockerTicks, self.playerDamping)
+						local ox, oy = bx - frame.ball.x, by - frame.ball.y
 						local along = ox * passUx + oy * passUy
 						if along > 0 and along < d then
 							local across = math.abs(ox * passUy - oy * passUx)
-							laneClearance = math.min(laneClearance, across - (blocker.radius or 15) - 12)
+							local reactionMargin = math.min(12, travelTicks * 0.12)
+							laneClearance = math.min(laneClearance,
+								across - (blocker.radius or 15) - 12 - reactionMargin)
 						end
 					end
 				end
 
-				local score = clamp(progress, -85, 150) * 0.42
-					+ clamp(space, 0, 150) * 0.34
-					+ clamp(laneClearance, -35, 75) * 0.55
-					- d * 0.09
+				local score = clamp(progress, -85, 150) * 0.40
+					+ clamp(space, 0, 150) * 0.36
+					+ clamp(laneClearance, -42, 78) * 0.62
+					- d * 0.085
+					- math.max(0, travelTicks - 45) * 0.18
 				if progress < -5 then
-					score -= 12 + math.abs(progress) * 0.42
+					score -= 12 + math.abs(progress) * 0.38
 				end
 				if not mate.isBot then
 					score += 5
 				end
-				if space < 32 then
-					score -= (32 - space) * 1.15
+				if space < 38 then
+					score -= (38 - space) * 1.2
 				end
 
 				if bestScore == nil or score > bestScore then
 					bestScore = score
 					best = {
-						x = mate.x + clamp((mate.vx or 0) * 6, -22, 22),
-						y = mate.y + clamp((mate.vy or 0) * 5, -18, 18),
+						x = targetX,
+						y = targetY,
+						targetX = targetX,
+						targetY = targetY,
+						travelTicks = travelTicks,
 						receiverSlot = mate.slot,
 						isBot = mate.isBot == true,
 					}
@@ -1828,7 +2005,6 @@ function BotAI:findPass(frame, me, mates, attack)
 	end
 	return best, bestScore
 end
-
 -- Score five legal goal-mouth lanes against the actual opponent positions.
 -- An empty center lane wins deterministically; a shot is moved to a side only
 -- when a defender really blocks the more central trajectory.
@@ -1932,8 +2108,14 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local refreshIntent = intent == nil or frame.tick >= (bot.attackIntentUntil or 0)
 	if intent and intent.kind == "pass" then
 		local receiver = frame.players[intent.receiverSlot]
-		if not receiver or receiver.team ~= me.team then
+		if not receiver or receiver.team ~= me.team or not pass or passScore == nil
+			or passScore < (intent.score or 38) - 18 then
 			refreshIntent = true
+		elseif pass.receiverSlot ~= intent.receiverSlot and passScore > (intent.score or 0) + 10 then
+			refreshIntent = true
+		elseif pass.receiverSlot == intent.receiverSlot then
+			intent.targetX, intent.targetY = pass.targetX, pass.targetY
+			intent.score, intent.travelTicks = passScore, pass.travelTicks
 		end
 	end
 	if stuck then
@@ -1947,7 +2129,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 		end
 		local heldFor = frame.tick - (bot.possessionSince or frame.tick)
 		local pressured = rivalGap < 78
-		local passThreshold = stuck and 24 or pressured and 30 or heldFor > 48 and 34 or 40
+		local passThreshold = stuck and 25 or pressured and 28 or heldFor > 36 and 33 or 39
 		local shouldPass = pass and passScore
 			and passScore > passThreshold
 			and (stuck or goalDistance > 185 or shotClearance <= 8 or shotScore < 8)
@@ -1957,8 +2139,12 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 				receiverSlot = pass.receiverSlot,
 				sourceX = ball.x,
 				sourceY = ball.y,
-				noiseX = self:aimError(bot, 0.6),
-				noiseY = self:aimError(bot, 0.6),
+				targetX = pass.targetX,
+				targetY = pass.targetY,
+				score = passScore,
+				travelTicks = pass.travelTicks,
+				noiseX = self:aimError(bot, 0.35),
+				noiseY = self:aimError(bot, 0.35),
 			}
 		elseif goalDistance <= shotRange and shotClearance > 12 then
 			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
@@ -1972,7 +2158,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 		end
 		bot.attackIntentAt = frame.tick
 		bot.attackIntentUntil = frame.tick
-			+ (bot.attackIntent.kind == "pass" and 60 or (stuck and 12 or 18))
+			+ (bot.attackIntent.kind == "pass" and 54 or (stuck and 12 or 18))
 		bot.attackStuckSamples = 0
 	end
 
@@ -1980,14 +2166,8 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	if intent and intent.kind == "pass" then
 		local receiver = frame.players[intent.receiverSlot]
 		if receiver and receiver.team == me.team then
-			local targetX = clamp(
-				receiver.x + clamp((receiver.vx or 0) * 6, -22, 22),
-				-self.playerBoundX, self.playerBoundX
-			)
-			local targetY = clamp(
-				receiver.y + clamp((receiver.vy or 0) * 5, -18, 18),
-				-self.playerBoundY, self.playerBoundY
-			)
+			local targetX = clamp(intent.targetX or receiver.x, -self.playerBoundX, self.playerBoundX)
+			local targetY = clamp(intent.targetY or receiver.y, -self.playerBoundY, self.playerBoundY)
 			return self:approachBall(frame, me, bot,
 				targetX + (intent.noiseX or 0), targetY + (intent.noiseY or 0))
 		end
@@ -2315,10 +2495,17 @@ function BotAI:decide(frame, bot)
 		return self:moveTo(frame, me, bot, self:kickoffSpot(me, attack), 0.4)
 	end
 
-	if plan.passReceiverSlot == bot.slot and not isKeeper and not rivalPossession then
-		bot.role = "receive"
-		local intercept = self:findInterception(frame, me)
-		return self:moveTo(frame, me, bot, intercept, 0.18, 1)
+	if plan.passPlan and plan.passPlan.receiverSlot == bot.slot
+		and not isKeeper and not rivalPossession then
+		if plan.passPlan.inFlight then
+			bot.role = "receive"
+			local intercept = self:findInterception(frame, me)
+			return self:moveTo(frame, me, bot, intercept, 0.18, 1)
+		end
+		bot.role = "offer"
+		local receiveZone = { x = plan.passPlan.targetX, y = plan.passPlan.targetY, radius = 28 }
+		local target = self:opportunityTarget(frame, me, bot, attack, carrier, receiveZone, "attack")
+		return self:moveTo(frame, me, bot, target, 0.12, 0.75)
 	end
 
 	if ourPossession then
@@ -2336,11 +2523,12 @@ function BotAI:decide(frame, bot)
 		end
 		bot.role = "support"
 		local spot = self:shapeTarget(frame, me, bot, plan)
-		if spot then
-			return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+		if not spot then
+			spot = self:supportTarget(frame, me, bot, attack, carrier)
+			spot.radius = ZONE_ATTACK_RADIUS
 		end
-		return self:moveTo(frame, me, bot,
-			self:supportTarget(frame, me, bot, attack, carrier), 0.9)
+		local target = self:opportunityTarget(frame, me, bot, attack, carrier, spot, "attack")
+		return self:moveTo(frame, me, bot, target, 0.16, 0.68)
 	end
 
 	if rivalPossession then
@@ -2354,12 +2542,12 @@ function BotAI:decide(frame, bot)
 		end
 		bot.role = "cover"
 		local spot = plan.blockerSlot ~= bot.slot and self:shapeTarget(frame, me, bot, plan) or nil
-		if spot then
-			return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+		if not spot then
+			spot = self:coverTarget(frame, me, bot, attack, plan)
+			spot.radius = ZONE_DEFEND_RADIUS
 		end
-		self:shapeTarget(frame, me, bot, plan)
-		return self:moveTo(frame, me, bot,
-			self:coverTarget(frame, me, bot, attack, plan), 0.7)
+		local target = self:opportunityTarget(frame, me, bot, attack, carrier, spot, "defend")
+		return self:moveTo(frame, me, bot, target, 0.16, 0.72)
 	end
 
 	-- Loose ball: exactly one bot is allowed to attack it. A nearby human
@@ -2383,17 +2571,21 @@ function BotAI:decide(frame, bot)
 			end
 		end
 		local spot = self:shapeTarget(frame, me, bot, plan)
-		return self:moveTo(frame, me, bot,
-			spot or target or self:supportTarget(frame, me, bot, attack, nil), 0.42, 0.48)
+		spot = spot or target or self:supportTarget(frame, me, bot, attack, nil)
+		spot.radius = spot.radius or ZONE_ATTACK_RADIUS
+		local zoneTarget = self:opportunityTarget(frame, me, bot, attack, nil, spot, "attack")
+		return self:moveTo(frame, me, bot, zoneTarget, 0.18, 0.68)
 	end
 
 	bot.role = "shape"
 	local spot = self:shapeTarget(frame, me, bot, plan)
-	if spot then
-		return self:moveTo(frame, me, bot, spot, 0.32, 0.46)
+	if not spot then
+		spot = self:coverTarget(frame, me, bot, attack, plan)
+		spot.radius = ZONE_DEFEND_RADIUS
 	end
-	return self:moveTo(frame, me, bot,
-		self:coverTarget(frame, me, bot, attack, plan), 0.8)
+	local phase = plan.shape and plan.shape.phase or "defend"
+	local target = self:opportunityTarget(frame, me, bot, attack, nil, spot, phase)
+	return self:moveTo(frame, me, bot, target, 0.18, 0.68)
 end
 
 function BotAI:Step(state, tick, match, result)

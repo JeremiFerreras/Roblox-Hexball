@@ -751,6 +751,86 @@ do
 		held and shape.formation == "piramide", tostring(shape.formation))
 end
 
+-- Off-ball movement controls a region and only repositions for a meaningful opportunity.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local me = disc(2, "red", 0, 0, true)
+	local carrier = disc(1, "red", -120, 0, true)
+	local f = frame({ [1] = carrier, [2] = me, [5] = disc(5, "blue", -45, 0, false) }, { x = -100, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = 0, y = 0, radius = 48 }
+	local target = ai:opportunityTarget(f, me, ai.bots[2], 1, carrier, zone, "attack")
+	check("zones: selected point stays inside the support region",
+		dist(target.x - zone.x, target.y - zone.y) <= zone.radius + 1)
+	check("zones: a blocked lane moves the bot to a better part of its region",
+		dist(target.x - me.x, target.y - me.y) > 8)
+
+	local open = frame({ [1] = carrier, [2] = me, [5] = disc(5, "blue", 250, 130, false) },
+		{ x = -100, y = 0 })
+	ai:prepareFrame(open)
+	local held = ai:opportunityTarget(open, me, ai.bots[2], 1, carrier, zone, "attack")
+	check("zones: useful occupancy is retained instead of chasing a minor improvement",
+		dist(held.x - me.x, held.y - me.y) < 1)
+end
+
+-- Pass choice estimates ball travel and the receiver's arrival pocket.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	local passer = disc(1, "red", -25, 0, true)
+	local receiver = disc(2, "red", 120, 0, true)
+	receiver.vx, receiver.vy = 1.1, 0.2
+	local open = frame({
+		[1] = passer, [2] = receiver,
+		[5] = disc(5, "blue", 300, 120, false),
+		[6] = disc(6, "blue", 310, -120, false),
+	}, { x = 0, y = 0 })
+	local pass, score = ai:findPass(open, passer, { passer, receiver }, 1)
+	check("passing: flight time uses kick speed and ball damping",
+		pass ~= nil and pass.travelTicks > 6 and pass.travelTicks <= 96,
+		tostring(pass and pass.travelTicks))
+	check("passing: moving receiver is led into their projected position",
+		pass ~= nil and pass.targetX > receiver.x + 5,
+		string.format("%.1f -> %.1f", receiver.x, pass and pass.targetX or 0))
+	local blocked = frame({
+		[1] = passer, [2] = receiver,
+		[5] = disc(5, "blue", 34, 5, false),
+		[6] = disc(6, "blue", 280, -120, false),
+	}, { x = 0, y = 0 })
+	local blockedPass, blockedScore = ai:findPass(blocked, passer, { passer, receiver }, 1)
+	check("passing: an opponent entering the route reduces pass value",
+		blockedPass ~= nil and score ~= nil and blockedScore < score - 8,
+		string.format("open %.1f / blocked %.1f", score or -1, blockedScore or -1))
+end
+
+-- A receiver gets a shared team plan and starts moving before the pass leaves the foot.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	ai:AddBot(2, "red", -2)
+	ai.bots[1].attackIntent = {
+		kind = "pass", receiverSlot = 2, sourceX = -80, sourceY = 0,
+		targetX = 100, targetY = 30, score = 70,
+	}
+	ai.bots[1].attackIntentUntil = 150
+	local f = frame({
+		[1] = disc(1, "red", -100, 0, true),
+		[2] = disc(2, "red", 80, -80, true),
+		[5] = disc(5, "blue", 260, 120, false),
+	}, { x = -80, y = 0 })
+	ai:prepareFrame(f)
+	local plan = f.plans.red
+	local input = ai:decide(f, ai.bots[2])
+	check("teamplay: planned pass receiver is assigned before the kick",
+		plan.passPlan ~= nil and plan.passPlan.receiverSlot == 2 and not plan.passPlan.inFlight)
+	check("teamplay: receiver moves into the planned reception zone",
+		ai.bots[2].role == "offer" and input.y > 0,
+		string.format("%s: %.2f,%.2f", tostring(ai.bots[2].role), input.x, input.y))
+end
+
 -- Passing threshold is contextual: pressure creates an early outlet, while an unpressured
 -- carrier can keep the ball briefly and a longer hold increases the wish to pass.
 do
