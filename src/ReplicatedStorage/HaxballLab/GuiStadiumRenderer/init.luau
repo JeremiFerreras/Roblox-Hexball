@@ -142,6 +142,8 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ui = ui,
         scene = scene,
         sceneApi = sceneApi,
+        -- For mounted previews, measure the frame that owns the clipping boundary directly.
+        viewportFrame = hostFrame,
         renderLayout = {},
         requestedCamera = {},
         renderCamera = {},
@@ -600,7 +602,8 @@ function Renderer.fitBoundsScale(width, height, bounds, padding)
 end
 
 function Renderer:render(frame, focus)
-    local viewport = self.root.AbsoluteSize
+    local viewportOwner = self.viewportFrame or self.root
+    local viewport = viewportOwner.AbsoluteSize
     local width = viewport and viewport.X or 0
     local height = viewport and viewport.Y or 0
     if width <= 0 or height <= 0 then

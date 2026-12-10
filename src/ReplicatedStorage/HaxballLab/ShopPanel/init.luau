@@ -675,23 +675,20 @@ function Panel:_buildCosmeticsPage(body)
 		self:_buyWithRobux(self.previewId)
 	end)
 
+	-- Stage is the actual preview viewport. Mount the renderer here directly rather than
+	-- through a second centred 1:1 child frame; that keeps AbsoluteSize, clipping and the
+	-- coordinates used by the renderer tied to the same physical rectangle.
 	local stage = create("Frame", preview, {
 		Name = "Stage",
 		Position = UDim2.fromOffset(10, 104),
 		Size = UDim2.new(1, -20, 1, -148),
-		BackgroundTransparency = 1,
-	})
-	self.pitch = create("Frame", stage, {
-		Name = "PlaybackPitch",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color.grass,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	})
-	round(self.pitch, 12)
-	stroke(self.pitch, Color.edge, 1.4)
+	round(stage, 12)
+	stroke(stage, Color.edge, 1.4)
+	self.pitch = stage
 -- Do not constrain the host frame to the field ratio. The renderer fits the complete
 	-- 840x400 stadium into the actual available stage rectangle on every screen aspect ratio.
 	-- This prevents the UI aspect constraint from reducing the host below the size used by its renderer.
