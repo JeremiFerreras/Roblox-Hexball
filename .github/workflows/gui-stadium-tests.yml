@@ -213,8 +213,9 @@ jobs:
           lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
           lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
           assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
-          # The lobby has things to do: a treadmill (ten speeds), a statue and a practice court. Team plates are gone: JUGAR leads to the rooms.
-          assert '"TreadmillBelt"' in lobby_view and '"StatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
+          # The lobby has things to do: a treadmill (ten speeds), Ronaldo and Messi statues, and a practice court.
+          # Team plates are gone: JUGAR leads to the rooms.
+          assert '"TreadmillBelt"' in lobby_view and '"RonaldoStatuePedestal"' in lobby_view and '"MessiStatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
           assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
           # GESTOS: a side panel with a fixed list of emoji; the server only relays a list position to the room.
           assert '"EmotePanel"' in main_menu and "requestEmote" in main_menu and "LobbyWorld.EmoteGroups" in main_menu
