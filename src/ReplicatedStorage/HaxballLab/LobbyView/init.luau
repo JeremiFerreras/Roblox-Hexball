@@ -300,7 +300,7 @@ local function buildTreadmill(ui, room)
 	local length = b.maxX - b.minX
 	local count = math.ceil(length / STRIPE_SPACING) + 1
 	belt.bars = {}
-	-- The belt is marked with "<" arrows that travel towards the rear: it only goes one way.
+	-- The belt is marked with ">" arrows that travel towards the open rear: it only goes one way.
 	for index = 1, count do
 		belt.bars[index] = create(ui, "TextLabel", belt.surface, {
 			Name = "BeltBar" .. index,
@@ -309,7 +309,7 @@ local function buildTreadmill(ui, room)
 			Position = ui.scale(0, 0),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			Text = "<",
+			Text = ">",
 			TextColor3 = rgb(ui, PLAZA.beltBar),
 			TextTransparency = 0.15,
 			TextScaled = true,
@@ -323,9 +323,9 @@ local function buildTreadmill(ui, room)
 	rect(ui, room, "TreadmillRollerR", b.maxX - 8, b.minY - 2, b.maxX + 4, b.maxY + 2, PLAZA.rail, 10, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailTop", b.minX - 10, b.maxY, b.maxX + 10, b.maxY + 6, PLAZA.rail, 9, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailBottom", b.minX - 10, b.minY - 6, b.maxX + 10, b.minY, PLAZA.rail, 9, { corner = 0.5 })
-	-- Closed front: the housing the runner faces. The open end is the rear, marked with a cue on the floor.
-	rect(ui, room, "TreadmillFront", b.maxX, b.minY - 6, b.maxX + 12, b.maxY + 6, PLAZA.wall, 10, { corner = 0.25, stroke = PLAZA.rail, strokeWidth = 1.2 })
-	text(ui, room, "TreadmillEntrance", ">> ENTRADA", b.minX - 6, b.minY - 28, b.minX + 54, b.minY - 16, PLAZA.marking, 3, PLAZA.woodA).TextTransparency = 0.1
+	-- Closed front against the wall: the housing the runner faces. The open end is the rear, marked on the floor.
+	rect(ui, room, "TreadmillFront", b.minX - 12, b.minY - 6, b.minX, b.maxY + 6, PLAZA.wall, 10, { corner = 0.25, stroke = PLAZA.rail, strokeWidth = 1.2 })
+	text(ui, room, "TreadmillEntrance", "ENTRADA <<", b.maxX - 56, b.minY - 28, b.maxX + 4, b.minY - 16, PLAZA.marking, 3, PLAZA.woodA).TextTransparency = 0.1
 
 	-- Small console above the belt: the level and ten LEDs (green, yellow, red). The keys are only shown to
 	-- whoever is on the belt.
@@ -450,7 +450,30 @@ local function buildPlayers(ui, room, Art)
 			Font = ui.boldFont,
 			ZIndex = 31,
 		})
-		tokens[slot] = { shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil, cosmetic = cosmetic }
+		-- Emoji bubble above the disc (hidden until someone uses the GESTOS panel).
+		local bubble = create(ui, "Frame", room, {
+			Name = "EmoteBubble" .. slot,
+			AnchorPoint = ui.vector(0.5, 0.5),
+			BackgroundColor3 = ui.color(250, 246, 236),
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 34,
+		})
+		create(ui, "UICorner", bubble, { CornerRadius = ui.udim(0.3, 0) })
+		create(ui, "UIStroke", bubble, { Color = ui.color(70, 56, 40), Thickness = 1.6, ApplyStrokeMode = ui.strokeBorder })
+		local emoji = create(ui, "TextLabel", bubble, {
+			Name = "Emoji",
+			AnchorPoint = ui.vector(0.5, 0.5),
+			Position = ui.scale(0.5, 0.5),
+			Size = ui.scale(0.82, 0.82),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Text = "",
+			TextScaled = true,
+			Font = ui.boldFont,
+			ZIndex = 35,
+		})
+		tokens[slot] = { bubble = bubble, emoji = emoji, emoteStart = nil, shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil, cosmetic = cosmetic }
 	end
 	return tokens
 end
@@ -579,6 +602,42 @@ local function place(frame, ui, x, y, width, height)
 	frame.Size = ui.scale(width / WIDTH, height / HEIGHT)
 end
 
+-- Shows one of LobbyWorld.Emotes above the disc of `userId` (if that player is in the room).
+function View:showEmote(userId, index, now)
+	local glyph = LobbyWorld.Emotes[index]
+	if not glyph then
+		return false
+	end
+	for _, token in ipairs(self.players) do
+		if token.owner == userId then
+			token.emoji.Text = glyph
+			token.emoteStart = now or self.lastNow or 0
+			return true
+		end
+	end
+	return false
+end
+
+-- Keeps a bubble above its disc: pops in, stays EmoteSeconds, then fades out over the last half second.
+local EMOTE_POP, EMOTE_FADE = 0.15, 0.5
+local function updateEmote(self, token, data, now)
+	local bubble = token.bubble
+	local age = token.emoteStart and now - token.emoteStart
+	local life = LobbyWorld.EmoteSeconds
+	if not data or not age or age < 0 or age >= life then
+		bubble.Visible = false
+		token.emoteStart = nil
+		return
+	end
+	local grow = math.min(1, 0.55 + 0.45 * age / EMOTE_POP)
+	local fade = math.clamp((age - (life - EMOTE_FADE)) / EMOTE_FADE, 0, 1)
+	local radius = self.playerRadius
+	place(bubble, self.ui, data.x, data.y + radius + 20, 32 * grow, 28 * grow)
+	bubble.BackgroundTransparency = fade
+	token.emoji.TextTransparency = fade
+	bubble.Visible = true
+end
+
 -- frame: { ball = {x,y}, players = { [slot] = { x, y, ownerUserId, kickHeld } }, lastGoal = { team, tick } or nil }
 function View:render(frame, now)
 	local ui = self.ui
@@ -596,6 +655,7 @@ function View:render(frame, now)
 		else
 			if token.owner ~= owner then
 				token.owner = owner
+				token.emoteStart = nil
 				token.avatar.Image = self.avatarOf(owner)
 				token.name.Text = tostring(self.nameOf(owner))
 			end
@@ -617,6 +677,9 @@ function View:render(frame, now)
 				end
 			end
 		end
+	end
+	for slot, token in ipairs(self.players) do
+		updateEmote(self, token, frame.players and frame.players[slot] and token.owner and frame.players[slot] or nil, now)
 	end
 	self:_moveCamera(frame, dt)
 	self:_scrollBelt(dt)
@@ -661,7 +724,7 @@ function View:_scrollBelt(dt)
 	belt.phase = (belt.phase + STRIPE_SPEED_PER_LEVEL * self.beltLevel * dt) % STRIPE_SPACING
 	local ui = self.ui
 	for index, bar in ipairs(belt.bars) do
-		local x = (index - 1) * STRIPE_SPACING - belt.phase
+		local x = (index - 2) * STRIPE_SPACING + belt.phase
 		bar.Position = ui.scale(x / belt.length, 0)
 	end
 end

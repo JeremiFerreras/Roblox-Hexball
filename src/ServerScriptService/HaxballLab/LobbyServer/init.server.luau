@@ -7,6 +7,10 @@ local RunService = game:GetService("RunService")
 
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 local remotes = lab:WaitForChild("Remotes")
+local function isWhole(value)
+	return type(value) == "number" and value == math.floor(value)
+end
+
 local function requireRemote(name, className)
 	local remote = remotes:WaitForChild(name, 15)
 	assert(remote and remote:IsA(className), string.format("Simple Soccer remote %s missing or invalid", name))
@@ -39,6 +43,7 @@ local ballGate = BallSoundGate.new()
 local participants = {}
 local lastRequest = {}
 local lastBeltRequest = {} -- UserId -> os.clock of the last treadmill speed request
+local lastEmote = {}
 local stepDt = 1 / Profile.Simulation.tickRate.value
 local accumulator = 0
 local MAX_CATCH_UP = 8
@@ -66,6 +71,7 @@ local function leave(player, reason)
 	participants[player.UserId] = nil
 	lastRequest[player.UserId] = nil
 	lastBeltRequest[player.UserId] = nil
+	lastEmote[player.UserId] = nil
 	if slot then
 		network:release(slot)
 		-- Owners changed: the next publish sends everyone the reliable roster again.
@@ -87,6 +93,18 @@ local function throttled(player)
 end
 
 controlRemote.OnServerEvent:Connect(function(player, kind, value)
+	if kind == "emote" then
+		-- GESTOS panel: only the position in the shared list is accepted, from someone inside the room, about once
+		-- per second. Everybody in the room (the sender too) gets "emote", userId, position.
+		local now = os.clock()
+		if not isWhole(value) or not LobbyWorld.Emotes[value] or not room:slotOf(player.UserId)
+			or now - (lastEmote[player.UserId] or -1) < 0.6 then
+			return
+		end
+		lastEmote[player.UserId] = now
+		sendToRoom(controlRemote, "emote", player.UserId, value)
+		return
+	end
 	if kind == "belt" then
 		-- E / Q on the treadmill: +1 or -1 level, only from a runner standing on it, at most ~12 per second.
 		local now = os.clock()

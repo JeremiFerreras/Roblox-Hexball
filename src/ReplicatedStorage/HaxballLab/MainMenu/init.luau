@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
-local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local MainMenu = {}
@@ -15,6 +14,10 @@ local JOIN_TIMEOUT = 10
 local ROOM_TIMEOUT = 6
 -- The server ignores control requests closer than 15 ticks apart.
 local RETRY_COOLDOWN = 0.35
+
+local function isWhole(value)
+	return type(value) == "number" and value == math.floor(value)
+end
 
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -275,8 +278,8 @@ function MainMenu:_buildHubHome()
 	self.playersOnline = online
 	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
 
-	-- Use Roblox's equipped avatar emotes instead of hard-coded animation asset IDs.
-	-- This keeps greetings compatible with each player's own avatar and animation choices.
+	-- GESTOS: a small panel on the left (it leaves the lobby free to move around) with the emoji list. The one you
+	-- pick shows above your disc, for everybody in the lobby.
 	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
 		idle = HomeColors.card,
 		hover = HomeColors.cardHover,
@@ -289,10 +292,9 @@ function MainMenu:_buildHubHome()
 		MaxSize = Vector2.new(148, 44),
 	})
 	outline(gestures, HomeColors.text, 0.78, 1)
+	self:_buildEmotePanel(home)
 	gestures.Activated:Connect(function()
-		pcall(function()
-			GuiService:SetEmotesMenuOpen(true)
-		end)
+		self.emotePanel.Visible = not self.emotePanel.Visible
 	end)
 
 	-- Only speaks when there is something to say (a result, an error).
@@ -355,6 +357,178 @@ function MainMenu:_layoutHubHeader(portrait)
 	else
 		pin(self.lobbyMoney, 344, top + 6, 100, 30)
 	end
+end
+
+-- Emoji used so far this session, most recent first (kept across menu rebuilds).
+local EmoteRecents = {}
+local EMOTE_COLUMNS, EMOTE_CELL, EMOTE_GAP, EMOTE_PAD = 6, 36, 4, 8
+local EMOTE_RECENT_SLOTS = 6
+
+function MainMenu:_buildEmotePanel(home)
+	local LobbyWorld = self.options.LobbyWorld
+	local panel = create("Frame", home, {
+		Name = "EmotePanel",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 22, 1, -68),
+		Size = UDim2.new(0, EMOTE_COLUMNS * EMOTE_CELL + (EMOTE_COLUMNS - 1) * EMOTE_GAP + EMOTE_PAD * 2, 0.5, 0),
+		BackgroundColor3 = HomeColors.ink,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 6,
+	})
+	create("UISizeConstraint", panel, { MinSize = Vector2.new(0, 170), MaxSize = Vector2.new(400, 340) })
+	round(panel, 12)
+	outline(panel, HomeColors.text, 0.82, 1)
+	self.emotePanel = panel
+
+	local title = create("TextLabel", panel, {
+		Name = "EmoteTitle",
+		Position = UDim2.new(0, EMOTE_PAD, 0, 6),
+		Size = UDim2.new(1, -EMOTE_PAD * 2 - 28, 0, 18),
+		BackgroundTransparency = 1,
+		Text = "GESTOS",
+		TextColor3 = HomeColors.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 7,
+	})
+	title.TextTransparency = 0.1
+	local close = create("TextButton", panel, {
+		Name = "EmoteClose",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -EMOTE_PAD, 0, 4),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundTransparency = 1,
+		Text = "X",
+		TextColor3 = HomeColors.text,
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 7,
+	})
+	close.Activated:Connect(function()
+		panel.Visible = false
+	end)
+
+	local scroll = create("ScrollingFrame", panel, {
+		Name = "EmoteList",
+		Position = UDim2.new(0, 0, 0, 28),
+		Size = UDim2.new(1, 0, 1, -32),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		ZIndex = 7,
+	})
+	local y = 0
+	local function header(name, text)
+		create("TextLabel", scroll, {
+			Name = name,
+			Position = UDim2.new(0, EMOTE_PAD, 0, y),
+			Size = UDim2.new(1, -EMOTE_PAD * 2, 0, 16),
+			BackgroundTransparency = 1,
+			Text = text,
+			TextColor3 = HomeColors.gold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 8,
+		})
+		y += 18
+	end
+	local function cell(name, column, row, top)
+		local item = create("TextButton", scroll, {
+			Name = name,
+			Position = UDim2.fromOffset(EMOTE_PAD + column * (EMOTE_CELL + EMOTE_GAP), top + row * (EMOTE_CELL + EMOTE_GAP)),
+			Size = UDim2.fromOffset(EMOTE_CELL, EMOTE_CELL),
+			BackgroundColor3 = HomeColors.card,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = "",
+			TextColor3 = HomeColors.text,
+			TextSize = 22,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 8,
+		})
+		round(item, 8)
+		item.MouseEnter:Connect(function()
+			item.BackgroundColor3 = HomeColors.cardHover
+		end)
+		item.MouseLeave:Connect(function()
+			item.BackgroundColor3 = HomeColors.card
+		end)
+		return item
+	end
+
+	header("RecentHeader", "RECIENTES")
+	self.emoteRecentCells = {}
+	for slot = 1, EMOTE_RECENT_SLOTS do
+		local item = cell("Recent" .. slot, slot - 1, 0, y)
+		item.Visible = false
+		item.Activated:Connect(function()
+			self:_pickEmote(item:GetAttribute("EmoteIndex"))
+		end)
+		self.emoteRecentCells[slot] = item
+	end
+	y += EMOTE_CELL + 8
+	self.emoteHint = create("TextLabel", scroll, {
+		Name = "RecentHint",
+		Position = UDim2.new(0, EMOTE_PAD, 0, y - EMOTE_CELL - 8),
+		Size = UDim2.new(1, -EMOTE_PAD * 2, 0, EMOTE_CELL),
+		BackgroundTransparency = 1,
+		Text = "Tus ultimos gestos apareceran aqui",
+		TextColor3 = HomeColors.text,
+		TextTransparency = 0.55,
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		ZIndex = 8,
+	})
+
+	for _, group in ipairs(LobbyWorld.EmoteGroups) do
+		header("Header" .. group.name, group.name)
+		local count = group.last - group.first + 1
+		for offset = 0, count - 1 do
+			local index = group.first + offset
+			local item = cell("Emote" .. index, offset % EMOTE_COLUMNS, offset // EMOTE_COLUMNS, y)
+			item.Text = LobbyWorld.Emotes[index]
+			item.Activated:Connect(function()
+				self:_pickEmote(index)
+			end)
+		end
+		y += math.ceil(count / EMOTE_COLUMNS) * (EMOTE_CELL + EMOTE_GAP) + 6
+	end
+	scroll.CanvasSize = UDim2.fromOffset(0, y)
+	self:_refreshEmoteRecents()
+end
+
+function MainMenu:_refreshEmoteRecents()
+	local LobbyWorld = self.options.LobbyWorld
+	for slot, item in ipairs(self.emoteRecentCells) do
+		local index = EmoteRecents[slot]
+		item.Visible = index ~= nil
+		if index then
+			item.Text = LobbyWorld.Emotes[index]
+			item:SetAttribute("EmoteIndex", index)
+		end
+	end
+	self.emoteHint.Visible = EmoteRecents[1] == nil
+end
+
+-- Picks emoji number `index`: it goes to the server, which shows it above your disc for everybody in the lobby.
+function MainMenu:_pickEmote(index)
+	local lobby = self.options.lobby
+	if self.closed or not lobby or not isWhole(index) or not lobby:requestEmote(index) then
+		return
+	end
+	local at = table.find(EmoteRecents, index)
+	if at then
+		table.remove(EmoteRecents, at)
+	end
+	table.insert(EmoteRecents, 1, index)
+	while #EmoteRecents > EMOTE_RECENT_SLOTS do
+		table.remove(EmoteRecents)
+	end
+	self:_refreshEmoteRecents()
 end
 
 -- JUGAR (button or E): the room list when the rooms service is up, otherwise straight to the team page.

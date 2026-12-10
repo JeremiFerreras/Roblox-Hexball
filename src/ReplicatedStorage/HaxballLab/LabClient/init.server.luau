@@ -1779,8 +1779,8 @@ do
                 end
             end)
         end
-        lobbyControl.OnClientEvent:Connect(function(kind, value)
-            client:handleControl(kind, value)
+        lobbyControl.OnClientEvent:Connect(function(kind, value, extra)
+            client:handleControl(kind, value, extra)
         end)
         lobbyState.OnClientEvent:Connect(function(bytes)
             client:handleState(bytes)
@@ -1816,6 +1816,7 @@ do
         player = player,
         lobby = lobbyClient,
         LobbyView = LobbyViewModule,
+        LobbyWorld = require(lab:WaitForChild("LobbyWorld")),
         nameOf = nameOfPlayer,
         cosmeticOf = cosmeticOfUser,
         shop = shopPanel,

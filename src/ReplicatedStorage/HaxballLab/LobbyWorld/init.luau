@@ -17,6 +17,24 @@
 local LobbyWorld = {}
 
 LobbyWorld.PlayerCount = 8
+
+-- Emoji a player can show above their disc (GESTOS panel). Only emoji from old Unicode versions (up to 9) with a
+-- plain single-character form: no skin tones, joined sequences or variation selectors, so Roblox draws all of
+-- them instead of a square. The server only ever receives the position in this list.
+LobbyWorld.Emotes = {
+	"😀", "😁", "😂", "😅", "😉", "😊", "😍", "😘", "😎", "🤔", "😐", "😴", "😢", "😭", "😡", "😱", "😳", "🙄",
+	"👍", "👎", "👏", "🙌", "🙏", "💪", "👋", "👀", "🤝", "🤞",
+	"⚽", "🥅", "🏆", "🥇", "👑", "🎯", "🎉", "🔥", "⭐", "💯", "💥",
+	"💙", "💛", "💔", "🍀", "🚀", "💀", "🤡", "🤖", "🙈", "🐐", "🦁",
+}
+-- Sections of the list above, in order, for the panel (first and last position of each).
+LobbyWorld.EmoteGroups = {
+	{ name = "CARAS", first = 1, last = 18 },
+	{ name = "MANOS", first = 19, last = 28 },
+	{ name = "FUTBOL", first = 29, last = 39 },
+	{ name = "OTROS", first = 40, last = 50 },
+}
+LobbyWorld.EmoteSeconds = 3 -- how long an emoji stays above the disc
 -- Epoch used on the wire. The lobby world is never restarted, so it never changes.
 LobbyWorld.Id = 1
 LobbyWorld.Round = 0
@@ -40,9 +58,9 @@ LobbyWorld.Court = {
 	goalDepth = 20,
 }
 
--- Treadmill (cinta de correr): the belt carries discs towards -x. Running +x keeps you in place.
--- It has side rails and a front stop (+x end) that block players: you can only step on from the rear (-x end),
--- like a real one, and the belt carries you back out of it.
+-- Treadmill (cinta de correr): the belt carries discs towards +x, back into the room. Running -x (towards the
+-- wall) keeps you in place. It has side rails and a front stop (-x end, against the wall) that block players:
+-- you can only step on from the open rear (+x end), like a real one, and the belt carries you back out of it.
 -- Levels 1..10 push with level * step per tick; the runner's own acceleration is 0.1, so level 10
 -- (0.09) leaves almost no room to advance.
 LobbyWorld.Belt = {
@@ -72,7 +90,7 @@ end
 
 -- Velocity added each tick (x axis) to a disc standing on the belt at `level`.
 function LobbyWorld.beltPush(level)
-	return -LobbyWorld.clampBeltLevel(level) * LobbyWorld.Belt.step
+	return LobbyWorld.clampBeltLevel(level) * LobbyWorld.Belt.step
 end
 
 -- Sets the belt push on every player disc of `world` from its current position. Server and client
@@ -178,7 +196,7 @@ function LobbyWorld.geometry(Profile)
 		segment("goalR:back", rightBack, mouthTop, rightBack, mouthBottom, NET_BOUNCE),
 		segment("goalR:bottom", rightBack, mouthBottom, court.maxX, mouthBottom, NET_BOUNCE),
 	}
-	-- Treadmill rails and front stop: solid for players and the ball; the rear end stays open.
+	-- Treadmill rails and front stop: solid for players and the ball; the rear (+x) end stays open.
 	local belt = LobbyWorld.Belt
 	local function rail(id, x1, y1, x2, y2)
 		return {
@@ -194,7 +212,7 @@ function LobbyWorld.geometry(Profile)
 	end
 	table.insert(segments, rail("top", belt.minX, belt.maxY, belt.maxX, belt.maxY))
 	table.insert(segments, rail("bottom", belt.minX, belt.minY, belt.maxX, belt.minY))
-	table.insert(segments, rail("front", belt.maxX, belt.minY, belt.maxX, belt.maxY))
+	table.insert(segments, rail("front", belt.minX, belt.minY, belt.minX, belt.maxY))
 	-- A fast kick moves the ball further per tick than its radius, so thin segments alone can be skipped.
 	-- Ball-only planes around court + goal pockets are half-spaces: no speed can get through them.
 	local function backstop(id, normalX, normalY, offset, bounce)

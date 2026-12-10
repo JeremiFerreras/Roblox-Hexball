@@ -87,6 +87,28 @@ function Scenario.run(sim)
 		a.menu:update(0)
 		sim:check("flow: off the treadmill JUGAR is back", dock.Visible == true)
 	end
+	-- GESTOS: a small side panel; picking an emoji shows it above your disc and lists it under RECIENTES.
+	local panel = sim:findGui(a, "EmotePanel")
+	sim:check("emotes: the GESTOS panel exists, starts closed and lists the emoji sections",
+		panel ~= nil and panel.Visible == false and sim:findGui(a, "HeaderCARAS") ~= nil and sim:findGui(a, "HeaderFUTBOL") ~= nil)
+	sim:tap(a, "GesturesButton")
+	sim:run(0.5)
+	sim:check("emotes: GESTOS opens the panel without covering the middle of the screen",
+		panel.Visible == true and panel.AbsolutePosition.X + panel.AbsoluteSize.X < 400)
+	sim:screenshot(a, "03c-gestos")
+	sim:tap(a, "Emote3")
+	sim:run(1)
+	local bubble = sim:findGui(a, "EmoteBubble1")
+	sim:check("emotes: the emoji appears above the local disc and goes to RECIENTES",
+		bubble ~= nil and bubble.Visible == true and bubble:FindFirstChild("Emoji").Text == "😂"
+			and sim:findGui(a, "Recent1").Visible == true and sim:findGui(a, "Recent1").Text == "😂")
+	sim:screenshot(a, "03d-emoji")
+	sim:run(3.5)
+	sim:check("emotes: the emoji disappears after a few seconds", sim:findGui(a, "EmoteBubble1").Visible == false)
+	sim:tap(a, "GesturesButton")
+	sim:run(0.2)
+	sim:check("emotes: GESTOS again closes the panel", panel.Visible == false)
+
 	-- The intro texts stay while the player stands still and fade out over a couple of seconds once they move.
 	local title = sim:findGui(a, "GameTitle")
 	local stillShown = title ~= nil and title.TextTransparency < 0.05

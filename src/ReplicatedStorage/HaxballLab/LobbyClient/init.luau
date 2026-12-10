@@ -10,6 +10,10 @@ Client.__index = Client
 local ENTER_TIMEOUT = 8
 local STALE_AFTER = 1
 
+local function isWhole(value)
+	return type(value) == "number" and value == math.floor(value)
+end
+
 function Client.new(deps)
 	assert(deps and deps.remotes and deps.userId and deps.Codec and deps.LobbyWorld, "LobbyClient dependencies are required")
 	local self = setmetatable({
@@ -153,7 +157,7 @@ function Client:_accept(s)
 	return true
 end
 
-function Client:handleControl(kind, value)
+function Client:handleControl(kind, value, extra)
 	if kind == "entered" then
 		if not self.entering then
 			-- We gave up (or left) before the answer arrived: undo it on the server.
@@ -177,6 +181,14 @@ function Client:handleControl(kind, value)
 		if self.entering then
 			self.entering = false
 			self:_notify("onFull")
+		end
+	elseif kind == "emote" then
+		-- Someone in the room used the GESTOS panel: value = their userId, extra = position in LobbyWorld.Emotes.
+		if (self.active or self.entering) and type(value) == "number" and type(extra) == "number" and self.deps.LobbyWorld.Emotes[extra] then
+			self:_notify("onEmote", value, extra)
+			if self.view then
+				self.view:showEmote(value, extra)
+			end
 		end
 	elseif kind == "belt" then
 		if (self.active or self.entering) and type(value) == "number" then
@@ -206,6 +218,20 @@ function Client:handleState(bytes)
 	if s and (not self.latest or s.matchId ~= self.latest.matchId or s.round ~= self.latest.round or s.tick > self.latest.tick) then
 		self:_accept(s)
 	end
+end
+
+-- GESTOS panel: shows emoji number `index` above our disc, for everybody in the room (the server relays it).
+function Client:requestEmote(index)
+	if not self.active or not isWhole(index) or not self.deps.LobbyWorld.Emotes[index] then
+		return false
+	end
+	local now = self.clock()
+	if now - (self.lastEmoteRequest or -1) < 0.6 then
+		return false
+	end
+	self.lastEmoteRequest = now
+	self.deps.remotes.control:FireServer("emote", index)
+	return true
 end
 
 -- E / Q on the treadmill: +1 faster, -1 slower. The server only accepts it from a runner standing on the belt

@@ -297,14 +297,14 @@ do
 			and belt.maxX < court.minX - court.goalDepth)
 	check("the treadmill is wide enough to run on", belt.maxX - belt.minX >= 150 and belt.maxY - belt.minY >= playerRadius * 2 + 20)
 	check("level 10 stays just below the runner's own acceleration, so you can still hold your place",
-		-LobbyWorld.beltPush(10) < Profile.PhysicsBaseline.active.player.acceleration and -LobbyWorld.beltPush(10) > 0)
+		LobbyWorld.beltPush(10) < Profile.PhysicsBaseline.active.player.acceleration and LobbyWorld.beltPush(10) > 0)
 	check("each level pushes harder than the one before", (function()
 		for level = 2, 10 do
-			if not (LobbyWorld.beltPush(level) < LobbyWorld.beltPush(level - 1)) then return false end
+			if not (LobbyWorld.beltPush(level) > LobbyWorld.beltPush(level - 1)) then return false end
 		end
 		return true
 	end)())
-	check("the push is towards -x (backwards for a runner heading +x)", LobbyWorld.beltPush(1) < 0)
+	check("the push is towards +x (back into the room, backwards for a runner heading to the wall)", LobbyWorld.beltPush(1) > 0)
 	check("belt levels are clamped to 1..10 and bad values fall back to 1",
 		LobbyWorld.clampBeltLevel(0) == 1 and LobbyWorld.clampBeltLevel(11) == 10 and LobbyWorld.clampBeltLevel(5.4) == 5
 			and LobbyWorld.clampBeltLevel(0 / 0) == 1 and LobbyWorld.clampBeltLevel(nil) == 1 and LobbyWorld.clampBeltLevel("7") == 1)
@@ -377,7 +377,7 @@ do
 		room.beltLevel = level
 		local disc = room.discs[slot]
 		local belt = LobbyWorld.Belt
-		disc.x, disc.y, disc.vx, disc.vy = belt.maxX - 100, (belt.minY + belt.maxY) / 2, 0, 0
+		disc.x, disc.y, disc.vx, disc.vy = belt.minX + 100, (belt.minY + belt.maxY) / 2, 0, 0
 		local startX = disc.x
 		for _ = 1, 40 do
 			room:step({ [slot] = { x = input, y = 0, kick = false } })
@@ -387,11 +387,11 @@ do
 	local d1 = drift(1, 0)
 	local d5 = drift(5, 0)
 	local d10 = drift(10, 0)
-	check("an idle runner is carried backwards", d1 < -0.5)
-	check("a higher level carries the runner back faster", d10 < d5 and d5 < d1)
-	local run10 = drift(10, 1)
-	local run1 = drift(1, 1)
-	check("running forward gets you ahead at level 1 and barely at level 10", run1 > 20 and run10 < run1 and run10 > -10)
+	check("an idle runner is carried backwards", d1 > 0.5)
+	check("a higher level carries the runner back faster", d10 > d5 and d5 > d1)
+	local run10 = drift(10, -1)
+	local run1 = drift(1, -1)
+	check("running forward gets you ahead at level 1 and barely at level 10", run1 < -20 and run10 > run1 and run10 < 10)
 	-- Off the belt there is no push at all.
 	local room = newRoom()
 	local slot = room:join(1)
@@ -404,19 +404,19 @@ do
 	check("the belt does nothing to a player standing next to it", disc.x == 0 and disc.vx == 0)
 	check("the push is cleared as soon as the player leaves the belt", disc.gravityX == 0)
 
-	-- One way in: the rear (-x end) is open, the front and the sides are closed.
+	-- One way in: the rear (+x end) is open, the front (against the wall) and the sides are closed.
 	do
 		local midY = (LobbyWorld.Belt.minY + LobbyWorld.Belt.maxY) / 2
 		local gate = newRoom()
 		local gslot = gate:join(1)
 		local gdisc = gate.discs[gslot]
 		gate.beltLevel = 1
-		-- From the front, running -x: stopped by the front stop.
-		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.maxX + 40, midY, 0, 0
+		-- From the front, running +x: stopped by the front stop.
+		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.minX - 20, midY, 0, 0
 		for _ = 1, 150 do
-			gate:step({ [gslot] = { x = -1, y = 0, kick = false } })
+			gate:step({ [gslot] = { x = 1, y = 0, kick = false } })
 		end
-		check("nobody can step onto the treadmill from the front", gdisc.x >= LobbyWorld.Belt.maxX + playerRadius - 1.5)
+		check("nobody can step onto the treadmill from the front", gdisc.x <= LobbyWorld.Belt.minX - playerRadius + 1.5)
 		-- From the side: stopped by the rail.
 		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = (LobbyWorld.Belt.minX + LobbyWorld.Belt.maxX) / 2, LobbyWorld.Belt.maxY + 40, 0, 0
 		for _ = 1, 150 do
@@ -424,13 +424,13 @@ do
 		end
 		check("nor over the side rail", gdisc.y >= LobbyWorld.Belt.maxY + playerRadius - 1.5)
 		-- From the rear: walks on, and at level 1 can run to the front.
-		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.minX - 40, midY, 0, 0
+		gdisc.x, gdisc.y, gdisc.vx, gdisc.vy = LobbyWorld.Belt.maxX + 40, midY, 0, 0
 		local entered = false
 		for _ = 1, 200 do
-			gate:step({ [gslot] = { x = 1, y = 0, kick = false } })
+			gate:step({ [gslot] = { x = -1, y = 0, kick = false } })
 			entered = entered or LobbyWorld.onBelt(gdisc.x, gdisc.y)
 		end
-		check("the rear end is open: a runner steps on and runs along it", entered and gdisc.x > LobbyWorld.Belt.minX + 40)
+		check("the rear end is open: a runner steps on and runs along it", entered and gdisc.x < LobbyWorld.Belt.maxX - 40)
 	end
 
 	-- Changing the speed.

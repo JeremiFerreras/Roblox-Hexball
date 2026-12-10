@@ -112,6 +112,47 @@ end)())
 check("the old header band and team plates are gone",
 	find(root, "HeaderBand") == nil and find(root, "RedLobbyPlate") == nil and view.setPlates == nil)
 
+-- Emoji above a disc ---------------------------------------------------------------------------------------------
+do
+	check("the list has 50 emoji, split into ordered sections that cover all of it", #LobbyWorld.Emotes == 50 and (function()
+		local expected = 1
+		for _, group in ipairs(LobbyWorld.EmoteGroups) do
+			if group.first ~= expected then return false end
+			expected = group.last + 1
+		end
+		return expected == 51
+	end)())
+	check("every emoji is a single plain symbol (no joiners, no variation selectors, no skin tones)", (function()
+		for _, glyph in ipairs(LobbyWorld.Emotes) do
+			for _, code in utf8.codes(glyph) do
+				if code == 0x200D or code == 0xFE0F or (code >= 0x1F3FB and code <= 0x1F3FF) then return false end
+			end
+			if utf8.len(glyph) ~= 1 then return false end
+		end
+		return true
+	end)())
+	local seen, duplicate = {}, false
+	for _, glyph in ipairs(LobbyWorld.Emotes) do
+		if seen[glyph] then duplicate = true end
+		seen[glyph] = true
+	end
+	check("there are no repeated emoji", not duplicate)
+	local emoteView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, nameOf = function() return "x" end, avatarOf = function() return "" end })
+	local frame = { players = { [1] = { x = 0, y = 0, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
+	emoteView:render(frame, 10)
+	local bubble = find(emoteView.container, "EmoteBubble1")
+	check("no emoji is shown until somebody uses one", bubble.Visible == false)
+	check("an unknown position or a player who is not here shows nothing",
+		emoteView:showEmote(1001, 99, 10) == false and emoteView:showEmote(555, 1, 10) == false)
+	check("showEmote finds the disc and sets the symbol", emoteView:showEmote(1001, 3, 10) == true)
+	emoteView:render(frame, 10.1)
+	check("the bubble sits above the disc", bubble.Visible == true and find(bubble, "Emoji").Text == LobbyWorld.Emotes[3])
+	emoteView:render(frame, 10 + LobbyWorld.EmoteSeconds - 0.2)
+	check("it fades out at the end", bubble.Visible == true and bubble.BackgroundTransparency > 0.3)
+	emoteView:render(frame, 10 + LobbyWorld.EmoteSeconds + 0.1)
+	check("and is gone after EmoteSeconds", bubble.Visible == false)
+end
+
 -- Colours: turf floor, brighter match-green court ----------------------------------------------------------------
 local floor, court = find(root, "LobbyFloor").BackgroundColor3, find(root, "PracticeCourt").BackgroundColor3
 check("the plaza floor is warm wood", floor.R > floor.G and floor.G > floor.B)
