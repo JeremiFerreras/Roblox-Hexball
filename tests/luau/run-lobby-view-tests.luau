@@ -98,14 +98,21 @@ check("eight player tokens are prepared", #view.players == 8 and find(root, "Pla
 check("there is something to do and something to look at: treadmill, two statues and bench",
 	find(root, "TreadmillBelt") and find(root, "RonaldoStatuePedestal") and find(root, "MessiStatuePedestal")
 		and find(root, "BenchSeat"))
-check("Ronaldo statue wears Portugal red with the number 7",
-	find(root, "RonaldoStatueShirt") and find(root, "RonaldoStatueCollar")
+check("Ronaldo is a round Portugal-red player disc with green trim and number 7",
+	find(root, "RonaldoStatueDisc") and find(root, "RonaldoStatueDisc").ClipsDescendants == true
+		and find(root, "RonaldoStatueShirtAccent") and find(root, "RonaldoStatueCollar")
 		and find(root, "RonaldoStatueNumber").Text == "7"
-		and find(root, "RonaldoStatueShirt").BackgroundColor3.R > find(root, "RonaldoStatueShirt").BackgroundColor3.B)
-check("Messi statue wears Argentina sky-blue stripes with the number 10",
-	find(root, "MessiStatueShirt") and find(root, "MessiStatueStripeLeft") and find(root, "MessiStatueStripeRight")
+		and find(root, "RonaldoStatueDisc").BackgroundColor3.R > find(root, "RonaldoStatueDisc").BackgroundColor3.B)
+check("Messi is a round Argentina-white player disc with sky-blue stripes and number 10",
+	find(root, "MessiStatueDisc") and find(root, "MessiStatueDisc").ClipsDescendants == true
+		and find(root, "MessiStatueShirtStripe1") and find(root, "MessiStatueShirtStripe2")
 		and find(root, "MessiStatueNumber").Text == "10"
-		and find(root, "MessiStatueStripeLeft").BackgroundColor3.B > find(root, "MessiStatueStripeLeft").BackgroundColor3.R)
+		and find(root, "MessiStatueShirtStripe1").BackgroundColor3.B > find(root, "MessiStatueShirtStripe1").BackgroundColor3.R)
+check("player statues have no faces, limbs, hair or displayed names",
+	find(root, "RonaldoStatueHead") == nil and find(root, "MessiStatueHead") == nil
+		and find(root, "RonaldoStatueHair") == nil and find(root, "MessiStatueHair") == nil
+		and find(root, "RonaldoStatueName") == nil and find(root, "MessiStatueName") == nil
+		and find(root, "RonaldoStatueLeftArm") == nil and find(root, "MessiStatueRightArm") == nil)
 check("every obstacle of the physics world has a drawing at the same place", (function()
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
 		local name = obstacle.player == "ronaldo" and "RonaldoStatuePedestal" or "MessiStatuePedestal"
