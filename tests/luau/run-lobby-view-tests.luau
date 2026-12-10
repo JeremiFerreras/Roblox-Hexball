@@ -98,16 +98,27 @@ check("eight player tokens are prepared", #view.players == 8 and find(root, "Pla
 check("there is something to do and something to look at: treadmill, two statues and bench",
 	find(root, "TreadmillBelt") and find(root, "RonaldoStatuePedestal") and find(root, "MessiStatuePedestal")
 		and find(root, "BenchSeat"))
-check("Ronaldo is a round Portugal-red player disc with green trim and number 7",
+check("Ronaldo is a round Portugal-red player disc with a contained green shirt panel and number 7",
 	find(root, "RonaldoStatueDisc") and find(root, "RonaldoStatueDisc").ClipsDescendants == true
-		and find(root, "RonaldoStatueShirtAccent") and find(root, "RonaldoStatueCollar")
+		and find(root, "RonaldoStatueShirtPattern") and find(root, "RonaldoStatueShirtAccent")
 		and find(root, "RonaldoStatueNumber").Text == "7"
 		and find(root, "RonaldoStatueDisc").BackgroundColor3.R > find(root, "RonaldoStatueDisc").BackgroundColor3.B)
-check("Messi is a round Argentina-white player disc with sky-blue stripes and number 10",
+check("Ronaldo's green shirt panel stays inside the inset shirt pattern",
+	find(root, "RonaldoStatueShirtAccent").Position.ScaleX >= 0.1
+		and find(root, "RonaldoStatueShirtAccent").Position.ScaleY > 0
+		and find(root, "RonaldoStatueShirtAccent").Position.ScaleY + find(root, "RonaldoStatueShirtAccent").Size.ScaleY <= 1)
+check("Messi is a round Argentina-white player disc with centred sky-blue stripes and number 10",
 	find(root, "MessiStatueDisc") and find(root, "MessiStatueDisc").ClipsDescendants == true
-		and find(root, "MessiStatueShirtStripe1") and find(root, "MessiStatueShirtStripe2")
+		and find(root, "MessiStatueShirtPattern") and find(root, "MessiStatueShirtStripe1") and find(root, "MessiStatueShirtStripe2")
 		and find(root, "MessiStatueNumber").Text == "10"
 		and find(root, "MessiStatueShirtStripe1").BackgroundColor3.B > find(root, "MessiStatueShirtStripe1").BackgroundColor3.R)
+check("Messi's Argentina stripes are precisely mirrored around the disc centre",
+	math.abs((find(root, "MessiStatueShirtStripe1").Position.ScaleX
+		+ find(root, "MessiStatueShirtStripe1").Size.ScaleX * 0.5)
+		- (1 - (find(root, "MessiStatueShirtStripe2").Position.ScaleX
+			- (1 - find(root, "MessiStatueShirtStripe2").Size.ScaleX) * 0.5))) < 1e-9
+		and find(root, "MessiStatueShirtStripe1").Position.ScaleY == find(root, "MessiStatueShirtStripe2").Position.ScaleY
+		and find(root, "MessiStatueShirtStripe1").Size.ScaleY == find(root, "MessiStatueShirtStripe2").Size.ScaleY)
 check("player statues have no faces, limbs, hair or displayed names",
 	find(root, "RonaldoStatueHead") == nil and find(root, "MessiStatueHead") == nil
 		and find(root, "RonaldoStatueHair") == nil and find(root, "MessiStatueHair") == nil

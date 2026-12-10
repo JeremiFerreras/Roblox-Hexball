@@ -393,64 +393,71 @@ local function buildFootballStatue(ui, room, obstacle)
 		ApplyStrokeMode = ui.strokeBorder,
 	})
 
+	-- Keep all shirt markings inside a shared inset pattern area. This avoids the strips
+	-- touching the circular rim, and gives both jerseys the same visual alignment grid.
+	local pattern = create(ui, "Frame", shirtDisc, {
+		Name = prefix .. "ShirtPattern",
+		AnchorPoint = ui.vector(0, 0),
+		Position = ui.scale(0.14, 0.14),
+		Size = ui.scale(0.72, 0.72),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 19,
+	})
+	create(ui, "UICorner", pattern, { CornerRadius = ui.circleCorner })
+
 	if obstacle.player == "ronaldo" then
-		-- Portugal: deep red shirt with a green side panel and green collar.
-		create(ui, "Frame", shirtDisc, {
+		-- Portugal: a straight green side panel, inset evenly from top and bottom.
+		create(ui, "Frame", pattern, {
 			Name = prefix .. "ShirtAccent",
 			AnchorPoint = ui.vector(0, 0),
-			Position = ui.scale(0.12, 0),
-			Size = ui.scale(0.25, 1),
-			BackgroundColor3 = rgb(ui, kit.accent),
-			BorderSizePixel = 0,
-			ZIndex = 19,
-		})
-		create(ui, "Frame", shirtDisc, {
-			Name = prefix .. "Collar",
-			AnchorPoint = ui.vector(0.5, 0),
-			Position = ui.scale(0.5, 0.08),
-			Size = ui.scale(0.25, 0.12),
+			Position = ui.scale(0.12, 0.10),
+			Size = ui.scale(0.22, 0.80),
 			BackgroundColor3 = rgb(ui, kit.accent),
 			BorderSizePixel = 0,
 			ZIndex = 20,
 		})
 	else
-		-- Argentina: white shirt with two sky-blue vertical stripes and a dark collar.
-		for index, xOffset in ipairs({ 0.24, 0.66 }) do
-			create(ui, "Frame", shirtDisc, {
+		-- Argentina: the two sky-blue stripes are mirrored around the exact centre line.
+		for index, xOffset in ipairs({ 0.20, 0.68 }) do
+			create(ui, "Frame", pattern, {
 				Name = prefix .. "ShirtStripe" .. index,
 				AnchorPoint = ui.vector(0, 0),
-				Position = ui.scale(xOffset, 0.12),
-				Size = ui.scale(0.12, 0.76),
+				Position = ui.scale(xOffset, 0.10),
+				Size = ui.scale(0.12, 0.80),
 				BackgroundColor3 = rgb(ui, kit.accent),
 				BorderSizePixel = 0,
-				ZIndex = 19,
+				ZIndex = 20,
 			})
 		end
-		create(ui, "Frame", shirtDisc, {
-			Name = prefix .. "Collar",
-			AnchorPoint = ui.vector(0.5, 0),
-			Position = ui.scale(0.5, 0.06),
-			Size = ui.scale(0.24, 0.1),
-			BackgroundColor3 = rgb(ui, { 32, 56, 94 }),
-			BorderSizePixel = 0,
-			ZIndex = 20,
-		})
 	end
+
+	-- Both shirts share a collar centred on x=0.5 and kept clear of the outer edge.
+	create(ui, "Frame", pattern, {
+		Name = prefix .. "Collar",
+		AnchorPoint = ui.vector(0.5, 0),
+		Position = ui.scale(0.5, 0.06),
+		Size = ui.scale(0.24, 0.12),
+		BackgroundColor3 = rgb(ui, obstacle.player == "ronaldo" and kit.accent or { 32, 56, 94 }),
+		BorderSizePixel = 0,
+		ZIndex = 21,
+	})
 
 	create(ui, "TextLabel", shirtDisc, {
 		Name = prefix .. "Number",
 		AnchorPoint = ui.vector(0.5, 0.5),
-		Position = ui.scale(0.52, 0.56),
-		Size = ui.scale(0.82, 0.72),
+		Position = ui.scale(0.5, 0.56),
+		Size = ui.scale(0.78, 0.68),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Text = tostring(obstacle.jersey),
 		TextColor3 = rgb(ui, kit.number),
 		TextStrokeColor3 = rgb(ui, kit.numberStroke),
-		TextStrokeTransparency = 0.12,
+		TextStrokeTransparency = 0.08,
 		TextScaled = true,
 		Font = ui.boldFont,
-		ZIndex = 21,
+		ZIndex = 22,
 	})
 end
 
