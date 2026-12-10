@@ -54,6 +54,8 @@ local MARK_REASSIGN_TICKS = 45
 -- to stand between the ball and the goal, then clear it. Pushing it from the field side is an own goal.
 local OWN_GOAL_DANGER_DEPTH = 135 -- ball this close to our goal line (along the pitch) is in the danger zone
 local ORBIT_MARGIN = 20           -- extra room between the bot's edge and the ball while it walks round
+local ORBIT_MAX_TICKS = 66 -- a walk round the ball that lasts longer than this is given up (1.1 s)
+local ORBIT_BLOCK_TICKS = 50 -- ...and the bot clears the ball safely for this long instead
 local ORBIT_MAX_STEP = 0.95       -- radians of the ring walked ahead of the bot at each decision
 
 -- Team shape: stable positional roles with contextual, slow formation changes.
@@ -118,6 +120,9 @@ local ZONE_ATTACK_RADIUS = 48
 local ZONE_DEFEND_RADIUS = 34
 local ZONE_STAY_ADVANTAGE = 8
 local PASS_FLIGHT_LIMIT = 96
+-- A human who stands still next to a still ball stops being a reason for the bots to wait.
+local HUMAN_IDLE_TICKS = 45          -- no longer takes first-contest priority after 0.75 s
+local HUMAN_IDLE_CARRIER_TICKS = 75  -- no longer holds possession after 1.25 s
 
 -- Zones instead of points. The planned point is only the CENTRE of an elliptical zone
 -- (rx along the attack axis, ry across the pitch) that glides with the play (see SUBROLE_ZONE).
@@ -417,6 +422,7 @@ function BotAI:Reset()
 	self.nextTeamThink = 0
 	self.thinkSeed = 9176
 	self.possessionMemory = nil
+	self.humanIdle = nil
 	self.teamState = { red = {}, blue = {} }
 end
 
@@ -691,6 +697,22 @@ function BotAI:prepareFrame(frame)
 		end
 	elseif memoryValid then
 		carrier = remembered
+	end
+
+	-- A human who stands still with a still ball does not hold possession forever.
+	if carrier and not carrier.isBot then
+		local still = dist(carrier.vx or 0, carrier.vy or 0) < 0.3
+			and dist(frame.ball.vx or 0, frame.ball.vy or 0) < 0.6
+		local idle = self.humanIdle
+		if not still then
+			self.humanIdle = nil
+		elseif idle == nil or idle.slot ~= carrier.slot then
+			self.humanIdle = { slot = carrier.slot, since = frame.tick }
+		elseif frame.tick - idle.since >= HUMAN_IDLE_CARRIER_TICKS then
+			carrier = nil
+		end
+	elseif frame.phase ~= "playing" or currentCarrier == nil or currentCarrier.isBot then
+		self.humanIdle = nil
 	end
 
 	if carrier then
@@ -1598,7 +1620,16 @@ function BotAI:teamPlan(frame, team, attack)
 		local velocityTowardBall = vx * ux + vy * uy
 		local alreadyContesting = initialDistance <= CONTROL_RADIUS + 16
 		local movingIntoContest = speed >= 0.55 and velocityTowardBall >= 0.35
-		local hasIntent = alreadyContesting or movingIntoContest
+		-- A human standing still next to a still ball is not about to play it forever.
+		sticky.humanStill = sticky.humanStill or {}
+		local ballIsStill = dist(frame.ball.vx or 0, frame.ball.vy or 0) < 0.6
+		if speed < 0.3 and ballIsStill then
+			sticky.humanStill[human.slot] = sticky.humanStill[human.slot] or frame.tick
+		else
+			sticky.humanStill[human.slot] = nil
+		end
+		local stillTicks = sticky.humanStill[human.slot] and frame.tick - sticky.humanStill[human.slot] or 0
+		local hasIntent = (alreadyContesting or movingIntoContest) and stillTicks < HUMAN_IDLE_TICKS
 		if hasIntent and initialDistance <= PRESSURE_RADIUS + 25 then
 			if eta < humanBestEta - 1e-4
 				or (math.abs(eta - humanBestEta) <= 1e-4 and initialDistance < humanBestDistance) then
@@ -1948,14 +1979,17 @@ function BotAI:approachBall(frame, me, bot, targetX, targetY, mode)
 	local alreadyTravelling = forward > 2 and ballSpeed > 3.5
 		and ((ball.vx or 0) * ux + (ball.vy or 0) * uy) > 2.8
 
+	-- The longer the bot has been trying to line up, the more tolerant the kicking cone becomes.
+	local patience = clamp((frame.tick - (bot.chaseStart or frame.tick)) / FRUSTRATION_TICKS, 0, 1)
+	local slack = 1 + patience * 0.75
 	local aligned
 	if charging then
 		-- A tackle may touch the ball immediately, but not send it back towards our own goal.
 		aligned = gap > 1e-6 and (dx * attackDir) >= -0.3 * gap
 	elseif contested then
-		aligned = forward > 6 and lateral <= forward * 0.6
+		aligned = forward > 6 and lateral <= forward * 0.6 * slack
 	else
-		aligned = forward > 10 and lateral <= math.max(7, forward * 0.32)
+		aligned = forward > 10 and lateral <= math.max(7, forward * 0.32) * slack
 	end
 
 	local observedTick = frame.observationTick or frame.tick
@@ -2404,19 +2438,18 @@ function BotAI:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
 		end
 	end
 
-	return {
-		x = clamp(ball.x + attack * 125, -FIELD_X + 20, FIELD_X - 20),
-		y = clamp(ball.y + bestSide * 52, -FIELD_Y + 30, FIELD_Y - 30),
-		side = bestSide,
-	}
+	local targetX = clamp(ball.x + attack * 125, -FIELD_X + 20, FIELD_X - 20)
+	local targetY = clamp(ball.y + bestSide * 52, -FIELD_Y + 30, FIELD_Y - 30)
+	if (targetX - ball.x) * attack < 24 then
+		-- There is no room ahead at the end line: cut across the goal face instead of circling backwards.
+		targetX = clamp(ball.x + attack * 24, -self.playerBoundX, self.playerBoundX)
+		targetY = clamp(ball.y - (ball.y >= 0 and 1 or -1) * 70, -FIELD_Y + 30, FIELD_Y - 30)
+	end
+	return { x = targetX, y = targetY, side = bestSide }
 end
 
 function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local ball = frame.ball
-	local guard = self:ownGoalGuard(frame, me, bot, attack, { opponents = opponents }, true)
-	if guard then
-		return guard
-	end
 	local goalX = attack == 1 and self.profile.Goals.rightX or self.profile.Goals.leftX
 	local goalDistance = math.abs(goalX - ball.x)
 	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents, bot)
@@ -2505,23 +2538,37 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	end
 
 	intent = bot.attackIntent
+
+	-- Where does this carrier really want to send the ball?
+	local aimX, aimY, aimMode
 	if intent and intent.kind == "pass" then
 		local receiver = frame.players[intent.receiverSlot]
 		if receiver and receiver.team == me.team then
 			local targetX = clamp(intent.targetX or receiver.x, -self.playerBoundX, self.playerBoundX)
 			local targetY = clamp(intent.targetY or receiver.y, -self.playerBoundY, self.playerBoundY)
-			return self:approachBall(frame, me, bot,
-				targetX + (intent.noiseX or 0), targetY + (intent.noiseY or 0))
+			aimX, aimY = targetX + (intent.noiseX or 0), targetY + (intent.noiseY or 0)
 		end
 	end
-
-	if intent and intent.kind == "shot" then
-		return self:approachBall(frame, me, bot, shotGoalX, intent.y or shotY)
+	if aimX == nil and intent and intent.kind == "shot" then
+		aimX, aimY = shotGoalX, intent.y or shotY
+	end
+	if aimX == nil then
+		local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, intent and intent.side or nil)
+		aimX, aimY, aimMode = dribble.x, dribble.y, "carry"
 	end
 
-	local preferredSide = intent and intent.side or nil
-	local dribble = self:dribbleTarget(frame, me, bot, attack, opponents, preferredSide)
-	return self:approachBall(frame, me, bot, dribble.x, dribble.y, "carry")
+	-- In front of our own goal never play the ball backwards: clear it forward instead.
+	local ownGoalX = attack == 1 and self.profile.Goals.leftX or self.profile.Goals.rightX
+	if (ball.x - ownGoalX) * attack <= OWN_GOAL_DANGER_DEPTH and (aimX - ball.x) * attack < 0 then
+		aimX, aimY = self:clearanceTarget(frame, attack, opponents)
+		aimMode = nil
+	end
+
+	local guard = self:ownGoalGuard(frame, me, bot, attack, { opponents = opponents }, true, aimX, aimY)
+	if guard then
+		return guard
+	end
+	return self:approachBall(frame, me, bot, aimX, aimY, aimMode)
 end
 
 function BotAI:pressTarget(frame, me, bot, attack, carrier)
@@ -2543,31 +2590,49 @@ function BotAI:pressTarget(frame, me, bot, attack, carrier)
 	return frame.ball
 end
 
--- Own-goal guard. Returns an input when the ball is in the danger zone in front of our goal and the bot is not
--- yet on the goal side of it, walking along a ring around the ball towards the spot behind it (the side of the
--- goal) so that the body never drives the ball towards our goal. With `orbitOnly` it returns nil once the bot is
--- behind the ball (the caller keeps its own plan: pass, shot...); otherwise it then clears the ball.
-function BotAI:ownGoalGuard(frame, me, bot, attack, plan, orbitOnly)
+-- Own-goal guard. In our danger zone, get behind the ball relative to the direction the bot really wants
+-- to play it. If that approach keeps failing, stop orbiting and clear the ball safely for a short period.
+-- aimX / aimY are optional; loose-ball callers keep the traditional clearance direction.
+function BotAI:ownGoalGuard(frame, me, bot, attack, plan, orbitOnly, aimX, aimY)
 	local ball = frame.ball
 	local goals = self.profile.Goals
 	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
 	local ballDepth = (ball.x - ownGoalX) * attack
 	if ballDepth > OWN_GOAL_DANGER_DEPTH then
-		bot.orbitDir = nil
+		bot.orbitDir, bot.orbitSince = nil, nil
 		return nil
 	end
+
 	local clearX, clearY = self:clearanceTarget(frame, attack, plan and plan.opponents or {})
-	local ux, uy = unit(clearX - ball.x, clearY - ball.y)
+	-- The walk round the ball kept failing: take it out safely instead of walking round it again.
+	if frame.tick < (bot.orbitBlockedUntil or 0) then
+		return self:approachBall(frame, me, bot, clearX, clearY, "tackle")
+	end
+
+	local targetX, targetY = clearX, clearY
+	if aimX ~= nil and aimY ~= nil and (aimX - ball.x) * attack >= 0 then
+		targetX, targetY = aimX, aimY
+	end
+	local ux, uy = unit(targetX - ball.x, targetY - ball.y)
 	local sum = me.radius + ball.radius
 	local dx, dy = ball.x - me.x, ball.y - me.y
 	local forward = dx * ux + dy * uy
 	local lateral = math.abs(dx * uy - dy * ux)
 	if forward > sum * 0.8 and lateral <= math.max(10, forward * 0.45) then
-		bot.orbitDir = nil
+		bot.orbitDir, bot.orbitSince = nil, nil
 		if orbitOnly then
 			return nil
 		end
-		return self:approachBall(frame, me, bot, clearX, clearY)
+		return self:approachBall(frame, me, bot, targetX, targetY)
+	end
+
+	if bot.orbitSince == nil or frame.tick - (bot.orbitTick or -100) > 12 then
+		bot.orbitSince = frame.tick
+	end
+	if frame.tick - bot.orbitSince > ORBIT_MAX_TICKS then
+		bot.orbitSince, bot.orbitDir = nil, nil
+		bot.orbitBlockedUntil = frame.tick + ORBIT_BLOCK_TICKS
+		return self:approachBall(frame, me, bot, clearX, clearY, "tackle")
 	end
 
 	local ring = sum + ORBIT_MARGIN
@@ -2578,7 +2643,9 @@ function BotAI:ownGoalGuard(frame, me, bot, attack, plan, orbitOnly)
 		-- Right in front of the ball: pick a side once and keep it, so the bot cannot flip while walking round.
 		if bot.orbitDir == nil or frame.tick - (bot.orbitTick or -100) > 40 then
 			bot.orbitDir = ball.y > 0 and -1 or 1
-			if attack == -1 then bot.orbitDir = -bot.orbitDir end
+			if attack == -1 then
+				bot.orbitDir = -bot.orbitDir
+			end
 		end
 		delta = bot.orbitDir * math.max(math.abs(delta), 2.5)
 	else
@@ -2595,7 +2662,6 @@ function BotAI:ownGoalGuard(frame, me, bot, attack, plan, orbitOnly)
 	local x, y = self:steer(me, waypoint, bot, frame.tick)
 	return { x = x, y = y, kick = false }
 end
-
 function BotAI:looseBallPlay(frame, me, bot, attack, plan)
 	local guard = self:ownGoalGuard(frame, me, bot, attack, plan, false)
 	if guard then
@@ -2637,7 +2703,18 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	local loose = carrier == nil
 		or dist(ball.x - carrier.x, ball.y - carrier.y) > carrier.radius + ball.radius + 12
 	local ready = tick >= (bot.tackleUntil or 0)
-	local reason = loose or ownDepth < DANGER_DEPTH or tick - bot.markSince >= bot.markPatience
+	-- A carrier with a still ball is not going anywhere: do not wait the full marking patience.
+	local carrierStill = carrier ~= nil
+		and dist(carrier.vx or 0, carrier.vy or 0) < 0.35
+		and dist(ball.vx or 0, ball.vy or 0) < 0.6
+	if carrierStill then
+		bot.stillSince = bot.stillSince or tick
+	else
+		bot.stillSince = nil
+	end
+	local idleCarrier = bot.stillSince ~= nil and tick - bot.stillSince >= 45
+	local reason = loose or ownDepth < DANGER_DEPTH or idleCarrier
+		or tick - bot.markSince >= bot.markPatience
 	local engaged
 	if wasEngaged then
 		engaged = gap <= reach + ENGAGE_EXIT and tick - (bot.engagedSince or tick) < LUNGE_MAX_TICKS
@@ -2649,7 +2726,7 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	end
 	if wasEngaged and not engaged then
 		-- The duel is over (won, lost or given up): back off and start counting patience again.
-		bot.tackleUntil = tick + TACKLE_COOLDOWN
+		bot.tackleUntil = tick + (idleCarrier and 30 or TACKLE_COOLDOWN)
 		bot.markSince = nil
 	end
 	bot.engaged = engaged
@@ -2911,6 +2988,7 @@ function BotAI:decide(frame, bot)
 	end
 	if not isPresser then
 		bot.markSince = nil
+		bot.stillSince = nil
 	end
 	local pendingPass = bot.attackIntent and bot.attackIntent.kind == "pass"
 		and frame.tick <= (bot.attackIntentUntil or 0)
@@ -3169,6 +3247,22 @@ function BotAI:applyMicroFlick(bot, tick, input)
 	bot.nextFlick = tick + duration + gap[1] + math.floor(self:random(bot) * (gap[2] - gap[1]))
 	input.x, input.y = vx, vy
 end
+-- Read-only snapshot of what a bot is doing and why.
+function BotAI:describe(slot)
+	local bot = self.bots[slot]
+	if not bot then
+		return nil
+	end
+	return {
+		role = bot.role, teamRole = bot.teamRole, subRole = bot.subRole, formation = bot.formation,
+		intent = bot.attackIntent and bot.attackIntent.kind or nil,
+		engaged = bot.engaged, swingSide = bot.swingSide, chargeUntil = bot.chargeUntil,
+		orbitDir = bot.orbitDir, orbitSince = bot.orbitSince, orbitBlockedUntil = bot.orbitBlockedUntil,
+		rivalGap = bot.rivalGap, ballGap = bot.ballGap,
+		humanPriority = self.teamState[bot.team] and self.teamState[bot.team].humanPriority or nil,
+	}
+end
+
 function BotAI:Step(state, tick, match, result)
 	-- The match session supplies one scratch map per session. Reusing it avoids
 	-- allocating a new result table every fixed simulation tick.
