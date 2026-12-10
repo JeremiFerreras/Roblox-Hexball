@@ -1246,7 +1246,7 @@ do
 	local ai = newAI({ useKeeper = false })
 	ai:AddBot(1, "red", -1)
 	local bot = ai.bots[1]
-	local me = disc(1, "red", -326, 0, true)
+	local me = disc(1, "red", -326, 11, true)
 	local moved = 0
 	for step = 0, 5 do
 		local g = frame({
