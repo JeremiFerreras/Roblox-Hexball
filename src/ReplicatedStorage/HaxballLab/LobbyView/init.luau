@@ -344,16 +344,76 @@ local function buildTreadmill(ui, room)
 	return belt
 end
 
--- A football-player statue on a pedestal and a bench: just enough to look at, nothing lying around.
+-- Two national-team football statues on individual pedestals. The room is drawn from above,
+-- so each figure uses a compact, front-facing kit silhouette with its shirt colours and number.
+local STATUE_KIT = {
+	ronaldo = {
+		name = "RONALDO",
+		shirt = { 185, 34, 47 },
+		shirtShade = { 137, 23, 36 },
+		accent = { 0, 105, 69 },
+		number = { 255, 255, 244 },
+		shorts = { 28, 39, 61 },
+	},
+	messi = {
+		name = "MESSI",
+		shirt = { 247, 247, 239 },
+		shirtShade = { 32, 56, 94 },
+		accent = { 111, 174, 220 },
+		number = { 31, 53, 89 },
+		shorts = { 30, 47, 78 },
+	},
+}
+local STATUE_SKIN = { 205, 157, 124 }
+local STATUE_HAIR = { 38, 31, 28 }
+local STATUE_SHOE = { 37, 38, 42 }
+
+local function buildFootballStatue(ui, room, obstacle)
+	local x, y, r = obstacle.x, obstacle.y, obstacle.radius
+	local kit = STATUE_KIT[obstacle.player]
+	if not kit then return end
+	local prefix = obstacle.player == "ronaldo" and "RonaldoStatue" or "MessiStatue"
+	disc(ui, room, prefix .. "Shadow", x + 3, y - 4, r, PLAZA.shadow, 14, { transparency = 0.68 })
+	disc(ui, room, prefix .. "Pedestal", x, y, r, PLAZA.pedestal, 15, { stroke = PITCH.rim, strokeWidth = 2 })
+	disc(ui, room, prefix .. "Ring", x, y, r - 5, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.4 })
+
+	-- Boots and shorts sit on the front edge of the plinth.
+	rect(ui, room, prefix .. "LeftBoot", x - 7, y - 17, x - 1, y - 13, STATUE_SHOE, 17, { corner = 0.35 })
+	rect(ui, room, prefix .. "RightBoot", x + 1, y - 17, x + 7, y - 13, STATUE_SHOE, 17, { corner = 0.35 })
+	rect(ui, room, prefix .. "Shorts", x - 7, y - 13, x + 7, y - 3, kit.shorts, 18, { corner = 0.18 })
+	rect(ui, room, prefix .. "LeftLeg", x - 5, y - 17, x - 2, y - 11, STATUE_SKIN, 18, { corner = 0.3 })
+	rect(ui, room, prefix .. "RightLeg", x + 2, y - 17, x + 5, y - 11, STATUE_SKIN, 18, { corner = 0.3 })
+
+	-- Arms, torso and shoulders are separate shapes so the shirt reads as a football kit.
+	rect(ui, room, prefix .. "LeftArm", x - 12, y - 1, x - 8, y + 10, STATUE_SKIN, 18, { corner = 0.45 })
+	rect(ui, room, prefix .. "RightArm", x + 8, y - 1, x + 12, y + 10, STATUE_SKIN, 18, { corner = 0.45 })
+	rect(ui, room, prefix .. "Shirt", x - 8, y - 4, x + 8, y + 11, kit.shirt, 19, {
+		corner = 0.18, stroke = PITCH.rim, strokeWidth = 0.8,
+	})
+	if obstacle.player == "ronaldo" then
+		-- Portugal's red home shirt with the green collar and sleeve trim.
+		rect(ui, room, prefix .. "Collar", x - 3, y + 8, x + 3, y + 11, kit.accent, 20, { corner = 0.25 })
+		rect(ui, room, prefix .. "LeftCuff", x - 12, y + 7, x - 8, y + 9, kit.accent, 19, { corner = 0.2 })
+		rect(ui, room, prefix .. "RightCuff", x + 8, y + 7, x + 12, y + 9, kit.accent, 19, { corner = 0.2 })
+	else
+		-- Argentina's white shirt has two sky-blue vertical stripes and a navy collar.
+		rect(ui, room, prefix .. "StripeLeft", x - 5, y - 3, x - 2, y + 8, kit.accent, 20)
+		rect(ui, room, prefix .. "StripeRight", x + 2, y - 3, x + 5, y + 8, kit.accent, 20)
+		rect(ui, room, prefix .. "Collar", x - 3, y + 8, x + 3, y + 11, kit.shirtShade, 21, { corner = 0.25 })
+	end
+	text(ui, room, prefix .. "Number", tostring(obstacle.jersey), x - 5, y + 1, x + 5, y + 8,
+		kit.number, 22, kit.shirtShade)
+
+	-- Small sculpted head and hair make the two displays read as player statues, not shirt badges.
+	disc(ui, room, prefix .. "Head", x, y + 16, 5.2, STATUE_SKIN, 19, { stroke = PITCH.rim, strokeWidth = 0.8 })
+	disc(ui, room, prefix .. "Hair", x, y + 19, 5.1, STATUE_HAIR, 20)
+	text(ui, room, prefix .. "Name", kit.name, x - 25, y - 25, x + 25, y - 19, PLAZA.marking, 21, PLAZA.paper)
+end
+
 local function buildProps(ui, room)
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
 		if obstacle.kind == "statue" then
-			local x, y, r = obstacle.x, obstacle.y, obstacle.radius
-			disc(ui, room, "StatueShadow", x + 3, y - 4, r, PLAZA.shadow, 14, { transparency = 0.68 })
-			disc(ui, room, "StatuePedestal", x, y, r, PLAZA.pedestal, 15, { stroke = PITCH.rim, strokeWidth = 2 })
-			disc(ui, room, "StatueRing", x, y, r - 5, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.4 })
-			disc(ui, room, "StatueBody", x, y, 11, PLAZA.gold, 17, { stroke = PITCH.rim, strokeWidth = 1.4 })
-			text(ui, room, "StatueNumber", "10", x - 9, y - 6, x + 9, y + 6, PITCH.ink, 18, PLAZA.gold)
+			buildFootballStatue(ui, room, obstacle)
 		end
 	end
 

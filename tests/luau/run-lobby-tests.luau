@@ -335,7 +335,10 @@ do
 	check("obstacles leave a lane for players on every side", obstaclesOk)
 	check("a player disc can always pass between two obstacles", obstaclesApart)
 	check("obstacles never sit on a waiting spot, the belt or the court", obstaclesClear)
-	check("there is one statue and nothing else in the way", #LobbyWorld.Obstacles == 1 and LobbyWorld.Obstacles[1].kind == "statue")
+	check("Ronaldo and Messi have separate fixed statue obstacles", #LobbyWorld.Obstacles == 2
+	and LobbyWorld.Obstacles[1].player == "ronaldo" and LobbyWorld.Obstacles[1].team == "portugal"
+	and LobbyWorld.Obstacles[1].jersey == 7 and LobbyWorld.Obstacles[2].player == "messi"
+	and LobbyWorld.Obstacles[2].team == "argentina" and LobbyWorld.Obstacles[2].jersey == 10)
 
 	local obstacleWorld, obstacleInfo = LobbyWorld.newWorld(Core, Profile)
 	local first = obstacleWorld.discs[1 + LobbyWorld.PlayerCount + 1]

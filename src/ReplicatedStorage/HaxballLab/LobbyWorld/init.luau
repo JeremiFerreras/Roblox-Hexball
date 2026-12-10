@@ -107,7 +107,8 @@ end
 -- A single fixed obstacle: the player statue on its pedestal. It is a disc with no mass, added after the
 -- players, so slot order never changes.
 LobbyWorld.Obstacles = {
-	{ id = "lobby:statue", kind = "statue", x = -10, y = 135, radius = 22 },
+	{ id = "lobby:statue:ronaldo", kind = "statue", player = "ronaldo", team = "portugal", jersey = 7, x = -88, y = 135, radius = 22 },
+	{ id = "lobby:statue:messi", kind = "statue", player = "messi", team = "argentina", jersey = 10, x = 12, y = 135, radius = 22 },
 }
 
 LobbyWorld.BallSpawn = { x = LobbyWorld.Court.centerX, y = LobbyWorld.Court.centerY }

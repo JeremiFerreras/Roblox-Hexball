@@ -95,12 +95,20 @@ check("the plaza is a wooden floor with a court, and nothing lying around on it"
 		and not find(root, "LooseBall1") and not find(root, "LadderRung1") and not find(root, "TargetRing1") and not find(root, "Cone1")
 		and not find(root, "WelcomeCircle") and not find(root, "AdTop1") and not find(root, "BallCart") and not find(root, "TrophyCase"))
 check("eight player tokens are prepared", #view.players == 8 and find(root, "Player8") ~= nil)
-check("there is something to do and something to look at: treadmill, statue and bench",
-	find(root, "TreadmillBelt") and find(root, "StatuePedestal")
+check("there is something to do and something to look at: treadmill, two statues and bench",
+	find(root, "TreadmillBelt") and find(root, "RonaldoStatuePedestal") and find(root, "MessiStatuePedestal")
 		and find(root, "BenchSeat"))
+check("Ronaldo statue wears Portugal red with the number 7",
+	find(root, "RonaldoStatueShirt") and find(root, "RonaldoStatueCollar")
+		and find(root, "RonaldoStatueNumber").Text == "7"
+		and find(root, "RonaldoStatueShirt").BackgroundColor3.R > find(root, "RonaldoStatueShirt").BackgroundColor3.B)
+check("Messi statue wears Argentina sky-blue stripes with the number 10",
+	find(root, "MessiStatueShirt") and find(root, "MessiStatueStripeLeft") and find(root, "MessiStatueStripeRight")
+		and find(root, "MessiStatueNumber").Text == "10"
+		and find(root, "MessiStatueStripeLeft").BackgroundColor3.B > find(root, "MessiStatueStripeLeft").BackgroundColor3.R)
 check("every obstacle of the physics world has a drawing at the same place", (function()
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
-		local name = "StatuePedestal"
+		local name = obstacle.player == "ronaldo" and "RonaldoStatuePedestal" or "MessiStatuePedestal"
 		local node = find(root, name)
 		if not node or math.abs(node.Position.ScaleX - (obstacle.x + LobbyWorld.Room.halfWidth) / ROOM_W) > 1e-9
 			or math.abs(node.Position.ScaleY - (LobbyWorld.Room.halfHeight - obstacle.y) / ROOM_H) > 1e-9 then
