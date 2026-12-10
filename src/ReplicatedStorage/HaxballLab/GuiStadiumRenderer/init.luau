@@ -590,11 +590,17 @@ function Renderer.getAncestorUIScale(guiObject)
     local total = 1
     local current = guiObject
     while current do
-        for _, child in ipairs(current:GetChildren()) do
-            if child:IsA("UIScale") then
-                local value = child.Scale
-                if type(value) == "number" and value == value and value > 0 and math.abs(value) < 1e6 then
-                    total *= value
+        -- Production callers pass Roblox Instances. Headless renderer tests may supply
+        -- lightweight table stand-ins without the Instance:GetChildren API.
+        local getChildren = current.GetChildren
+        if type(getChildren) == "function" then
+            for _, child in ipairs(getChildren(current)) do
+                local isA = child.IsA
+                if type(isA) == "function" and isA(child, "UIScale") then
+                    local value = child.Scale
+                    if type(value) == "number" and value == value and value > 0 and math.abs(value) < 1e6 then
+                        total *= value
+                    end
                 end
             end
         end
