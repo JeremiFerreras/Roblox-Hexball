@@ -90,13 +90,14 @@ check("the view mounts one container in the host", #host.Children == 1 and root.
 check("the room is one frame placed inside the container (that is the camera)", view.room ~= nil and view.room.Parent == root)
 check("floor, court and both goals exist",
 	find(root, "LobbyFloor") and find(root, "PracticeCourt") and find(root, "GoalL") and find(root, "GoalR"))
-check("the plaza has a welcome circle and a court sign, and nothing lying around on the floor",
-	find(root, "WelcomeCircle") and find(root, "CourtSign").Text == "CANCHA DE PRACTICA"
-		and not find(root, "LooseBall1") and not find(root, "LadderRung1") and not find(root, "TargetRing1") and not find(root, "Cone1"))
+check("the plaza is a wooden floor with a court, and nothing lying around on it",
+	find(root, "LobbyFloor") and find(root, "Board1") and find(root, "PracticeCourt")
+		and not find(root, "LooseBall1") and not find(root, "LadderRung1") and not find(root, "TargetRing1") and not find(root, "Cone1")
+		and not find(root, "WelcomeCircle") and not find(root, "AdTop1") and not find(root, "BallCart") and not find(root, "TrophyCase"))
 check("eight player tokens are prepared", #view.players == 8 and find(root, "Player8") ~= nil)
-check("there is something to do and something to look at: treadmill, statue, bench, ball cart, trophy",
+check("there is something to do and something to look at: treadmill, statue and bench",
 	find(root, "TreadmillBelt") and find(root, "StatuePedestal")
-		and find(root, "BenchSeat") and find(root, "BallCart") and find(root, "TrophyCase"))
+		and find(root, "BenchSeat"))
 check("every obstacle of the physics world has a drawing at the same place", (function()
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
 		local name = "StatuePedestal"
@@ -113,8 +114,8 @@ check("the old header band and team plates are gone",
 
 -- Colours: turf floor, brighter match-green court ----------------------------------------------------------------
 local floor, court = find(root, "LobbyFloor").BackgroundColor3, find(root, "PracticeCourt").BackgroundColor3
-check("the plaza floor is turf green", floor.G > floor.R and floor.G > floor.B)
-check("the practice court is a lighter green than the plaza", court.G > floor.G and court.G > court.R + 20 and court.G > court.B + 20)
+check("the plaza floor is warm wood", floor.R > floor.G and floor.G > floor.B)
+check("the practice court is the green focal point on the wood", court.G > court.R + 20 and court.G > court.B + 20)
 local courtSize = find(root, "PracticeCourt").Size
 check("the court is a small part of the room", courtSize.ScaleX * courtSize.ScaleY < 0.1)
 
@@ -137,7 +138,7 @@ view:setBeltLevel(99)
 check("an out of range level is clamped", view.beltLevel == 10)
 view:setBeltLevel(0)
 check("and so is zero", view.beltLevel == 1)
-check("the sign explains the keys", find(root, "TreadmillKeys").Text == "E: MAS RAPIDO   Q: MAS LENTO")
+check("the keys hint is there for whoever runs on the belt", find(root, "TreadmillKeys").Text == "E: MAS RAPIDO   Q: MAS LENTO")
 
 -- Rendering -------------------------------------------------------------------------------------------------------
 local function frameWith(ownerSlots, ball, goal)
@@ -221,7 +222,7 @@ check("a removed cosmetic disappears", partsOn(cosmeticView.players[2]) == 0)
 local SCREEN_W, SCREEN_H = 1280, 720
 local ppu = SCREEN_H / LobbyView.HEIGHT -- pixels per world unit
 check("the lobby shows a window of the room (not all of it) and never more than the whole match pitch",
-	LobbyView.HEIGHT < LobbyWorld.Room.halfHeight * 2 and LobbyView.HEIGHT <= 300)
+	LobbyView.HEIGHT < LobbyWorld.Room.halfHeight * 2 and LobbyView.HEIGHT <= 340)
 local function edgeFrame(x, y)
 	return { players = { [1] = { x = x, y = y, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
 end
@@ -229,10 +230,10 @@ local cam = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWo
 cam:setLocalSlot(1)
 local walk = LobbyWorld.Walk
 cam:render(edgeFrame(0, 0), 0)
-check("the room is drawn larger than the screen, so the camera has room to move", cam.room.Size.X > SCREEN_W * 1.5 and cam.room.Size.Y > SCREEN_H * 1.5)
+check("the room is drawn larger than the screen, so the camera has room to move", cam.room.Size.X > SCREEN_W * 1.25 and cam.room.Size.Y > SCREEN_H * 1.25)
 check("one world unit is the same number of pixels in both axes",
 	math.abs(cam.room.Size.X / ROOM_W - cam.room.Size.Y / ROOM_H) < 1e-9 and math.abs(cam.room.Size.Y / ROOM_H - ppu) < 1e-9)
-check("a disc is drawn at least 70 pixels wide on a 720p screen", LobbyWorld.PlayerCount > 0 and 30 * ppu >= 70)
+check("a disc is drawn at least 60 pixels wide on a 720p screen", LobbyWorld.PlayerCount > 0 and 30 * ppu >= 60)
 -- The local disc sits in the middle of the screen.
 cam:render(edgeFrame(100, -100), 0.016)
 for step = 1, 200 do
