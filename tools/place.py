@@ -50,14 +50,31 @@ def export(source):
     write(ROOT/'docs/inventory.json',{'instances':sum(counts.values()),'classes':dict(sorted(counts.items())),'scripts':scripts,'referents':refs})
     print(f'Exported {sum(counts.values())} instances, {len(scripts)} scripts')
 def build(output):
+    def validate_layout(data, label):
+        layout = data.get('layout', [])
+        fields = data.get('fields', [])
+        children = data.get('children', [])
+        child_slots = sum(bool(value) for value in layout)
+        field_slots = len(layout) - child_slots
+        if child_slots != len(children) or field_slots != len(fields):
+            raise ValueError(
+                f"{label}: invalid instance layout "
+                f"(layout has {field_slots} field slots/{child_slots} child slots; "
+                f"manifest has {len(fields)} fields/{len(children)} children)"
+            )
+
     def node(path):
-        folder=ROOT/'src'/path; d=json.loads((folder/'instance.json').read_text()); e=ET.Element('Item',d['attributes'])
+        folder=ROOT/'src'/path; d=json.loads((folder/'instance.json').read_text())
+        validate_layout(d, str(folder.relative_to(ROOT)))
+        e=ET.Element('Item',d['attributes'])
         for field in d['fields']:
             for prop in field.get('children',[]):
                 if 'sourceFile' in prop: prop['text']=(folder/prop.pop('sourceFile')).read_text(encoding='utf-8')
             e.append(decode(field))
         items=iter(node(c) for c in d['children']); fields=iter(list(e)); e[:]=[next(items) if is_item else next(fields) for is_item in d['layout']]; return e
-    d=json.loads((ROOT/'src/place.json').read_text()); root=ET.Element('roblox',d['attributes'])
+    d=json.loads((ROOT/'src/place.json').read_text())
+    validate_layout(d, "src/place.json")
+    root=ET.Element('roblox',d['attributes'])
     fields=iter(decode(f) for f in d['fields']); items=iter(node(c) for c in d['children']); root.extend(next(items) if is_item else next(fields) for is_item in d['layout'])
     pathlib.Path(output).parent.mkdir(parents=True,exist_ok=True)
     ET.ElementTree(root).write(output,encoding='utf-8',xml_declaration=True)
