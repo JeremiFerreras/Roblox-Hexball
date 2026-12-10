@@ -32,6 +32,14 @@ check("stadium bounds retain 840x400 logical units", scene.width == 840 and scen
 do
     local base = Renderer.fitBoundsScale(840, 400, scene.bounds)
     local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.94)
+    local originX, originY = Renderer.worldToViewport(0, 0, { width = 840, height = 400, scale = shopFit })
+    check("static stadium origin is exactly the viewport centre", near(originX, 420) and near(originY, 200))
+    local leftGoalX = Renderer.worldToViewport(scene.bounds.minX, 0,
+        { width = 840, height = 400, scale = shopFit })
+    local rightGoalX = Renderer.worldToViewport(scene.bounds.maxX, 0,
+        { width = 840, height = 400, scale = shopFit })
+    check("both ends of the stadium are symmetrically placed around the viewport centre",
+        near(leftGoalX + rightGoalX, 840))
     local horizontalInset = (840 - (scene.bounds.maxX - scene.bounds.minX) * shopFit) * 0.5 / 840
     local verticalInset = (400 - (scene.bounds.maxY - scene.bounds.minY) * shopFit) * 0.5 / 400
     check("shop showcase uses a 94% fit with a small 3% safety margin", near(shopFit, base * 0.94))
@@ -48,10 +56,15 @@ do
     for _, viewport in ipairs(viewports) do
         local width, height = viewport[1], viewport[2]
         local scale = Renderer.fitBoundsScale(width, height, scene.bounds, 0.94)
-        local drawnWidth = (scene.bounds.maxX - scene.bounds.minX) * scale
-        local drawnHeight = (scene.bounds.maxY - scene.bounds.minY) * scale
+        local layout = { width = width, height = height, scale = scale }
+        local drawnLeftX = Renderer.worldToViewport(scene.bounds.minX, 0, layout)
+        local drawnRightX = Renderer.worldToViewport(scene.bounds.maxX, 0, layout)
+        local drawnTopY = Renderer.worldToViewport(0, scene.bounds.maxY, layout)
+        local drawnBottomY = Renderer.worldToViewport(0, scene.bounds.minY, layout)
         check(string.format("showcase fits both goals at %dx%d", width, height),
-            drawnWidth <= width and drawnHeight <= height)
+            drawnLeftX >= 0 and drawnRightX <= width and drawnTopY >= 0 and drawnBottomY <= height)
+        check(string.format("showcase remains centred at %dx%d", width, height),
+            near((drawnLeftX + drawnRightX) * 0.5, width * 0.5))
     end
 
     local geometryInsideBounds = true

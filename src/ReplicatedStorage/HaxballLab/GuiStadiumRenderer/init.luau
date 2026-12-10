@@ -254,16 +254,16 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ZIndex = 5,
     })
 
-    -- Static pitch geometry lives in one container positioned at the logical origin.
-    -- Following the camera then moves a single Frame instead of re-laying out every
-    -- stripe, line and post on every rendered frame.
+    -- Static pitch geometry lives in a viewport-sized layer. Its children are positioned
+    -- around the real viewport centre; camera motion still moves this one layer as a unit.
+    -- A zero-sized parent made the showcase's world origin depend on an out-of-viewport offset.
     self.world = create(ui, "Frame", self.root, {
         Name = "World",
         AnchorPoint = ui.vector(0, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Position = ui.offset(0, 0),
-        Size = ui.offset(0, 0),
+        Size = ui.scale(1, 1),
         ZIndex = 1,
     })
 
@@ -510,13 +510,17 @@ end
 -- changes (window resize) and never while the camera merely moves.
 function Renderer:_placeStatic(layout)
     local scale = layout.scale
-    local last = self.lastScale
-    if last and near(last, scale) then
+    local width, height = layout.width, layout.height
+    local lastScale = self.lastScale
+    if lastScale and near(lastScale, scale)
+        and near(self.lastViewportWidth or -1, width)
+        and near(self.lastViewportHeight or -1, height) then
         return
     end
 
     local grass = self.grassRect
-    self.grass.Position = self.ui.offset(grass.minX * scale, -grass.maxY * scale)
+    local grassX, grassY = Renderer.worldToViewport(grass.minX, grass.maxY, layout)
+    self.grass.Position = self.ui.offset(grassX, grassY)
     self.grass.Size = self.ui.offset((grass.maxX - grass.minX) * scale, (grass.maxY - grass.minY) * scale)
 
     for _, entry in ipairs(self.stripeFrames) do
@@ -530,22 +534,23 @@ function Renderer:_placeStatic(layout)
 
     for _, entry in ipairs(self.lineFrames) do
         local line = entry.source
-        placeLine(self.ui, entry.frame,
-            line.a.x * scale, -line.a.y * scale,
-            line.b.x * scale, -line.b.y * scale,
-            line.thickness * scale)
+        local x1, y1 = Renderer.worldToViewport(line.a.x, line.a.y, layout)
+        local x2, y2 = Renderer.worldToViewport(line.b.x, line.b.y, layout)
+        placeLine(self.ui, entry.frame, x1, y1, x2, y2, line.thickness * scale)
     end
 
     for _, entry in ipairs(self.goalZoneFrames) do
         local zone = entry.source
-        entry.frame.Position = self.ui.offset(zone.minX * scale, -zone.maxY * scale)
+        local x, y = Renderer.worldToViewport(zone.minX, zone.maxY, layout)
+        entry.frame.Position = self.ui.offset(x, y)
         entry.frame.Size = self.ui.offset((zone.maxX - zone.minX) * scale, (zone.maxY - zone.minY) * scale)
         entry.frame.Visible = true
     end
 
     local circle = self.scene.circles[1]
     if circle then
-        self.centerCircle.Position = self.ui.offset(circle.x * scale, -circle.y * scale)
+        local x, y = Renderer.worldToViewport(circle.x, circle.y, layout)
+        self.centerCircle.Position = self.ui.offset(x, y)
         self.centerCircle.Size = self.ui.offset(circle.radius * 2 * scale, circle.radius * 2 * scale)
         self.centerCircle.Visible = true
         if self.centerCircleStroke then
@@ -555,13 +560,25 @@ function Renderer:_placeStatic(layout)
 
     for _, entry in ipairs(self.postFrames) do
         local post = entry.source
+        local x, y = Renderer.worldToViewport(post.x, post.y, layout)
         local diameter = post.radius * 2 * scale
-        entry.frame.Position = self.ui.offset(post.x * scale, -post.y * scale)
+        entry.frame.Position = self.ui.offset(x, y)
         entry.frame.Size = self.ui.offset(diameter, diameter)
         entry.frame.Visible = true
     end
 
     self.lastScale = scale
+    self.lastViewportWidth = width
+    self.lastViewportHeight = height
+end
+
+-- Convert logical stadium coordinates to pixels relative to a viewport-sized World layer.
+-- Keeping the origin at the viewport centre makes static markings, goals and moving players share
+-- exactly the same coordinate frame, regardless of parent layout or screen aspect ratio.
+function Renderer.worldToViewport(x, y, layout)
+    assert(type(layout) == "table" and type(layout.width) == "number" and type(layout.height) == "number"
+        and type(layout.scale) == "number" and layout.scale > 0, "valid viewport layout is required")
+    return layout.width * 0.5 + x * layout.scale, layout.height * 0.5 - y * layout.scale
 end
 
 -- Return a uniform scale that fits the full stadium bounds inside a viewport.
@@ -603,16 +620,18 @@ function Renderer:render(frame, focus)
     local camera = self.sceneApi.clampCamera(layout, self.scene.bounds, requestedCamera, self.renderCamera)
     self:_placeStatic(layout)
 
-    -- Camera motion only repositions the World container.
+    -- The World layer fills the real viewport. Move it only by the camera delta from
+    -- the viewport centre; static geometry itself is laid out around that same centre.
     local originX, originY = self.sceneApi.toViewport(0, 0, layout, camera)
+    local worldOffsetX, worldOffsetY = originX - width * 0.5, originY - height * 0.5
     local lastOrigin = self.lastOrigin
-    if not lastOrigin or not near(lastOrigin.x, originX) or not near(lastOrigin.y, originY) then
-        self.world.Position = self.ui.offset(originX, originY)
+    if not lastOrigin or not near(lastOrigin.x, worldOffsetX) or not near(lastOrigin.y, worldOffsetY) then
+        self.world.Position = self.ui.offset(worldOffsetX, worldOffsetY)
         if not lastOrigin then
             lastOrigin = {}
             self.lastOrigin = lastOrigin
         end
-        lastOrigin.x, lastOrigin.y = originX, originY
+        lastOrigin.x, lastOrigin.y = worldOffsetX, worldOffsetY
     end
 
     local players = frame.players or EMPTY_LIST
