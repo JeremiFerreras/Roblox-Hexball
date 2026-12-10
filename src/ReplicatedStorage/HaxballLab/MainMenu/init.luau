@@ -514,6 +514,23 @@ function MainMenu:_refreshEmoteRecents()
 	self.emoteHint.Visible = EmoteRecents[1] == nil
 end
 
+-- Saved recents arrive from the server after entering: what was just picked this session stays first.
+function MainMenu:_mergeEmoteRecents(saved)
+	local merged = table.clone(EmoteRecents)
+	for _, index in ipairs(saved) do
+		if not table.find(merged, index) and #merged < EMOTE_RECENT_SLOTS then
+			table.insert(merged, index)
+		end
+	end
+	table.clear(EmoteRecents)
+	for slot, index in ipairs(merged) do
+		EmoteRecents[slot] = index
+	end
+	if self.emotePanel then
+		self:_refreshEmoteRecents()
+	end
+end
+
 -- Picks emoji number `index`: it goes to the server, which shows it above your disc for everybody in the lobby.
 function MainMenu:_pickEmote(index)
 	local lobby = self.options.lobby
@@ -609,6 +626,9 @@ function MainMenu:_mountLobby()
 		lobby.onBeltLevel = function(level)
 			view:setBeltLevel(level)
 		end
+		lobby.onRecents = function(saved)
+			self:_mergeEmoteRecents(saved)
+		end
 		lobby.onFull = function()
 			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
 		end
@@ -631,6 +651,7 @@ function MainMenu:_unmountLobby()
 	local lobby = self.options.lobby
 	if lobby then
 		lobby.onBeltLevel = nil
+		lobby.onRecents = nil
 		if lobby:isInside() then
 			lobby:leave()
 		end

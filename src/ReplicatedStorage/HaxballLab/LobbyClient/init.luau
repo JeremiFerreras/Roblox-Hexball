@@ -190,6 +190,18 @@ function Client:handleControl(kind, value, extra)
 				self.view:showEmote(value, extra)
 			end
 		end
+	elseif kind == "recents" then
+		-- Saved recent emoji (positions in LobbyWorld.Emotes, most recent first), sent once after entering.
+		if (self.active or self.entering) and type(value) == "table" then
+			local list, seen = {}, {}
+			for _, index in ipairs(value) do
+				if isWhole(index) and self.deps.LobbyWorld.Emotes[index] and not seen[index] and #list < 6 then
+					seen[index] = true
+					table.insert(list, index)
+				end
+			end
+			self:_notify("onRecents", list)
+		end
 	elseif kind == "belt" then
 		if (self.active or self.entering) and type(value) == "number" then
 			local level = self.deps.LobbyWorld.clampBeltLevel(value)

@@ -218,6 +218,7 @@ jobs:
           assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
           # GESTOS: a side panel with a fixed list of emoji; the server only relays a list position to the room.
           assert '"EmotePanel"' in main_menu and "requestEmote" in main_menu and "LobbyWorld.EmoteGroups" in main_menu
+          assert "EmoteStore" in lobby_server and "SimpleSoccerEmotes_v1" in lobby_server and "onRecents" in main_menu
           assert 'sendToRoom(controlRemote, "emote"' in lobby_server and "LobbyWorld.Emotes[value]" in lobby_server
           assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server
           assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server

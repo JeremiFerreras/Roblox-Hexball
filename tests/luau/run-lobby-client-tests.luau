@@ -218,6 +218,14 @@ do
 	check("and it is rate limited", client:requestEmote(6) == false and count(log, "control", "emote") == before + 1)
 	check("positions outside the list are never sent", client:requestEmote(0) == false and client:requestEmote(#LobbyWorld.Emotes + 1) == false
 		and client:requestEmote(1.5) == false and client:requestEmote("1") == false)
+	local saved
+	client.onRecents = function(list) saved = list end
+	client:handleControl("recents", { 3, 3, 99, "x", 7, 1.5, 2 })
+	check("saved recents are cleaned (known, whole, no repeats) before reaching the UI", saved and #saved == 3 and saved[1] == 3 and saved[2] == 7 and saved[3] == 2)
+	saved = nil
+	client:handleControl("recents", "garbage")
+	check("garbage recents are ignored", saved == nil)
+	client.onRecents = nil
 	client.onEmote = nil
 end
 

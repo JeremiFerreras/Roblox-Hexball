@@ -114,13 +114,13 @@ check("the old header band and team plates are gone",
 
 -- Emoji above a disc ---------------------------------------------------------------------------------------------
 do
-	check("the list has 50 emoji, split into ordered sections that cover all of it", #LobbyWorld.Emotes == 50 and (function()
+	check("the list has 52 emoji, split into ordered sections that cover all of it", #LobbyWorld.Emotes == 52 and (function()
 		local expected = 1
 		for _, group in ipairs(LobbyWorld.EmoteGroups) do
 			if group.first ~= expected then return false end
 			expected = group.last + 1
 		end
-		return expected == 51
+		return expected == 53
 	end)())
 	check("every emoji is a single plain symbol (no joiners, no variation selectors, no skin tones)", (function()
 		for _, glyph in ipairs(LobbyWorld.Emotes) do

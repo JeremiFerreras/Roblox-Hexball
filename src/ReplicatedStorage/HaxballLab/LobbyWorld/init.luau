@@ -22,17 +22,17 @@ LobbyWorld.PlayerCount = 8
 -- plain single-character form: no skin tones, joined sequences or variation selectors, so Roblox draws all of
 -- them instead of a square. The server only ever receives the position in this list.
 LobbyWorld.Emotes = {
-	"😀", "😁", "😂", "😅", "😉", "😊", "😍", "😘", "😎", "🤔", "😐", "😴", "😢", "😭", "😡", "😱", "😳", "🙄",
+	"😀", "😁", "😂", "🤣", "😅", "😉", "🙃", "😊", "😍", "😘", "😎", "🤔", "😐", "😴", "😢", "😭", "😡", "😱", "😳", "🙄",
 	"👍", "👎", "👏", "🙌", "🙏", "💪", "👋", "👀", "🤝", "🤞",
 	"⚽", "🥅", "🏆", "🥇", "👑", "🎯", "🎉", "🔥", "⭐", "💯", "💥",
 	"💙", "💛", "💔", "🍀", "🚀", "💀", "🤡", "🤖", "🙈", "🐐", "🦁",
 }
 -- Sections of the list above, in order, for the panel (first and last position of each).
 LobbyWorld.EmoteGroups = {
-	{ name = "CARAS", first = 1, last = 18 },
-	{ name = "MANOS", first = 19, last = 28 },
-	{ name = "FUTBOL", first = 29, last = 39 },
-	{ name = "OTROS", first = 40, last = 50 },
+	{ name = "CARAS", first = 1, last = 20 },
+	{ name = "MANOS", first = 21, last = 30 },
+	{ name = "FUTBOL", first = 31, last = 41 },
+	{ name = "OTROS", first = 42, last = 52 },
 }
 LobbyWorld.EmoteSeconds = 3 -- how long an emoji stays above the disc
 -- Epoch used on the wire. The lobby world is never restarted, so it never changes.

@@ -124,6 +124,7 @@
     "ServerScriptService/HaxballLab/DebugState",
     "ServerScriptService/HaxballLab/MatchAudioEvents",
     "ServerScriptService/HaxballLab/KickoffPossessionTimer",
+    "ServerScriptService/HaxballLab/EmoteStore",
     "ServerScriptService/HaxballLab/MatchPerformance",
     "ServerScriptService/HaxballLab/LobbyRoom",
     "ServerScriptService/HaxballLab/LobbyServer",

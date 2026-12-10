@@ -2,6 +2,7 @@
 -- with a practice ball while they wait. Independent from the match (LabServer); it simulates only
 -- while somebody is inside and sends traffic only to the people inside.
 local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -28,6 +29,14 @@ local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetServer = require(script.Parent:WaitForChild("NetServer"))
 local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local LobbyRoom = require(script.Parent:WaitForChild("LobbyRoom"))
+local EmoteStore = require(script.Parent:WaitForChild("EmoteStore"))
+
+-- Recently used emoji survive between sessions. GetDataStore throws in Studio without API access: then they are
+-- session-only, same as the wallet.
+local emoteStoreOk, emoteDataStore = pcall(function()
+	return DataStoreService:GetDataStore("SimpleSoccerEmotes_v1")
+end)
+local emoteStore = EmoteStore.new({ store = emoteStoreOk and emoteDataStore or nil, emotes = LobbyWorld.Emotes })
 
 local room = LobbyRoom.new({
 	Core = Physics2D.MatchCore,
@@ -103,6 +112,9 @@ controlRemote.OnServerEvent:Connect(function(player, kind, value)
 		end
 		lastEmote[player.UserId] = now
 		sendToRoom(controlRemote, "emote", player.UserId, value)
+		task.spawn(function()
+			emoteStore:record(player.UserId, value)
+		end)
 		return
 	end
 	if kind == "belt" then
@@ -140,6 +152,13 @@ controlRemote.OnServerEvent:Connect(function(player, kind, value)
 		end
 		controlRemote:FireClient(player, "entered", slot)
 		controlRemote:FireClient(player, "belt", room.beltLevel)
+		-- Saved recent emoji (loaded once from the DataStore, then cached).
+		task.spawn(function()
+			local recent = emoteStore:load(player.UserId)
+			if player.Parent then
+				controlRemote:FireClient(player, "recents", recent)
+			end
+		end)
 		sendReliable(player)
 	elseif kind == "leave" then
 		if room:slotOf(player.UserId) then
@@ -162,6 +181,13 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	leave(player)
+	task.spawn(function()
+		emoteStore:release(player.UserId)
+	end)
+end)
+
+game:BindToClose(function()
+	emoteStore:flushAll()
 end)
 
 -- A player who joined the match leaves the room automatically.
