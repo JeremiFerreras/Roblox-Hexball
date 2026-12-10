@@ -106,6 +106,34 @@ local ZONE_DEFEND_RADIUS = 34
 local ZONE_STAY_ADVANTAGE = 8
 local PASS_FLIGHT_LIMIT = 96
 
+-- Zones instead of points. The planned point is only the CENTRE of an elliptical zone
+-- (rx along the attack axis, ry across the pitch) that glides with the play (see SUBROLE_ZONE).
+local ZONE_CENTER_SMOOTH = 0.35        -- share of the distance the zone centre moves per team think
+local ZONE_STAY_ADVANTAGE_DEFEND = 6   -- a defender re-positions for a smaller improvement than an attacker
+local ZONE_BLOCKER_RX = 46             -- the libero that blocks the shot also holds a zone
+local ZONE_BLOCKER_RY = 62
+-- zone sizes { rx, ry } by sub-role: wingers have a narrow strip, organisers a wide one.
+local SUBROLE_ZONE = {
+	barrendero  = { attack = { 70, 95 },  defend = { 62, 92 } },
+	contencion  = { attack = { 66, 90 },  defend = { 58, 85 } },
+	constructor = { attack = { 64, 92 },  defend = { 60, 88 } },
+	organizador = { attack = { 70, 100 }, defend = { 64, 92 } },
+	banda       = { attack = { 66, 62 },  defend = { 60, 66 } },
+	interior    = { attack = { 66, 78 },  defend = { 60, 74 } },
+	punta       = { attack = { 62, 74 },  defend = { 56, 72 } },
+	falso9      = { attack = { 68, 84 },  defend = { 60, 78 } },
+	extremo     = { attack = { 64, 58 },  defend = { 58, 62 } },
+	desmarque   = { attack = { 64, 80 },  defend = { 58, 76 } },
+}
+
+-- Human touch. Never stiff, never worse: HUMANIZE = false switches all of it off.
+local HUMANIZE = true
+local HUMAN_WANDER = 5                 -- drift of the point a calm bot aims at, in units
+local FLICK_IDLE_GAP = { 40, 110 }     -- ticks between twitches of a settled bot (0.7-1.8 s)
+local FLICK_RUN_GAP = { 50, 140 }      -- ticks between wobbles while running in the open
+local FLICK_JINK_GAP = { 100, 220 }    -- ticks between side taps of a free dribbler
+local ATTENTION_LAPSE = 0.04           -- chance that a calm bot repeats its previous order once
+
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
 end
@@ -1084,10 +1112,21 @@ function BotAI:buildShape(frame, team, attack, plan, sticky)
 		end
 		local x, y = self:pickShapeSpot(frame, team, attack, band, desiredX, desiredY,
 			source, taken, mode, previousSpots[item.bot.slot])
+		-- The planned point is only the CENTRE of the zone. It glides (low-pass) instead of jumping
+		-- every time the ball moves, and the zone has its own depth/width per sub-role.
+		local last = previousSpots[item.bot.slot]
+		if last then
+			x = last.x + (x - last.x) * ZONE_CENTER_SMOOTH
+			y = last.y + (y - last.y) * ZONE_CENTER_SMOOTH
+		end
+		local size = SUBROLE_ZONE[item.entry.sub] or SUBROLE_ZONE.organizador
+		local dims = mode == "attack" and size.attack or size.defend
 		spots[item.bot.slot] = {
 			x = x,
 			y = y,
-			radius = mode == "attack" and ZONE_ATTACK_RADIUS or ZONE_DEFEND_RADIUS,
+			rx = dims[1],
+			ry = dims[2],
+			radius = math.max(dims[1], dims[2]),
 		}
 		table.insert(taken, { x = x, y = y })
 	end
@@ -1110,40 +1149,118 @@ function BotAI:shapeTarget(frame, me, bot, plan)
 	return shape.spots and shape.spots[me.slot]
 end
 
+-- Distance from a point to the segment a-b.
+local function segmentGap(px, py, ax, ay, bx, by)
+	local abx, aby = bx - ax, by - ay
+	local lengthSq = abx * abx + aby * aby
+	if lengthSq < 1e-6 then
+		return dist(px - ax, py - ay)
+	end
+	local t = clamp(((px - ax) * abx + (py - ay) * aby) / lengthSq, 0, 1)
+	return dist(px - (ax + abx * t), py - (ay + aby * t))
+end
+
 -- Choose a good location INSIDE a tactical zone, rather than occupying one exact point.
--- Current occupancy is sticky unless a materially better pocket or passing lane opens.
+-- The zone is an ellipse (rx along the attack axis, ry across the pitch). Attackers look for open lanes
+-- and space; defenders look for COVERAGE of whatever enters their zone. Current occupancy is sticky
+-- unless a materially better position opens.
 function BotAI:opportunityTarget(frame, me, bot, attack, carrier, zone, phase)
 	if not zone then
 		return { x = me.x, y = me.y }
 	end
-	local radius = clamp(zone.radius or (phase == "attack" and ZONE_ATTACK_RADIUS or ZONE_DEFEND_RADIUS), 18, 72)
+	local fallback = zone.radius or (phase == "attack" and ZONE_ATTACK_RADIUS or ZONE_DEFEND_RADIUS)
+	local rx = clamp(zone.rx or fallback, 18, 120)
+	local ry = clamp(zone.ry or fallback, 18, 120)
 	local cx, cy = zone.x, zone.y
+	local centerProgress = cx * attack
+
+	-- Normalised ellipse test (scale > 1 widens the zone).
+	local function inside(x, y, scale)
+		local dp = (x * attack - centerProgress) / (rx * scale)
+		local dl = (y - cy) / (ry * scale)
+		return dp * dp + dl * dl <= 1
+	end
+	-- Pull any point back onto the zone boundary.
+	local function project(x, y)
+		local dp = (x * attack - centerProgress) / rx
+		local dl = (y - cy) / ry
+		local d = math.sqrt(dp * dp + dl * dl)
+		if d > 1 then
+			dp, dl = dp / d, dl / d
+		end
+		return clamp((centerProgress + dp * rx) * attack, -self.playerBoundX, self.playerBoundX),
+			clamp(cy + dl * ry, -self.playerBoundY, self.playerBoundY)
+	end
+
 	local candidates, seen = {}, {}
 	local function add(x, y)
-		x = clamp(x, -self.playerBoundX, self.playerBoundX)
-		y = clamp(y, -self.playerBoundY, self.playerBoundY)
-		local dx, dy = x - cx, y - cy
-		if dx * dx + dy * dy > radius * radius + 1 then return end
+		x, y = project(x, y)
 		local key = tostring(math.floor(x * 10 + 0.5)) .. ":" .. tostring(math.floor(y * 10 + 0.5))
 		if not seen[key] then
 			seen[key] = true
 			table.insert(candidates, { x = x, y = y })
 		end
 	end
-	local alreadyInZone = dist(me.x - cx, me.y - cy) <= radius * 0.82
-	if alreadyInZone then add(me.x, me.y) end
+	local alreadyInZone = inside(me.x, me.y, 0.82)
+	if alreadyInZone then
+		add(me.x, me.y)
+	end
 	add(cx, cy)
 	for ring = 1, 2 do
-		local r = radius * (ring == 1 and 0.48 or 0.88)
+		local k = ring == 1 and 0.48 or 0.88
 		for index = 0, 7 do
 			local angle = index * math.pi / 4
-			add(cx + math.cos(angle) * r, cy + math.sin(angle) * r)
+			add((centerProgress + math.cos(angle) * rx * k) * attack, cy + math.sin(angle) * ry * k)
 		end
 	end
 
 	local plan = frame.plans and frame.plans[me.team]
-	local marked = plan and plan.marks and plan.marks[me.slot]
-	if marked then marked = frame.players[marked.slot] or marked end
+	local ball = frame.ball
+	local goals = self.profile.Goals
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local rivalCarrier = plan and plan.possessionTeam ~= nil and plan.possessionTeam ~= me.team
+		and plan.carrier or nil
+
+	-- Defence: what is inside (or at the edge of) my zone? Rivals other than the carrier are threats;
+	-- a rival that a teammate is clearly closer to is that teammate's job (hand-over).
+	local threats = {}
+	if phase == "defend" then
+		for _, opponent in pairs(frame.players) do
+			if opponent.team ~= me.team and (not rivalCarrier or opponent.slot ~= rivalCarrier.slot)
+				and inside(opponent.x, opponent.y, 1.25) then
+				local depth = (opponent.x - ownGoalX) * attack
+				local danger = clamp(1.45 - depth / 330, 0.45, 1.45)
+				local mine = dist(opponent.x - me.x, opponent.y - me.y)
+				local best = mine
+				for _, mate in pairs(frame.players) do
+					if mate.team == me.team and mate.slot ~= me.slot then
+						best = math.min(best, dist(mate.x - opponent.x, mate.y - opponent.y))
+					end
+				end
+				table.insert(threats, {
+					player = opponent,
+					danger = danger,
+					weight = mine <= best + 18 and 1 or 0.45,
+				})
+			end
+		end
+		-- Ideal points that the scoring below can choose (projected into the zone).
+		for _, threat in ipairs(threats) do
+			local t = threat.player
+			if rivalCarrier then
+				add(rivalCarrier.x + (t.x - rivalCarrier.x) * 0.58 - attack * 8,
+					rivalCarrier.y + (t.y - rivalCarrier.y) * 0.58)
+			end
+			local gx, gy = unit(ownGoalX - t.x, -t.y)
+			add(t.x + gx * 34, t.y + gy * 34)
+		end
+		if rivalCarrier and inside(rivalCarrier.x, rivalCarrier.y, 1.15) then
+			local gx, gy = unit(ownGoalX - rivalCarrier.x, -rivalCarrier.y)
+			add(rivalCarrier.x + gx * 88, rivalCarrier.y + gy * 88)
+		end
+		add(ball.x + (ownGoalX - ball.x) * 0.45, ball.y + (0 - ball.y) * 0.45)
+	end
+
 	local source = carrier or frame.ball
 	local function score(point)
 		local nearestOpponent, nearestMate = 145, math.huge
@@ -1154,77 +1271,141 @@ function BotAI:opportunityTarget(frame, me, bot, attack, carrier, zone, phase)
 				nearestMate = math.min(nearestMate, dist(player.x - point.x, player.y - point.y))
 			end
 		end
-		local value = clamp(nearestOpponent, 0, 145) * 0.30
-		if nearestMate < 68 then
-			value -= (68 - nearestMate) * 0.9
-		elseif nearestMate < 180 then
-			value += 4
-		else
-			value -= math.min(12, (nearestMate - 180) * 0.08)
-		end
-		value -= dist(point.x - me.x, point.y - me.y) * 0.14
 
-		if phase == "attack" and source then
-			local dx, dy = point.x - source.x, point.y - source.y
-			local gap = dist(dx, dy)
-			if gap < 62 then
-				value -= (62 - gap) * 0.55
-			elseif gap <= 225 then
-				value += 10
-			else
-				value -= (gap - 225) * 0.16
-			end
-			value += clamp(dx * attack, -85, 145) * 0.10
-			if gap > 1 then
-				local ux, uy = dx / gap, dy / gap
-				local clearance = 82
-				local lookahead = math.min(12, math.ceil(self:passTravelTicks(gap) * 0.5))
-				for _, opponent in pairs(frame.players) do
-					if opponent.team ~= me.team then
-						local ox, oy = projectedPosition(opponent, lookahead, self.playerDamping)
-						local rx, ry = ox - source.x, oy - source.y
-						local along = rx * ux + ry * uy
-						if along > 0 and along < gap then
-							local across = math.abs(rx * uy - ry * ux)
-							clearance = math.min(clearance, across - (opponent.radius or 15) - 12)
+		local value
+		if phase == "defend" then
+			value = 0
+			-- Coverage of the best threat: cut the carrier's pass, or stand goal-side of the rival.
+			local bestCover = 0
+			for _, threat in ipairs(threats) do
+				local t = threat.player
+				local cover = 0
+				if rivalCarrier then
+					local lx, ly = t.x - rivalCarrier.x, t.y - rivalCarrier.y
+					local length = dist(lx, ly)
+					if length > 20 then
+						local ux, uy = lx / length, ly / length
+						local px, py = point.x - rivalCarrier.x, point.y - rivalCarrier.y
+						local along = px * ux + py * uy
+						local across = math.abs(px * uy - py * ux)
+						if along > length * 0.12 and along < length * 0.92 then
+							cover = math.max(cover, clamp(1 - across / 40, 0, 1) * 30)
 						end
 					end
 				end
-				value += clamp(clearance, -42, 82) * 0.52
+				local gx, gy = unit(ownGoalX - t.x, -t.y)
+				local markGap = dist(point.x - (t.x + gx * 34), point.y - (t.y + gy * 34))
+				cover = math.max(cover, clamp(1 - markGap / 60, 0, 1) * 20)
+				bestCover = math.max(bestCover, cover * threat.danger * threat.weight)
 			end
-		elseif phase == "defend" and marked then
-			local markGap = dist(marked.x - point.x, marked.y - point.y)
-			if markGap < 42 then
-				value -= (42 - markGap) * 0.28
-			elseif markGap <= 115 then
-				value += 5
+			value += bestCover
+			-- Second defender: behind whoever presses, on the carrier -> our goal line.
+			if rivalCarrier and inside(rivalCarrier.x, rivalCarrier.y, 1.15) then
+				local gx, gy = unit(ownGoalX - rivalCarrier.x, -rivalCarrier.y)
+				local qx, qy = rivalCarrier.x + gx * 88, rivalCarrier.y + gy * 88
+				value += clamp(1 - dist(point.x - qx, point.y - qy) / 75, 0, 1) * 26
+			end
+			-- Between the ball and our goal when nothing else asks for this bot.
+			local lineGap = segmentGap(point.x, point.y, ball.x, ball.y, ownGoalX, 0)
+			value += clamp(1 - lineGap / 80, 0, 1) * (#threats == 0 and 18 or 8)
+			-- Do not stand on the rival, do not stack on a teammate.
+			if nearestOpponent < 24 then
+				value -= (24 - nearestOpponent) * 0.5
+			end
+			if nearestMate < 56 then
+				value -= (56 - nearestMate) * 0.9
+			end
+			value -= dist(point.x - cx, point.y - cy) * 0.08
+		else
+			value = clamp(nearestOpponent, 0, 145) * 0.30
+			if nearestMate < 68 then
+				value -= (68 - nearestMate) * 0.9
+			elseif nearestMate < 180 then
+				value += 4
 			else
-				value -= math.min(12, (markGap - 115) * 0.12)
+				value -= math.min(12, (nearestMate - 180) * 0.08)
+			end
+
+			if source then
+				local dx, dy = point.x - source.x, point.y - source.y
+				local gap = dist(dx, dy)
+				if gap < 62 then
+					value -= (62 - gap) * 0.55
+				elseif gap <= 225 then
+					value += 10
+				else
+					value -= (gap - 225) * 0.16
+				end
+				value += clamp(dx * attack, -85, 145) * 0.10
+				if gap > 1 then
+					local ux, uy = dx / gap, dy / gap
+					local clearance = 82
+					local lookahead = math.min(12, math.ceil(self:passTravelTicks(gap) * 0.5))
+					for _, opponent in pairs(frame.players) do
+						if opponent.team ~= me.team then
+							local ox, oy = projectedPosition(opponent, lookahead, self.playerDamping)
+							local rx2, ry2 = ox - source.x, oy - source.y
+							local along = rx2 * ux + ry2 * uy
+							if along > 0 and along < gap then
+								local across = math.abs(rx2 * uy - ry2 * ux)
+								clearance = math.min(clearance, across - (opponent.radius or 15) - 12)
+							end
+						end
+					end
+					value += clamp(clearance, -42, 82) * 0.52
+				end
 			end
 		end
+		value -= dist(point.x - me.x, point.y - me.y) * 0.14
 		return value
 	end
 
 	local best, bestScore
 	for _, point in ipairs(candidates) do
 		local value = score(point)
-		if bestScore == nil or value > bestScore then best, bestScore = point, value end
+		if bestScore == nil or value > bestScore then
+			best, bestScore = point, value
+		end
 	end
+	local stayed = false
 	if alreadyInZone then
 		local currentScore = score({ x = me.x, y = me.y })
-		if best == nil or bestScore < currentScore + ZONE_STAY_ADVANTAGE then
+		local advantage = phase == "defend" and ZONE_STAY_ADVANTAGE_DEFEND or ZONE_STAY_ADVANTAGE
+		if best == nil or bestScore < currentScore + advantage then
 			best = { x = me.x, y = me.y }
+			stayed = true
 		end
 	end
 	best = best or { x = cx, y = cy }
+
+	-- A bot that stays keeps a FIXED rest anchor: the human drift (moveTo) oscillates around it
+	-- instead of walking the bot around the zone.
+	if stayed then
+		local held = bot.holdAnchor
+		if held == nil or dist(held.x - me.x, held.y - me.y) > 16 or not inside(held.x, held.y, 0.9) then
+			held = { x = me.x, y = me.y }
+			bot.holdAnchor = held
+		end
+		best = { x = held.x, y = held.y }
+	else
+		bot.holdAnchor = nil
+	end
+
+	-- Read by moveTo in this same decision: how much human drift this target may carry.
+	local amplitude = HUMANIZE and math.min(HUMAN_WANDER, math.min(rx, ry) * 0.12) or 0
+	bot.zoneWander = stayed and amplitude or amplitude * 0.5
+	bot.zoneWanderTick = frame.tick
+
 	bot.zoneDecisionCount = (bot.zoneDecisionCount or 0) + 1
 	if dist(best.x - me.x, best.y - me.y) > 8 then
 		bot.zoneRepositionCount = (bot.zoneRepositionCount or 0) + 1
 	end
-	bot.lastZoneTarget = { x = best.x, y = best.y, centerX = cx, centerY = cy, radius = radius }
+	bot.lastZoneTarget = {
+		x = best.x, y = best.y, centerX = cx, centerY = cy, radius = math.max(rx, ry),
+		rx = rx, ry = ry,
+	}
 	return best
 end
-
 -- Return one shared tactical plan for every bot on a team.
 -- Production uses no dedicated goalkeeper; the deepest libero owns the last defensive line.
 -- A keeper remains available through useKeeper for alternate modes and regression coverage.
@@ -1648,6 +1829,10 @@ end
 -- do not make the bot twitch; 1 follows the target exactly (keeper, pass receiver).
 function BotAI:moveTo(frame, me, bot, target, spacingStrength, smooth)
 	local spaced = self:separateTarget(frame, me, target, spacingStrength or 1)
+	-- Human drift: only when opportunityTarget asked for it in this very decision (calm zone roles).
+	if bot.zoneWanderTick == frame.tick and (bot.zoneWander or 0) > 0 then
+		spaced = self:wander(bot, frame.tick, spaced, bot.zoneWander)
+	end
 	smooth = smooth or 0.55
 	local last = bot.lastMoveTarget
 	if smooth < 1 and last and frame.tick - (bot.lastMoveTick or -100) <= 12 then
@@ -1661,7 +1846,7 @@ function BotAI:moveTo(frame, me, bot, target, spacingStrength, smooth)
 	bot.lastMoveTarget = spaced
 	bot.lastMoveTick = frame.tick
 	local x, y = self:steer(me, spaced, bot, frame.tick)
-	return { x = x, y = y, kick = false }
+	return { x = x, y = y, kick = false, settled = dist(spaced.x - me.x, spaced.y - me.y) <= 38 }
 end
 
 -- Get behind the ball (on the far side from the target), then only kick when the
@@ -2555,6 +2740,18 @@ function BotAI:decide(frame, bot)
 		return { x = 0, y = 0, kick = false }
 	end
 
+	-- Distance to the closest rival and to the ball, and where the ball is (for the human touches).
+	-- aimError reads bot.rivalGap; without this line the pressure error never applied.
+	local nearestRival = math.huge
+	for _, other in pairs(frame.players) do
+		if other.team ~= me.team then
+			nearestRival = math.min(nearestRival, dist(other.x - me.x, other.y - me.y))
+		end
+	end
+	bot.rivalGap = nearestRival
+	bot.ballGap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
+	bot.faceX, bot.faceY = unit(frame.ball.x - me.x, frame.ball.y - me.y)
+
 	if frame.phase ~= "playing" then
 		bot.attackIntent = nil
 		bot.attackIntentAt = nil
@@ -2705,8 +2902,10 @@ function BotAI:decide(frame, bot)
 		bot.role = "cover"
 		local spot = plan.blockerSlot ~= bot.slot and self:shapeTarget(frame, me, bot, plan) or nil
 		if not spot then
+			-- The shot blocker (libero) owns the lane carrier -> goal as a zone, not as a point.
 			spot = self:coverTarget(frame, me, bot, attack, plan)
-			spot.radius = ZONE_DEFEND_RADIUS
+			spot.rx, spot.ry = ZONE_BLOCKER_RX, ZONE_BLOCKER_RY
+			spot.radius = math.max(ZONE_BLOCKER_RX, ZONE_BLOCKER_RY)
 		end
 		local target = self:opportunityTarget(frame, me, bot, attack, carrier, spot, "defend")
 		return self:moveTo(frame, me, bot, target, 0.16, 0.72)
@@ -2747,6 +2946,123 @@ function BotAI:decide(frame, bot)
 	return self:moveTo(frame, me, bot, target, 0.18, 0.68)
 end
 
+-- Slow drift of the point a calm bot aims at: two slow sines, never more than ~1.35 x `amplitude`
+-- per axis, and none at all when a rival is on top of the bot.
+function BotAI:wander(bot, tick, target, amplitude)
+	if not HUMANIZE or amplitude <= 0.1 then
+		return target
+	end
+	if bot.wanderA == nil then
+		bot.wanderA = self:random(bot) * 6.2832
+		bot.wanderB = self:random(bot) * 6.2832
+	end
+	local calm = clamp(((bot.rivalGap or 200) - 45) / 60, 0, 1)
+	local amp = amplitude * calm
+	local t = tick / 60
+	return {
+		x = target.x + math.sin(t * 0.83 + bot.wanderA) * amp + math.sin(t * 1.91 + bot.wanderB) * amp * 0.35,
+		y = target.y + math.cos(t * 0.61 + bot.wanderB) * amp + math.sin(t * 1.43 + bot.wanderA) * amp * 0.30,
+	}
+end
+
+-- A "calm" bot has nothing urgent to do: no rival close, ball far away, off-ball role.
+function BotAI:isCalm(bot)
+	local role = bot.role
+	return (role == "cover" or role == "support" or role == "shape")
+		and (bot.rivalGap or 0) >= 90 and (bot.ballGap or 0) >= 110
+end
+
+-- Which micro-flick (if any) this order may carry. Anything critical returns nil, so the human touch
+-- never makes a bot worse at pressing, receiving, kicking or marking closely.
+function BotAI:flickMode(bot, decided)
+	if not HUMANIZE or decided.kick then
+		return nil
+	end
+	local role = bot.role
+	local rivalGap = bot.rivalGap or 0
+	local mode = nil
+	if (role == "cover" or role == "support" or role == "shape" or role == "offer"
+		or role == "human-outlet" or role == "human-cover") and rivalGap >= 60 then
+		if decided.settled then
+			mode = "idle"
+		elseif (role == "cover" or role == "support" or role == "shape")
+			and rivalGap >= 120 and (bot.ballGap or 0) >= 100 then
+			mode = "run"
+		end
+	elseif role == "carrier" and rivalGap >= 95 and bot.attackIntent
+		and bot.attackIntent.kind == "dribble" then
+		mode = "jink"
+	end
+	if mode then
+		decided.fx, decided.fy = bot.faceX or 0, bot.faceY or 0
+	end
+	return mode
+end
+
+-- Replace the output of this tick by a short, legal 8-way keyboard tap. Called from Step for every
+-- bot, after the delayed order was turned into a digital input and before it is recorded.
+function BotAI:applyMicroFlick(bot, tick, input)
+	local mode = HUMANIZE and bot.command.flick or nil
+	if mode == nil or input.kick then
+		bot.flickUntil = nil
+		return
+	end
+	if bot.flickUntil ~= nil and tick <= bot.flickUntil then
+		input.x, input.y = bot.flickX, bot.flickY
+		return
+	end
+	bot.flickUntil = nil
+	if bot.nextFlick == nil then
+		bot.nextFlick = tick + 25 + math.floor(self:random(bot) * 70)
+	end
+	if tick < bot.nextFlick then
+		return
+	end
+
+	local vx, vy, duration, gap
+	if mode == "idle" then
+		local fx, fy = bot.command.fx or 0, bot.command.fy or 0
+		local roll = self:random(bot)
+		local side = self:random(bot) < 0.5 and -1 or 1
+		if roll < 0.42 then
+			vx, vy = -fy * side, fx * side      -- sidestep, perpendicular to the ball
+		elseif roll < 0.68 then
+			vx, vy = fx, fy                     -- small nudge towards the ball
+		elseif roll < 0.82 then
+			vx, vy = -fx, -fy                   -- small step back
+		else
+			vx, vy = 0, 0                       -- a brief pause: keys released
+		end
+		duration = 2 + math.floor(self:random(bot) * 3)     -- 2..4 ticks
+		gap = FLICK_IDLE_GAP
+	else
+		local cx, cy = bot.command.x or 0, bot.command.y or 0
+		if dist(cx, cy) < 0.4 then
+			bot.nextFlick = tick + 20
+			return
+		end
+		cx, cy = unit(cx, cy)
+		local side = self:random(bot) < 0.5 and -1 or 1
+		if mode == "run" then
+			-- Adjacent sector (45 degrees) for a tick or two: a slightly imperfect path.
+			local s = 0.7071 * side
+			vx, vy = cx * 0.7071 - cy * s, cx * s + cy * 0.7071
+			duration = 1 + math.floor(self:random(bot) * 2)  -- 1..2 ticks
+			gap = FLICK_RUN_GAP
+		else
+			-- "jink": a quick side tap while dribbling in free space.
+			vx, vy = -cy * side, cx * side
+			duration = 2 + math.floor(self:random(bot) * 2)  -- 2..3 ticks
+			gap = FLICK_JINK_GAP
+		end
+	end
+
+	vx, vy = digitalize(vx, vy)
+	bot.flickX, bot.flickY = vx, vy
+	bot.flickUntil = tick + duration - 1
+	bot.nextFlick = tick + duration + gap[1] + math.floor(self:random(bot) * (gap[2] - gap[1]))
+	input.x, input.y = vx, vy
+end
 function BotAI:Step(state, tick, match, result)
 	-- The match session supplies one scratch map per session. Reusing it avoids
 	-- allocating a new result table every fixed simulation tick.
@@ -2780,6 +3096,8 @@ function BotAI:Step(state, tick, match, result)
 		while bot.pending[1] and bot.pending[1].due <= tick do
 			local command = table.remove(bot.pending, 1)
 			bot.command.x, bot.command.y = command.input.x, command.input.y
+			bot.command.flick = command.input.flick
+			bot.command.fx, bot.command.fy = command.input.fx, command.input.fy
 			bot.kickUntil = command.input.kick and (tick + KICK_HOLD_TICKS - 1) or -1
 		end
 	end
@@ -2791,9 +3109,22 @@ function BotAI:Step(state, tick, match, result)
 			-- once. Every bot receives orders from this exact same tactical frame.
 			self:prepareFrame(oldView)
 			for _, bot in pairs(self.bots) do
+				local decided
+				-- Rarely a calm bot misses one look at the play (about 80 ms) and repeats its last order.
+				-- Never twice in a row, never with a rival or the ball close.
+				local lapse = HUMANIZE and bot.lastDecided ~= nil and not bot.lapsedLast
+					and self:isCalm(bot) and self:random(bot) < ATTENTION_LAPSE
+				bot.lapsedLast = lapse == true
+				if lapse then
+					decided = bot.lastDecided
+				else
+					decided = self:decide(oldView, bot)
+					decided.flick = self:flickMode(bot, decided)
+					bot.lastDecided = decided
+				end
 				table.insert(bot.pending, {
 					due = tick + COMMAND_DELAY,
-					input = self:decide(oldView, bot),
+					input = decided,
 				})
 			end
 		end
@@ -2806,6 +3137,8 @@ function BotAI:Step(state, tick, match, result)
 		local input = bot.output
 		input.x, input.y = finalInput(bot.command.x or 0, bot.command.y or 0)
 		input.kick = tick <= (bot.kickUntil or -1)
+		-- Micro-flick on top of the order; recorded below, so lagView replays what really happened.
+		self:applyMicroFlick(bot, tick, input)
 		result[slot] = input
 
 		local applied = bot.applied

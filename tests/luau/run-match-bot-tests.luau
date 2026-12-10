@@ -983,4 +983,148 @@ do
 	check("team play: holding possession longer makes a good outlet more attractive", held == "pass")
 end
 
+-- Zones are ellipses with their own depth and width, not points with a radius.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -140, 30, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", 60, 0, false) }, { x = 40, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = -140, y = 20, rx = 40, ry = 100 }
+	local contained = true
+	for _, phase in ipairs({ "attack", "defend" }) do
+		local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, phase)
+		local dp = (target.x - zone.x) / zone.rx
+		local dl = (target.y - zone.y) / zone.ry
+		if dp * dp + dl * dl > 1.02 then
+			contained = false
+		end
+	end
+	check("zones: the target stays inside an elliptical zone (narrow in depth, wide across)", contained)
+end
+
+-- A defender covers what enters its zone: it steps into the pass lane to a rival inside the zone.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -150, -70, true)
+	local carrier = disc(5, "blue", -20, 0, false)
+	local receiver = disc(6, "blue", -100, 80, false)
+	local f = frame({ [1] = me, [5] = carrier, [6] = receiver }, { x = -12, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = -130, y = 40, rx = 70, ry = 85 }
+	local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, "defend")
+	local abx, aby = receiver.x - carrier.x, receiver.y - carrier.y
+	local t = math.max(0, math.min(1,
+		((target.x - carrier.x) * abx + (target.y - carrier.y) * aby) / (abx * abx + aby * aby)))
+	local laneGap = testDistance(target.x - (carrier.x + abx * t), target.y - (carrier.y + aby * t))
+	local dp = (target.x - zone.x) / zone.rx
+	local dl = (target.y - zone.y) / zone.ry
+	check("zones: a defender steps into the pass lane to the rival inside its zone",
+		laneGap <= 36, string.format("lane gap %.1f", laneGap))
+	check("zones: the covering position is still inside the zone", dp * dp + dl * dl <= 1.02)
+end
+
+-- A settled defender with nobody in its zone is not pushed away from rivals (no "flee" bonus).
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -200, 0, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", -60, 10, false) }, { x = -60, y = 10 })
+	ai:prepareFrame(f)
+	local zone = { x = -200, y = 0, rx = 60, ry = 80 }
+	local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, "defend")
+	check("zones: with no threat inside, the defender holds its place between ball and goal",
+		testDistance(target.x - me.x, target.y - me.y) < 25,
+		string.format("moved %.1f", testDistance(target.x - me.x, target.y - me.y)))
+end
+
+-- Micro-flicks: brief twitches for calm bots only; never during a kick.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	bot.command.flick, bot.command.fx, bot.command.fy = "idle", 1, 0
+	local flickTicks, burst, longest = 0, 0, 0
+	for tick = 1, 900 do
+		local input = { x = 0, y = 0, kick = false }
+		ai:applyMicroFlick(bot, tick, input)
+		local legal = (input.x == -1 or input.x == 0 or input.x == 1)
+			and (input.y == -1 or input.y == 0 or input.y == 1)
+		assert(legal, "flick produced an illegal input")
+		if input.x ~= 0 or input.y ~= 0 then
+			flickTicks += 1
+			burst += 1
+			longest = math.max(longest, burst)
+		else
+			burst = 0
+		end
+	end
+	check("micro-flick: a settled bot twitches briefly and rarely",
+		flickTicks >= 6 and longest <= 4 and flickTicks < 900 * 0.15,
+		string.format("%d flick ticks, longest burst %d", flickTicks, longest))
+
+	local untouched = true
+	bot.nextFlick = 0
+	for tick = 1000, 1300 do
+		local input = { x = 0, y = 0, kick = true }
+		ai:applyMicroFlick(bot, tick, input)
+		if input.x ~= 0 or input.y ~= 0 then
+			untouched = false
+		end
+	end
+	check("micro-flick: never while the bot is kicking", untouched)
+end
+
+-- Which role may flick: only calm, settled bots; never pressers, receivers or marking duels.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local settled = { x = 0, y = 0, kick = false, settled = true }
+	bot.role, bot.rivalGap, bot.ballGap = "cover", 200, 200
+	check("micro-flick: a settled covering bot may idle-twitch", ai:flickMode(bot, settled) == "idle")
+	bot.rivalGap = 30
+	check("micro-flick: no twitch with a rival on top", ai:flickMode(bot, settled) == nil)
+	bot.rivalGap, bot.role = 200, "press"
+	check("micro-flick: the presser never twitches", ai:flickMode(bot, settled) == nil)
+	bot.role = "receive"
+	check("micro-flick: a pass receiver never twitches", ai:flickMode(bot, settled) == nil)
+	bot.role, bot.attackIntent = "carrier", { kind = "shot" }
+	check("micro-flick: a carrier lining up a shot never twitches", ai:flickMode(bot, settled) == nil)
+	bot.attackIntent, bot.rivalGap = { kind = "dribble" }, 150
+	check("micro-flick: a free dribbler may jink", ai:flickMode(bot, { x = 0, y = 0, kick = false }) == "jink")
+	check("micro-flick: kicking orders are never flicked",
+		ai:flickMode(bot, { x = 0, y = 0, kick = true }) == nil)
+end
+
+-- The human drift is small, bounded and switches off when a rival is on top.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local largest = 0
+	for tick = 1, 1200 do
+		local p = ai:wander(bot, tick, { x = 10, y = 20 }, 5)
+		largest = math.max(largest, testDistance(p.x - 10, p.y - 20))
+	end
+	check("drift: a calm bot wanders a few units around its target",
+		largest > 1 and largest <= 9.5, string.format("max %.1f", largest))
+	bot.rivalGap = 20
+	local still = ai:wander(bot, 500, { x = 10, y = 20 }, 5)
+	check("drift: no wander with a rival on top", math.abs(still.x - 10) < 1e-6 and math.abs(still.y - 20) < 1e-6)
+end
+
+-- moveTo reports when the bot is already in place.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", 0, 0, true)
+	local f = frame({ [1] = me }, { x = 200, y = 0 })
+	local near = ai:moveTo(f, me, ai.bots[1], { x = 10, y = 0 }, 0, 1)
+	local far = ai:moveTo(f, me, ai.bots[1], { x = 150, y = 0 }, 0, 1)
+	check("moveTo: settled is true near the destination and false far from it",
+		near.settled == true and far.settled == false)
+end
+
 print(string.format("PASS %d match bot checks", passed))
