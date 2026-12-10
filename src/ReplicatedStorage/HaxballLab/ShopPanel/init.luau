@@ -490,6 +490,10 @@ function Panel:_buildRow(item)
 
 	hit.MouseEnter:Connect(function()
 		self.hoveredId = item.id
+		-- The last hovered cosmetic becomes the persistent showcase selection.
+		-- MouseLeave only clears the transient hover; _focusId then falls back to
+		-- this selected item instead of reverting the preview to the default headband.
+		self.selectedId = item.id
 		self:_refreshFocus()
 	end)
 	hit.MouseLeave:Connect(function()
