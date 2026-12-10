@@ -143,6 +143,7 @@
     "ReplicatedStorage/HaxballLab/LobbyView",
     "ReplicatedStorage/HaxballLab/LobbyClient",
     "ReplicatedStorage/HaxballLab/ShopCatalog",
+    "ReplicatedStorage/HaxballLab/PlayStyles",
     "ReplicatedStorage/HaxballLab/CosmeticArt",
     "ReplicatedStorage/HaxballLab/ShopPanel",
     "ReplicatedStorage/HaxballLab/RoomBrowserView",
