@@ -549,6 +549,51 @@ do
 		safe.kick == false)
 end
 
+-- Tight marking: the presser shadows a controlled carrier at a distance and only commits for a reason.
+do
+	local function setup(ballX, carrierBallGap)
+		local ai = newAI()
+		ai:AddBot(5, "blue", -5)
+		local me = disc(5, "blue", ballX + 40, 0, true)
+		local carrier = disc(1, "red", ballX - carrierBallGap, 0, false)
+		return ai, ai.bots[5], me, carrier, { opponents = {} }
+	end
+	local function press(ai, bot, me, carrier, plan, ballX, tick)
+		return ai:pressOpponent(frame({ [5] = me, [1] = carrier }, { x = ballX, y = 0 }, tick), me, bot, -1, carrier, plan)
+	end
+
+	local ai, bot, me, carrier, plan = setup(0, 14)
+	local engagedEarly = false
+	for tick = 30, 60 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		engagedEarly = engagedEarly or bot.engaged
+	end
+	check("marking: a presser within reach of a controlled ball does not lunge at once", not engagedEarly)
+	local target = ai:pressTarget(frame({ [5] = me, [1] = carrier }, { x = 0, y = 0 }, 60), me, bot, -1, carrier)
+	local markGap = math.sqrt((target.x - carrier.x) ^ 2 + (target.y - carrier.y) ^ 2)
+	check("marking: it stands off at the marking distance, not on top of the carrier", markGap > 45 and markGap < 65)
+	local engagedLater, firstEngaged = false, nil
+	for tick = 61, 160 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		if bot.engaged and not firstEngaged then firstEngaged = tick end
+		engagedLater = engagedLater or bot.engaged
+	end
+	check("marking: after waiting it may go for the ball", engagedLater and firstEngaged ~= nil and firstEngaged <= 30 + 85)
+	local giveUp
+	for tick = 161, 260 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		if not bot.engaged and bot.tackleUntil and bot.tackleUntil > 0 then giveUp = giveUp or tick end
+	end
+	check("marking: a lunge that does not win the ball is abandoned and followed by a cooldown", giveUp ~= nil and bot.tackleUntil ~= nil)
+
+	local ai2, bot2, me2, loose, plan2 = setup(0, 40)
+	press(ai2, bot2, me2, loose, plan2, 0, 30)
+	check("marking: a loose ball is contested immediately", bot2.engaged == true)
+	local ai3, bot3, me3, carrier3, plan3 = setup(300, 14)
+	press(ai3, bot3, me3, carrier3, plan3, 300, 30)
+	check("marking: with the ball near our own goal there is no waiting", bot3.engaged == true)
+end
+
 -- Carry runs through the ball without kicking it; the collision moves the ball forward.
 do
 	local ai = newAI()

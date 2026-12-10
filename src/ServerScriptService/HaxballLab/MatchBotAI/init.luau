@@ -39,7 +39,15 @@ local KICKOFF_SPOTS = { { -110, -72 }, { -110, 72 }, { -190, 0 }, { -245, 0 } }
 -- The AI observes a delayed frame and its orders take additional ticks to reach physics.
 local LAG_TICKS = OBSERVATION_DELAY + COMMAND_DELAY -- 5 ticks (about 83 ms) to command application
 local APPLIED_RING = 16 -- must be larger than LAG_TICKS
-local JOCKEY_DISTANCE = 40
+-- Tight marking: the presser shadows the carrier goal-side at MARK_DISTANCE (centre to centre; two discs touch
+-- at about 30) instead of glueing itself to him. It only commits to the ball when there is a reason (the ball
+-- is loose, our goal is in danger, or it has marked for a while) and then backs off for TACKLE_COOLDOWN.
+local MARK_DISTANCE = 54
+local MARK_PATIENCE_MIN = 40    -- ticks of marking before a lunge at a controlled ball can happen
+local MARK_PATIENCE_SPREAD = 40 -- plus up to this many, different for every attempt
+local LUNGE_MAX_TICKS = 36      -- a lunge that has not won the ball by now is abandoned
+local TACKLE_COOLDOWN = 80      -- ticks the presser keeps its distance after a lunge
+local DANGER_DEPTH = 120        -- ball this close to our own goal: no more waiting
 local SHOT_BLOCK_DEPTH = 230
 local MARK_REASSIGN_TICKS = 45
 
@@ -2518,8 +2526,8 @@ function BotAI:pressTarget(frame, me, bot, attack, carrier)
 			gx = -attack
 		end
 		return {
-			x = clamp(predictedX + gx * JOCKEY_DISTANCE, -FIELD_X, FIELD_X),
-			y = clamp(predictedY + gy * JOCKEY_DISTANCE, -FIELD_Y + 25, FIELD_Y - 25),
+			x = clamp(predictedX + gx * MARK_DISTANCE, -FIELD_X, FIELD_X),
+			y = clamp(predictedY + gy * MARK_DISTANCE, -FIELD_Y + 25, FIELD_Y - 25),
 		}
 	end
 
@@ -2545,13 +2553,41 @@ end
 
 function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	local target = self:pressTarget(frame, me, bot, attack, carrier)
-	local gap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
-	local engageRange = me.radius + frame.ball.radius + 18 + (bot.engaged and ENGAGE_EXIT or 0)
-	bot.engaged = gap <= engageRange
-	if bot.engaged then
-		local goals = self.profile.Goals
-		local ownGoalX = attack == 1 and goals.leftX or goals.rightX
-		local ownDepth = (frame.ball.x - ownGoalX) * attack
+	local ball = frame.ball
+	local tick = frame.tick
+	local gap = dist(ball.x - me.x, ball.y - me.y)
+	local goals = self.profile.Goals
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local ownDepth = (ball.x - ownGoalX) * attack
+
+	-- Tight marking: stay in range, goal-side, and wait for a reason to go for the ball.
+	local reach = me.radius + ball.radius + 18
+	local wasEngaged = bot.engaged == true
+	if not bot.markSince then
+		bot.markSince = tick
+		bot.markPatience = MARK_PATIENCE_MIN + math.floor(self:random(bot) * MARK_PATIENCE_SPREAD)
+	end
+	local loose = carrier == nil
+		or dist(ball.x - carrier.x, ball.y - carrier.y) > carrier.radius + ball.radius + 12
+	local ready = tick >= (bot.tackleUntil or 0)
+	local reason = loose or ownDepth < DANGER_DEPTH or tick - bot.markSince >= bot.markPatience
+	local engaged
+	if wasEngaged then
+		engaged = gap <= reach + ENGAGE_EXIT and tick - (bot.engagedSince or tick) < LUNGE_MAX_TICKS
+	else
+		engaged = ready and reason and gap <= reach
+	end
+	if engaged and not wasEngaged then
+		bot.engagedSince = tick
+	end
+	if wasEngaged and not engaged then
+		-- The duel is over (won, lost or given up): back off and start counting patience again.
+		bot.tackleUntil = tick + TACKLE_COOLDOWN
+		bot.markSince = nil
+	end
+	bot.engaged = engaged
+
+	if engaged then
 		if ownDepth < 150 then
 			-- Winning the ball in front of our own goal: clear it wide, do not gamble.
 			local clearX, clearY = self:clearanceTarget(frame, attack, plan.opponents)
@@ -2805,6 +2841,9 @@ function BotAI:decide(frame, bot)
 	end
 	if not isPresser and not isCarrier then
 		bot.engaged = false
+	end
+	if not isPresser then
+		bot.markSince = nil
 	end
 	local pendingPass = bot.attackIntent and bot.attackIntent.kind == "pass"
 		and frame.tick <= (bot.attackIntentUntil or 0)
