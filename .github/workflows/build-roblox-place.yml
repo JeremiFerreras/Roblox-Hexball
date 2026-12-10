@@ -45,6 +45,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json
+          from collections import Counter
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
@@ -59,6 +60,16 @@ jobs:
           assert player_properties.get("PreferredPlayersInternal") == "28", "preferred server size must be 28"
           root = ET.parse(place).getroot()
           assert root.tag == "roblox", root.tag
+
+          # Roblox Studio rejects places containing duplicate instance UniqueIds.
+          unique_ids = [
+              (node.text or "").strip().lower()
+              for node in root.iter("UniqueId")
+              if node.get("name") == "UniqueId" and (node.text or "").strip()
+          ]
+          duplicate_ids = sorted(value for value, count in Counter(unique_ids).items() if count > 1)
+          assert not duplicate_ids, f"duplicate instance UniqueIds: {duplicate_ids}"
+          print(f"PASS: {len(unique_ids)} instance UniqueIds are unique")
 
           names = {}
           for item in root.iter("Item"):
