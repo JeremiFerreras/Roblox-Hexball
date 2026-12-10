@@ -11,15 +11,16 @@ Performance.Points = {
     ProgressivePass = 9,
     SwitchPass = 8,
     Interception = 18,
-    OwnGoal = -35,
+    OwnGoal = -50,
     DangerousLoss = -12,
     CriticalLoss = -18,
     Recovery = 8,
     KeyCut = 28,
     DecisiveSave = 40,
     WonTackle = 12,
-    Clearance = 7,
-    ProgressiveCarry = 10,
+    Clearance = 5,
+    ProgressiveCarry = 7,
+    ShotOnTarget = 8,
 }
 
 -- Rewards are based on the match's final points, with additive achievement bonuses.
@@ -704,6 +705,9 @@ function Performance:Observe(result, state)
                     shot.tick = tick
                     self.pendingShot = shot
                     self.lastShot = { slot = shooterSlot, userId = self.slotUsers[shooterSlot], team = shooter.team, tick = tick }
+                    local onTarget = self:_award(shooterSlot, "Tiro a puerta", Performance.Points.ShotOnTarget, tick,
+                        "shotOnTarget", self.tickRate * 3)
+                    if onTarget then table.insert(awards, onTarget) end
                 else
                     self.pendingShot = nil
                 end
@@ -730,7 +734,7 @@ function Performance:Observe(result, state)
 
                 if isClearance then
                     local clearance = self:_award(shooterSlot, "Despeje", Performance.Points.Clearance, tick,
-                        "clearance", self.tickRate * 2)
+                        "clearance", self.tickRate * 4)
                     if clearance then table.insert(awards, clearance) end
                 end
             end

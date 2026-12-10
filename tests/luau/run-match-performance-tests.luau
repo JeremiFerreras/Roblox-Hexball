@@ -296,7 +296,7 @@ do
         and not awardHas(turnover, "Pérdida crítica", 101, -18))
 end
 
--- An own goal is a fixed -35 deduction, not a goal award.
+-- An own goal is a fixed -50 deduction, not a goal award.
 do
     local p = newPerformance()
     local ownGoal = observe(p, 695, {}, {
@@ -304,7 +304,7 @@ do
     }, state(695, -370, 0, -4, 0, {
         [1] = { -200, 0 }, [2] = { -100, 0 }, [3] = { 150, 0 }, [5] = { -340, 0 },
     }))
-    check("own goal subtracts 35 points", awardHas(ownGoal, "Autogol", 105, -35))
+    check("own goal subtracts 50 points", awardHas(ownGoal, "Autogol", 105, -50))
     check("own goal is not counted as a scored goal", p:Snapshot().players[4].goals == 0)
 end
 
@@ -410,7 +410,7 @@ do
     local clear = observe(p, 100, { kick(1) }, nil, state(100, -240, 0, 5, 0, pos))
     observe(p, 110, { touch(5, 1, 0.4) }, nil, state(110, -120, 10, 2, 0, pos))
     local after = observe(p, 130, { kick(5) }, nil, state(130, -110, 10, 3, 0, pos))
-    check("a clearance is rewarded", awardHas(clear, "Despeje", 101, 7))
+    check("a clearance is rewarded", awardHas(clear, "Despeje", 101, 5))
     check("a rival winning a cleared ball does not punish the clearer", total(after, 101) == 0)
 end
 do
@@ -457,7 +457,7 @@ do
     local p = newPerformance()
     local goal = observe(p, 200, {}, { { kind = "goalScored", team = "blue", tick = 200, lastTouch = { playerId = 1, team = "red" } } },
         state(200, -400, 0, -2, 0, { [1] = { -380, 0 }, [2] = { 0, 0 }, [5] = { 100, 0 } }))
-    check("a genuine own goal is still -35", awardHas(goal, "Autogol", 101, -35))
+    check("a genuine own goal is still -50", awardHas(goal, "Autogol", 101, -50))
 end
 do
     -- A shot that is stopped (the ball no longer heads into the goal) is still a save.
@@ -466,6 +466,29 @@ do
     observe(p, 100, { kick(5) }, nil, state(100, -200, 0, -6, 0, pos))
     local stop = observe(p, 112, { touch(1, 3, 0.3) }, nil, state(112, -290, 8, 1.5, 0, pos))
     check("a stopped shot is still rewarded", awardHas(stop, "Corte clave", 101, 28) or awardHas(stop, "Parada decisiva", 101, 40))
+end
+
+-- Balance: on-target shots, clearances and carries.
+do
+    local p = newPerformance()
+    local pos = { [1] = { 200, 0 }, [2] = { 0, 0 }, [5] = { -300, 0 } }
+    local shot = observe(p, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))
+    check("an on-target shot that is not a goal earns +8", awardHas(shot, "Tiro a puerta", 101, 8))
+    local again = observe(p, 130, { kick(1) }, nil, state(130, 210, 0, 6, 0, pos))
+    check("on-target shots cannot be farmed inside 3 s", total(again, 101) == 0)
+    local later = observe(p, 300, { kick(1) }, nil, state(300, 210, 0, 6, 0, pos))
+    check("a later on-target shot counts again", awardHas(later, "Tiro a puerta", 101, 8))
+    local wide = observe(newPerformance(), 100, { kick(1) }, nil, state(100, 210, 0, 6, 4, pos))
+    check("a shot that misses the goal earns nothing", total(wide, 101) == 0)
+end
+do
+    local p = newPerformance()
+    local pos = { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { 300, 0 } }
+    local first = observe(p, 100, { kick(1) }, nil, state(100, -240, 0, 5, 0, pos))
+    local quick = observe(p, 160, { kick(1) }, nil, state(160, -240, 0, 5, 0, pos))
+    local slow = observe(p, 400, { kick(1) }, nil, state(400, -240, 0, 5, 0, pos))
+    check("clearances are +5 with a 4 s pause", awardHas(first, "Despeje", 101, 5) and total(quick, 101) == 0
+        and awardHas(slow, "Despeje", 101, 5))
 end
 
 print(string.format("PASS %d match performance checks", passed))

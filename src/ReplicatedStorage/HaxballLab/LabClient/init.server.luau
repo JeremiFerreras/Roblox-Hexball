@@ -682,6 +682,7 @@ local awardIcons = {
     ["Pérdida peligrosa"] = "alert",
     ["Pérdida crítica"] = "alert",
     ["Despeje"] = "chevron",
+    ["Tiro a puerta"] = "arrow",
 }
 
 local function createAwardToast(award)
