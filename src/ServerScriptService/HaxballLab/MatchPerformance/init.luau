@@ -87,6 +87,13 @@ function Performance.new(profile, options)
         -- Furthest confirmed forward point reached during the current possession.
         -- Passing back to the same teammate cannot mint points again.
         possessionFrontier = nil,
+        -- Where, when and how the current possessor last touched the ball. A turnover is judged at that
+        -- moment (not where the player stands later) and only if the rival wins it soon enough.
+        lastPossessionX = nil,
+        lastPossessionTick = nil,
+        lastPossessionSafe = false, -- last touch was a clearance or a shot: giving it away is not a loss
+        lastKickTick = nil,
+        lastShot = nil, -- last on-target shot { slot, userId, team, tick } while it can still be credited
         dribbles = {},
         cooldowns = {},
         awardSequence = 0,
@@ -190,6 +197,8 @@ function Performance:Reset(roster)
     self.lastPossessionTeam = nil
     self.lastPossessionSlot = nil
     self.possessionFrontier = nil
+    self.lastPossessionX, self.lastPossessionTick, self.lastPossessionSafe = nil, nil, false
+    self.lastKickTick, self.lastShot = nil, nil
     self.dribbles = {}
     self.cooldowns = {}
     self.awardSequence = 0
@@ -334,10 +343,17 @@ local function isOnTargetShot(profile, ball, shooter)
     }
 end
 
-function Performance:_penalizeDangerousLoss(slot, player, tick, awards, expectedUserId)
-    if not player or not expectedUserId then return end
+-- A turnover is only a loss when it is a real one, judged where it happened:
+--  * at the spot of the player's last touch, not where they stand when the rival gets the ball;
+--  * only if the rival got it soon after (a ball that rolled free for seconds is no longer that player's loss);
+--  * never after a clearance or a shot: sending the ball away is the right play, whoever gets it next.
+local LOSS_WINDOW_SECONDS = 2.5
+
+function Performance:_penalizeDangerousLoss(slot, player, tick, awards, expectedUserId, touchX, touchTick, safe)
+    if not player or not expectedUserId or safe then return end
+    if touchTick and tick - touchTick > self.tickRate * LOSS_WINDOW_SECONDS then return end
     local direction = player.team == "red" and 1 or -1
-    local ownTerritory = player.x * direction
+    local ownTerritory = (touchX or player.x) * direction
     -- Only punish a confirmed turnover in the defensive half. Midfield and attacking
     -- losses are part of normal play and never subtract points.
     if ownTerritory >= 0 then return end
@@ -375,7 +391,7 @@ function Performance:_finishInterception(flight, tick, awards)
         self:_penalizeDangerousLoss(flight.passerSlot, {
             team = flight.team,
             x = flight.startX,
-        }, tick, awards, flight.passerUserId)
+        }, tick, awards, flight.passerUserId, flight.startX, flight.tick, flight.isClearance)
     end
 
     local opponent = flight.opponentTouchTeam
@@ -441,16 +457,25 @@ function Performance:_recordGoal(event, tick, awards)
     local team = event.team
     local touch = event.lastTouch
     if touch and type(touch.playerId) == "number" then
-        if touch.team == team then
-            local award = self:_award(touch.playerId, "Gol", Performance.Points.Goal, tick)
+        local scorerSlot, scorerTeam = touch.playerId, touch.team
+        -- A defender who only deflects a shot that was already going in did not score an own goal:
+        -- the goal belongs to the shooter.
+        local shot = self.lastShot
+        if scorerTeam ~= nil and scorerTeam ~= team and shot and shot.team == team
+            and shot.userId == self.slotUsers[shot.slot]
+            and tick - shot.tick <= self.tickRate * 4 then
+            scorerSlot, scorerTeam = shot.slot, team
+        end
+        if scorerTeam == team then
+            local award = self:_award(scorerSlot, "Gol", Performance.Points.Goal, tick)
             if award then table.insert(awards, award) end
-        elseif touch.team ~= nil then
-            local ownGoal = self:_award(touch.playerId, "Autogol", Performance.Points.OwnGoal, tick)
+        elseif scorerTeam ~= nil then
+            local ownGoal = self:_award(scorerSlot, "Autogol", Performance.Points.OwnGoal, tick)
             if ownGoal then table.insert(awards, ownGoal) end
         end
-        local scorerUserId = self.slotUsers[touch.playerId]
+        local scorerUserId = self.slotUsers[scorerSlot]
         local last = self.passChain[#self.passChain]
-        if touch.team == team and last and last.passerUserId and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
+        if scorerTeam == team and last and last.passerUserId and last.receiverUserId == scorerUserId and last.passerUserId ~= scorerUserId
             and tick - last.tick <= self.tickRate * 4 then
             local assistLabel = last.indirect and "Asistencia indirecta" or "Asistencia directa"
             local assistPoints = last.indirect and Performance.Points.IndirectAssist or Performance.Points.DirectAssist
@@ -466,10 +491,12 @@ function Performance:_recordGoal(event, tick, awards)
     end
     self.pendingPass = nil
     self.pendingShot = nil
+    self.lastShot = nil
     self.passChain = {}
     self.lastPossessionTeam = nil
     self.lastPossessionSlot = nil
     self.possessionFrontier = nil
+    self.lastPossessionX, self.lastPossessionTick, self.lastPossessionSafe = nil, nil, false
     self.dribbles = {}
 end
 
@@ -485,7 +512,9 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
     local deflectionOnly = false
 
     if shot and not shot.blocked and shot.shooterTeam ~= player.team and tick - shot.tick <= self.tickRate * 2
-        and (approach >= 0.65 or impulse >= 0.2) then
+        and (approach >= 0.65 or impulse >= 0.2)
+        -- A touch that leaves the shot still heading into the goal is a deflection, not a save or a block.
+        and not isOnTargetShot(self.profile, ball, { id = shot.shooterSlot, team = shot.shooterTeam }) then
         local ownGoalX = player.team == "red" and self.profile.Goals.leftX or self.profile.Goals.rightX
         local distance = math.abs(player.x - ownGoalX)
         local inGoalArea = distance <= 115 and math.abs(player.y) <= self.profile.Goals.halfHeight + 32
@@ -495,6 +524,7 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
         if award then table.insert(awards, award) end
         shot.blocked = true
         self.pendingShot = nil
+        self.lastShot = nil
         self.pendingPass = nil
         self.passChain = {}
         self.lastPossessionTeam = player.team
@@ -534,17 +564,24 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
                 deflectionOnly = true
             end
         end
+    elseif not blockedThisContact and not flight and self.lastPossessionTeam and self.lastPossessionTeam ~= player.team
+        and approach < 0.3 and impulse < 0.1 then
+        -- A feather-light brush is not winning the ball: nobody gains or loses anything.
+        deflectionOnly = true
     elseif not blockedThisContact and not flight and self.lastPossessionTeam and self.lastPossessionTeam ~= player.team then
         local previousSlot = self.lastPossessionSlot
         local previousPlayer = previousSlot and state.players and state.players[previousSlot]
-        local award = self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 4)
+        -- Picking up a ball that rolled free for seconds is not taking it from anybody.
+        local fresh = not self.lastPossessionTick or tick - self.lastPossessionTick <= self.tickRate * LOSS_WINDOW_SECONDS
+        local award = fresh and self:_award(slot, "Recuperación", Performance.Points.Recovery, tick, "recovery", self.tickRate * 4)
         if award then table.insert(awards, award) end
         self:_penalizeDangerousLoss(
             previousSlot,
             previousPlayer,
             tick,
             awards,
-            previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot])
+            previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot]),
+            self.lastPossessionX, self.lastPossessionTick, self.lastPossessionSafe
         )
         self.possessionFrontier = player.x * (player.team == "red" and 1 or -1)
         self.passChain = {}
@@ -580,6 +617,12 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
         end
         self.lastPossessionTeam = player.team
         self.lastPossessionSlot = slot
+        self.lastPossessionX = player.x
+        self.lastPossessionTick = tick
+        -- The contact that comes with a kick keeps the kick's flag; any later touch is ordinary play.
+        if not self.lastKickTick or tick > self.lastKickTick then
+            self.lastPossessionSafe = false
+        end
     end
 end
 
@@ -624,7 +667,9 @@ function Performance:Observe(result, state)
                 if self.lastPossessionTeam and self.lastPossessionTeam ~= shooter.team and not confirmedInterception then
                     local previousSlot = self.lastPossessionSlot
                     local previousPlayer = previousSlot and players[previousSlot]
-                    local recovery = self:_award(
+                    local fresh = not self.lastPossessionTick
+                        or tick - self.lastPossessionTick <= self.tickRate * LOSS_WINDOW_SECONDS
+                    local recovery = fresh and self:_award(
                         shooterSlot,
                         "Recuperación",
                         Performance.Points.Recovery,
@@ -638,7 +683,8 @@ function Performance:Observe(result, state)
                         previousPlayer,
                         tick,
                         awards,
-                        previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot])
+                        previousPlayer and (previousPlayer.ownerUserId or self.slotUsers[previousSlot]),
+                        self.lastPossessionX, self.lastPossessionTick, self.lastPossessionSafe
                     )
                 end
                 local chainLast = self.passChain[#self.passChain]
@@ -657,9 +703,19 @@ function Performance:Observe(result, state)
                 if shot then
                     shot.tick = tick
                     self.pendingShot = shot
+                    self.lastShot = { slot = shooterSlot, userId = self.slotUsers[shooterSlot], team = shooter.team, tick = tick }
                 else
                     self.pendingShot = nil
                 end
+                local direction = shooter.team == "red" and 1 or -1
+                local ownGoalX = shooter.team == "red" and self.profile.Goals.leftX or self.profile.Goals.rightX
+                local isClearance = math.abs(shooter.x - ownGoalX) <= 150 and (ball.vx or 0) * direction >= 1.5
+                self.lastPossessionSlot = shooterSlot
+                self.lastPossessionTeam = shooter.team
+                self.lastPossessionX = shooter.x
+                self.lastPossessionTick = tick
+                self.lastKickTick = tick
+                self.lastPossessionSafe = isClearance or shot ~= nil
                 self.pendingPass = {
                     passerSlot = shooterSlot,
                     passerUserId = self.slotUsers[shooterSlot],
@@ -669,11 +725,10 @@ function Performance:Observe(result, state)
                     tick = tick,
                     deflected = false,
                     isShot = shot ~= nil,
+                    isClearance = isClearance,
                 }
 
-                local direction = shooter.team == "red" and 1 or -1
-                local ownGoalX = shooter.team == "red" and self.profile.Goals.leftX or self.profile.Goals.rightX
-                if math.abs(shooter.x - ownGoalX) <= 150 and (ball.vx or 0) * direction >= 1.5 then
+                if isClearance then
                     local clearance = self:_award(shooterSlot, "Despeje", Performance.Points.Clearance, tick,
                         "clearance", self.tickRate * 2)
                     if clearance then table.insert(awards, clearance) end

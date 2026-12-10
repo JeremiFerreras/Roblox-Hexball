@@ -393,4 +393,79 @@ do
         lateRecord ~= nil and lateRecord.playedFullMatch == false)
 end
 
+-- Fair negatives: a negative must describe something that really happened, where it happened.
+local function kick(slot) return { kind = "kick", targetId = "ball", playerId = slot } end
+local function touch(slot, approach, impulse)
+    return { kind = "discContact", discA = "ball", discB = slot, normalSpeedBefore = -approach, impulse = impulse }
+end
+local function total(awards, userId)
+    local sum = 0
+    for _, a in ipairs(awards) do if a.userId == userId then sum += a.points end end
+    return sum
+end
+do
+    -- A clearance is never a loss, even when a rival ends up with the ball.
+    local p = newPerformance()
+    local pos = { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { -120, 10 } }
+    local clear = observe(p, 100, { kick(1) }, nil, state(100, -240, 0, 5, 0, pos))
+    observe(p, 110, { touch(5, 1, 0.4) }, nil, state(110, -120, 10, 2, 0, pos))
+    local after = observe(p, 130, { kick(5) }, nil, state(130, -110, 10, 3, 0, pos))
+    check("a clearance is rewarded", awardHas(clear, "Despeje", 101, 7))
+    check("a rival winning a cleared ball does not punish the clearer", total(after, 101) == 0)
+end
+do
+    -- The loss is judged where the player touched the ball, not where they stand later.
+    local p = newPerformance()
+    observe(p, 100, { touch(1, 1, 0.3) }, nil, state(100, -250, 0, 0, 0, { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { 100, 0 } }))
+    local later = observe(p, 150, { touch(5, 1, 0.3) }, nil, state(150, -240, 0, 0, 0,
+        { [1] = { 150, 0 }, [2] = { 0, 0 }, [5] = { -240, 0 } }))
+    check("a quick turnover in our own box is still a critical loss", awardHas(later, "Pérdida crítica", 101, -18))
+    local q = newPerformance()
+    observe(q, 100, { touch(1, 1, 0.3) }, nil, state(100, 200, 0, 0, 0, { [1] = { 200, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }))
+    local upfield = observe(q, 150, { touch(5, 1, 0.3) }, nil, state(150, 210, 0, 0, 0,
+        { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { 210, 0 } }))
+    check("a player who lost it upfield is not punished for standing in their own box now", total(upfield, 101) == 0)
+end
+do
+    -- A ball that rolled free for seconds is nobody's loss and nobody's recovery.
+    local p = newPerformance()
+    observe(p, 100, { touch(1, 1, 0.3) }, nil, state(100, -250, 0, 0, 0, { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { 100, 0 } }))
+    local late = observe(p, 580, { touch(5, 1, 0.3) }, nil, state(580, -250, 0, 0, 0,
+        { [1] = { -200, 0 }, [2] = { 0, 0 }, [5] = { -245, 0 } }))
+    check("a rival touching a ball that was free for 8 s costs nobody points", total(late, 101) == 0 and total(late, 105) == 0)
+end
+do
+    -- A feather-light brush neither wins the ball nor loses it.
+    local p = newPerformance()
+    observe(p, 100, { touch(1, 1, 0.3) }, nil, state(100, -250, 0, 0, 0, { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { 100, 0 } }))
+    local brush = observe(p, 105, { touch(5, 0.1, 0.02) }, nil, state(105, -245, 0, 0.5, 0, { [1] = { -250, 0 }, [2] = { 0, 0 }, [5] = { -240, 0 } }))
+    check("a light brush from a rival gives and takes nothing", total(brush, 101) == 0 and total(brush, 105) == 0)
+end
+do
+    -- A defender deflecting a shot that was already going in did not score an own goal.
+    local p = newPerformance()
+    local pos = { [1] = { -300, 10 }, [2] = { 100, 0 }, [5] = { -190, 0 } }
+    observe(p, 100, { kick(5) }, nil, state(100, -200, 0, -6, 0, pos))
+    local deflect = observe(p, 112, { touch(1, 3, 0.3) }, nil, state(112, -300, 8, -4, 0, pos))
+    local goal = observe(p, 120, {}, { { kind = "goalScored", team = "blue", tick = 120, lastTouch = { playerId = 1, team = "red" } } },
+        state(120, -400, 8, -4, 0, pos))
+    check("a deflection that keeps the shot on target is not a save", total(deflect, 1 + 100) == 0)
+    check("the shooter gets the goal, the defender no own goal", awardHas(goal, "Gol", 105, 125) and total(goal, 101) == 0)
+end
+do
+    -- A real own goal (no rival shot involved) still costs 35.
+    local p = newPerformance()
+    local goal = observe(p, 200, {}, { { kind = "goalScored", team = "blue", tick = 200, lastTouch = { playerId = 1, team = "red" } } },
+        state(200, -400, 0, -2, 0, { [1] = { -380, 0 }, [2] = { 0, 0 }, [5] = { 100, 0 } }))
+    check("a genuine own goal is still -35", awardHas(goal, "Autogol", 101, -35))
+end
+do
+    -- A shot that is stopped (the ball no longer heads into the goal) is still a save.
+    local p = newPerformance()
+    local pos = { [1] = { -300, 10 }, [2] = { 100, 0 }, [5] = { -190, 0 } }
+    observe(p, 100, { kick(5) }, nil, state(100, -200, 0, -6, 0, pos))
+    local stop = observe(p, 112, { touch(1, 3, 0.3) }, nil, state(112, -290, 8, 1.5, 0, pos))
+    check("a stopped shot is still rewarded", awardHas(stop, "Corte clave", 101, 28) or awardHas(stop, "Parada decisiva", 101, 40))
+end
+
 print(string.format("PASS %d match performance checks", passed))
