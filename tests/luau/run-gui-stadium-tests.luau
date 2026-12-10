@@ -421,8 +421,8 @@ check("player number is a centered child of its moving disc",
     and near(tokenOne.label.Size.ScaleY, 0.88))
 -- At 1280x720 the view spans 800x450 units, so the camera may only travel x in [-20, 20]:
 -- following the player at x=-162.5 is clamped to -20 and the player sits left of centre.
-check("static pitch World container follows the clamped camera",
-    near(renderer.world.Position.X, 672) and near(renderer.world.Position.Y, 360))
+check("static pitch World container follows the clamped camera from the viewport centre",
+    near(renderer.world.Position.X, 32) and near(renderer.world.Position.Y, 0))
 check("red token is visible and offset from the clamped camera", tokenOne.frame.Visible
     and near(tokenOne.frame.Position.X, 412) and near(tokenOne.frame.Position.Y, 360))
 check("blue slot five uses its remote position", tokenFive.frame.Visible
