@@ -59,8 +59,8 @@ do
         local layout = { width = width, height = height, scale = scale }
         local drawnLeftX = Renderer.worldToViewport(scene.bounds.minX, 0, layout)
         local drawnRightX = Renderer.worldToViewport(scene.bounds.maxX, 0, layout)
-        local drawnTopY = Renderer.worldToViewport(0, scene.bounds.maxY, layout)
-        local drawnBottomY = Renderer.worldToViewport(0, scene.bounds.minY, layout)
+        local _, drawnTopY = Renderer.worldToViewport(0, scene.bounds.maxY, layout)
+        local _, drawnBottomY = Renderer.worldToViewport(0, scene.bounds.minY, layout)
         check(string.format("showcase fits both goals at %dx%d", width, height),
             drawnLeftX >= 0 and drawnRightX <= width and drawnTopY >= 0 and drawnBottomY <= height)
         check(string.format("showcase remains centred at %dx%d", width, height),
