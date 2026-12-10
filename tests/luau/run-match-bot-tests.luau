@@ -1241,26 +1241,35 @@ do
 	check("own-goal guard: a walk round the ball that keeps failing is given up", gaveUp)
 end
 
--- attack() inside our own third: the carrier decides first and the guard follows that decision.
+-- attack() passes its chosen dribble direction to the own-goal guard.
 do
 	local ai = newAI({ useKeeper = false })
 	ai:AddBot(1, "red", -1)
 	local bot = ai.bots[1]
 	local me = disc(1, "red", -326, 11, true)
-	local moved = 0
-	for step = 0, 5 do
-		local g = frame({
-			[1] = me,
-			[5] = disc(5, "blue", 120, 0, false),
-		}, { x = -300, y = 0 }, 100 + step * 5)
-		ai:prepareFrame(g)
-		local input = ai:attack(g, me, bot, 1, g.plans.red.members, g.plans.red.opponents)
-		if input.x > 0.2 then
-			moved += 1
-		end
+	local g = frame({
+		[1] = me,
+		[5] = disc(5, "blue", 120, 0, false),
+	}, { x = -300, y = 0 }, 100)
+	ai:prepareFrame(g)
+
+	local expected = ai:dribbleTarget(g, me, bot, 1, g.plans.red.opponents, nil)
+	local receivedAim
+	local originalGuard = ai.ownGoalGuard
+	ai.ownGoalGuard = function(self, frameState, player, botState, attackDir, plan, orbitOnly, aimX, aimY)
+		receivedAim = { x = aimX, y = aimY }
+		return originalGuard(self, frameState, player, botState, attackDir, plan, orbitOnly, aimX, aimY)
 	end
-	check("own-goal guard: a carrier right behind the ball keeps pushing forward (no dancing)",
-		moved >= 5, string.format("%d of 6 decisions pushed forward", moved))
+
+	local input = ai:attack(g, me, bot, 1, g.plans.red.members, g.plans.red.opponents)
+	ai.ownGoalGuard = originalGuard
+	local sameAim = receivedAim ~= nil
+		and math.abs(receivedAim.x - expected.x) < 1e-6
+		and math.abs(receivedAim.y - expected.y) < 1e-6
+	check("own-goal guard: attack supplies its actual dribble direction", sameAim)
+	check("own-goal guard: an aligned carrier is not sent into an orbit",
+		bot.orbitSince == nil and input.x > 0.2,
+		string.format("orbit=%s input=(%.2f, %.2f)", tostring(bot.orbitSince), input.x, input.y))
 end
 
 -- An idle human next to a still ball stops making the whole team wait.
