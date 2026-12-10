@@ -1108,6 +1108,7 @@ function Panel:_ensurePreview()
 		self.renderer = options.Renderer.new(options.playerGui, drawn and sealedScene or options.scene, nil,
 			options.sceneApi, self.pitch)
 		self.renderer.fitWholePitch = true
+		self.renderer.fitPadding = 0.88 -- 6% inset on each edge; only the showcase camera is zoomed out.
 	end)
 	if not built then
 		self.show = nil

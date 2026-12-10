@@ -564,6 +564,24 @@ function Renderer:_placeStatic(layout)
     self.lastScale = scale
 end
 
+-- Return a uniform scale that fits the full stadium bounds inside a viewport.
+-- padding is a fraction of the maximum edge-to-edge fit (1 = exact fit, 0.88 = 6% inset per side).
+function Renderer.fitBoundsScale(width, height, bounds, padding)
+    assert(type(width) == "number" and width > 0 and type(height) == "number" and height > 0,
+        "viewport dimensions must be positive")
+    assert(type(bounds) == "table" and type(bounds.minX) == "number" and type(bounds.maxX) == "number"
+        and type(bounds.minY) == "number" and type(bounds.maxY) == "number",
+        "stadium bounds are required")
+    local spanWidth, spanHeight = bounds.maxX - bounds.minX, bounds.maxY - bounds.minY
+    assert(spanWidth > 0 and spanHeight > 0, "stadium bounds must have positive area")
+    local inset = tonumber(padding) or 1
+    if inset ~= inset then
+        inset = 1
+    end
+    inset = math.clamp(inset, 0.5, 1)
+    return math.min(width / spanWidth, height / spanHeight) * inset
+end
+
 function Renderer:render(frame, focus)
     local viewport = self.root.AbsoluteSize
     local width = viewport and viewport.X or 0
@@ -576,7 +594,7 @@ function Renderer:render(frame, focus)
     if self.fitWholePitch then
         -- Spectator panels show the complete stadium instead of the match camera crop.
         local bounds = self.scene.bounds
-        layout.scale = math.min(width / (bounds.maxX - bounds.minX), height / (bounds.maxY - bounds.minY))
+        layout.scale = Renderer.fitBoundsScale(width, height, bounds, self.fitPadding)
     end
     -- The requested focus is clamped so the view never leaves the stadium.
     local requestedCamera = self.requestedCamera

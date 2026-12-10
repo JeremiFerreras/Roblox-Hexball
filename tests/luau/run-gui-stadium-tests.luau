@@ -29,6 +29,16 @@ end
 
 local scene = Scene.build(Profile, Reference)
 check("stadium bounds retain 840x400 logical units", scene.width == 840 and scene.height == 400)
+do
+    local base = Renderer.fitBoundsScale(840, 400, scene.bounds)
+    local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.88)
+    local horizontalInset = (840 - (scene.bounds.maxX - scene.bounds.minX) * shopFit) * 0.5 / 840
+    local verticalInset = (400 - (scene.bounds.maxY - scene.bounds.minY) * shopFit) * 0.5 / 400
+    check("shop showcase zooms out to 88% of the edge-to-edge fit", near(shopFit, base * 0.88))
+    check("shop showcase leaves a 6% safety margin on all four edges",
+        near(horizontalInset, 0.06) and near(verticalInset, 0.06))
+    check("default stadium fit remains unchanged when no padding is requested", near(base, 1))
+end
 check("playable grass rectangle matches Classic HBS", scene.grass.minX == -370 and scene.grass.maxX == 370
     and scene.grass.minY == -170 and scene.grass.maxY == 170)
 check("all four physical posts are present", #scene.posts == 4)
