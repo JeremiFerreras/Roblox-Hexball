@@ -129,7 +129,6 @@
     "ReplicatedStorage/HaxballLab/GuiStadiumRenderer",
     "ReplicatedStorage/HaxballLab/RosterAllocator",
     "ReplicatedStorage/HaxballLab/ShowcasePlays",
-    "ReplicatedStorage/HaxballLab/HubPresentation",
     "ReplicatedStorage/HaxballLab/MainMenu",
     "ReplicatedStorage/HaxballLab/StadiumAudioCatalog",
     "ReplicatedStorage/HaxballLab/StadiumAudio",
@@ -157,7 +156,6 @@
   ],
   "layout": [
     false,
-    true,
     true,
     true,
     true,

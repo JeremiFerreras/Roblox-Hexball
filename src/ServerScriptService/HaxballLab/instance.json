@@ -114,8 +114,6 @@
   "children": [
     "ServerScriptService/HaxballLab/Physics2D",
     "ServerScriptService/HaxballLab/LabServer",
-    "ServerScriptService/HaxballLab/HubWorld",
-    "ServerScriptService/HaxballLab/HubServer",
     "ServerScriptService/HaxballLab/LabRegression",
     "ServerScriptService/HaxballLab/PhysicsCore2D",
     "ServerScriptService/HaxballLab/ClassicStadium2D",
@@ -143,8 +141,6 @@
   ],
   "layout": [
     false,
-    true,
-    true,
     true,
     true,
     true,
