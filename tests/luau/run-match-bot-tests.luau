@@ -1172,4 +1172,43 @@ do
 		near.settled == true and far.settled == false)
 end
 
+-- Own-goal guard: with the ball in front of our goal and the bot on the field side of it, the bot walks round
+-- the ball instead of driving it into the goal; once behind the ball it clears it.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -300, 0, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", 200, 100, false) }, { x = -340, y = 0 })
+	ai:prepareFrame(f)
+	local out = ai:ownGoalGuard(f, me, ai.bots[1], 1, { opponents = { f.players[5] } }, false)
+	check("own-goal guard: a bot on the field side of a ball by its goal walks round it, not straight at it",
+		out ~= nil and out.kick == false and out.y ~= 0, out and string.format("%d,%d", out.x, out.y) or "nil")
+
+	-- The spot behind the ball, on the line of the clearance.
+	local g = frame({ [1] = disc(1, "red", 0, 0, true), [5] = disc(5, "blue", 200, 100, false) }, { x = -340, y = 0 })
+	local cx, cy = ai:clearanceTarget(g, 1, { g.players[5] })
+	local len = math.sqrt((cx + 340) ^ 2 + cy ^ 2)
+	local behind = disc(1, "red", -340 - (cx + 340) / len * 40, -cy / len * 40, true)
+	g.players[1] = behind
+	ai:prepareFrame(g)
+	check("own-goal guard: behind the ball, orbit-only mode leaves the decision to the caller",
+		ai:ownGoalGuard(g, behind, ai.bots[1], 1, { opponents = { g.players[5] } }, true) == nil)
+	check("own-goal guard: behind the ball, it goes for the clearance",
+		ai:ownGoalGuard(g, behind, ai.bots[1], 1, { opponents = { g.players[5] } }, false) ~= nil)
+
+	local far = frame({ [1] = me, [5] = disc(5, "blue", 200, 100, false) }, { x = 40, y = 0 })
+	ai:prepareFrame(far)
+	check("own-goal guard: a ball far from our goal is not its business",
+		ai:ownGoalGuard(far, me, ai.bots[1], 1, { opponents = {} }, false) == nil)
+
+	-- Blue mirrors it: its own goal is on the right.
+	local blueAI = newAI({ useKeeper = false })
+	blueAI:AddBot(5, "blue", -5)
+	local blueMe = disc(5, "blue", 300, 0, true)
+	local h = frame({ [1] = disc(1, "red", -200, 100, false), [5] = blueMe }, { x = 340, y = 0 })
+	blueAI:prepareFrame(h)
+	local mirrored = blueAI:ownGoalGuard(h, blueMe, blueAI.bots[5], -1, { opponents = { h.players[1] } }, false)
+	check("own-goal guard: blue walks round the ball at its own goal too", mirrored ~= nil and mirrored.y ~= 0)
+end
+
 print(string.format("PASS %d match bot checks", passed))

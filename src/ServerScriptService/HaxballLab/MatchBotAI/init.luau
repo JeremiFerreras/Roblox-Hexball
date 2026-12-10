@@ -50,6 +50,11 @@ local TACKLE_COOLDOWN = 80      -- ticks the presser keeps its distance after a 
 local DANGER_DEPTH = 120        -- ball this close to our own goal: no more waiting
 local SHOT_BLOCK_DEPTH = 230
 local MARK_REASSIGN_TICKS = 45
+-- Ball close to our own goal with the bot on the field side of it: walk round the ball (never through it)
+-- to stand between the ball and the goal, then clear it. Pushing it from the field side is an own goal.
+local OWN_GOAL_DANGER_DEPTH = 135 -- ball this close to our goal line (along the pitch) is in the danger zone
+local ORBIT_MARGIN = 20           -- extra room between the bot's edge and the ball while it walks round
+local ORBIT_MAX_STEP = 0.95       -- radians of the ring walked ahead of the bot at each decision
 
 -- Team shape: stable positional roles with contextual, slow formation changes.
 -- The shape is a guide, not a rigid grid; every spot is scored against live space and passing lanes.
@@ -2408,6 +2413,10 @@ end
 
 function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local ball = frame.ball
+	local guard = self:ownGoalGuard(frame, me, bot, attack, { opponents = opponents }, true)
+	if guard then
+		return guard
+	end
 	local goalX = attack == 1 and self.profile.Goals.rightX or self.profile.Goals.leftX
 	local goalDistance = math.abs(goalX - ball.x)
 	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents, bot)
@@ -2534,7 +2543,65 @@ function BotAI:pressTarget(frame, me, bot, attack, carrier)
 	return frame.ball
 end
 
+-- Own-goal guard. Returns an input when the ball is in the danger zone in front of our goal and the bot is not
+-- yet on the goal side of it, walking along a ring around the ball towards the spot behind it (the side of the
+-- goal) so that the body never drives the ball towards our goal. With `orbitOnly` it returns nil once the bot is
+-- behind the ball (the caller keeps its own plan: pass, shot...); otherwise it then clears the ball.
+function BotAI:ownGoalGuard(frame, me, bot, attack, plan, orbitOnly)
+	local ball = frame.ball
+	local goals = self.profile.Goals
+	local ownGoalX = attack == 1 and goals.leftX or goals.rightX
+	local ballDepth = (ball.x - ownGoalX) * attack
+	if ballDepth > OWN_GOAL_DANGER_DEPTH then
+		bot.orbitDir = nil
+		return nil
+	end
+	local clearX, clearY = self:clearanceTarget(frame, attack, plan and plan.opponents or {})
+	local ux, uy = unit(clearX - ball.x, clearY - ball.y)
+	local sum = me.radius + ball.radius
+	local dx, dy = ball.x - me.x, ball.y - me.y
+	local forward = dx * ux + dy * uy
+	local lateral = math.abs(dx * uy - dy * ux)
+	if forward > sum * 0.8 and lateral <= math.max(10, forward * 0.45) then
+		bot.orbitDir = nil
+		if orbitOnly then
+			return nil
+		end
+		return self:approachBall(frame, me, bot, clearX, clearY)
+	end
+
+	local ring = sum + ORBIT_MARGIN
+	local a0 = math.atan2(me.y - ball.y, me.x - ball.x)
+	local a1 = math.atan2(-uy, -ux) -- bearing of the spot behind the ball
+	local delta = math.atan2(math.sin(a1 - a0), math.cos(a1 - a0))
+	if math.abs(delta) > 2.5 or math.abs(delta) < 1e-3 then
+		-- Right in front of the ball: pick a side once and keep it, so the bot cannot flip while walking round.
+		if bot.orbitDir == nil or frame.tick - (bot.orbitTick or -100) > 40 then
+			bot.orbitDir = ball.y > 0 and -1 or 1
+			if attack == -1 then bot.orbitDir = -bot.orbitDir end
+		end
+		delta = bot.orbitDir * math.max(math.abs(delta), 2.5)
+	else
+		bot.orbitDir = delta > 0 and 1 or -1
+	end
+	bot.orbitTick = frame.tick
+	local step = clamp(delta, -ORBIT_MAX_STEP, ORBIT_MAX_STEP)
+	local gap = dist(me.x - ball.x, me.y - ball.y)
+	local radius = math.max(ring, math.min(gap, ring + 40))
+	local waypoint = {
+		x = clamp(ball.x + math.cos(a0 + step) * radius, -self.playerBoundX, self.playerBoundX),
+		y = clamp(ball.y + math.sin(a0 + step) * radius, -self.playerBoundY, self.playerBoundY),
+	}
+	local x, y = self:steer(me, waypoint, bot, frame.tick)
+	return { x = x, y = y, kick = false }
+end
+
 function BotAI:looseBallPlay(frame, me, bot, attack, plan)
+	local guard = self:ownGoalGuard(frame, me, bot, attack, plan, false)
+	if guard then
+		bot.engaged = true
+		return guard
+	end
 	local intercept = plan.pressTarget or frame.ball
 	local currentGap = dist(frame.ball.x - me.x, frame.ball.y - me.y)
 	local contestRange = me.radius + frame.ball.radius + 10 + (bot.engaged and ENGAGE_EXIT or 0)
