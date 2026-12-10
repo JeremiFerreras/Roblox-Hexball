@@ -31,13 +31,43 @@ local scene = Scene.build(Profile, Reference)
 check("stadium bounds retain 840x400 logical units", scene.width == 840 and scene.height == 400)
 do
     local base = Renderer.fitBoundsScale(840, 400, scene.bounds)
-    local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.88)
+    local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.94)
     local horizontalInset = (840 - (scene.bounds.maxX - scene.bounds.minX) * shopFit) * 0.5 / 840
     local verticalInset = (400 - (scene.bounds.maxY - scene.bounds.minY) * shopFit) * 0.5 / 400
-    check("shop showcase zooms out to 88% of the edge-to-edge fit", near(shopFit, base * 0.88))
-    check("shop showcase leaves a 6% safety margin on all four edges",
-        near(horizontalInset, 0.06) and near(verticalInset, 0.06))
+    check("shop showcase uses a 94% fit with a small 3% safety margin", near(shopFit, base * 0.94))
+    check("shop showcase keeps the full stadium bounds inside the host frame",
+        (scene.bounds.maxX - scene.bounds.minX) * shopFit <= 840
+            and (scene.bounds.maxY - scene.bounds.minY) * shopFit <= 400)
     check("default stadium fit remains unchanged when no padding is requested", near(base, 1))
+
+    -- The shop stage can be letterboxed by the surrounding window on different screen ratios.
+    -- In every case both goals and both touchlines must remain inside the actual renderer viewport.
+    local viewports = {
+        { 900, 320 }, { 620, 360 }, { 420, 360 }, { 360, 620 }, { 1280, 420 }, { 480, 220 },
+    }
+    for _, viewport in ipairs(viewports) do
+        local width, height = viewport[1], viewport[2]
+        local scale = Renderer.fitBoundsScale(width, height, scene.bounds, 0.94)
+        local drawnWidth = (scene.bounds.maxX - scene.bounds.minX) * scale
+        local drawnHeight = (scene.bounds.maxY - scene.bounds.minY) * scale
+        check(string.format("showcase fits both goals at %dx%d", width, height),
+            drawnWidth <= width and drawnHeight <= height)
+    end
+
+    local geometryInsideBounds = true
+    for _, line in ipairs(scene.lines) do
+        geometryInsideBounds = geometryInsideBounds
+            and line.a.x >= scene.bounds.minX and line.a.x <= scene.bounds.maxX
+            and line.b.x >= scene.bounds.minX and line.b.x <= scene.bounds.maxX
+            and line.a.y >= scene.bounds.minY and line.a.y <= scene.bounds.maxY
+            and line.b.y >= scene.bounds.minY and line.b.y <= scene.bounds.maxY
+    end
+    for _, post in ipairs(scene.posts) do
+        geometryInsideBounds = geometryInsideBounds
+            and post.x - post.radius >= scene.bounds.minX and post.x + post.radius <= scene.bounds.maxX
+            and post.y - post.radius >= scene.bounds.minY and post.y + post.radius <= scene.bounds.maxY
+    end
+    check("all goal nets, posts and field lines lie inside the fitted stadium bounds", geometryInsideBounds)
 end
 check("playable grass rectangle matches Classic HBS", scene.grass.minX == -370 and scene.grass.maxX == 370
     and scene.grass.minY == -170 and scene.grass.maxY == 170)

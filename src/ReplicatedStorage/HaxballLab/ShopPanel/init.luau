@@ -692,11 +692,9 @@ function Panel:_buildCosmeticsPage(body)
 	})
 	round(self.pitch, 12)
 	stroke(self.pitch, Color.edge, 1.4)
-	create("UIAspectRatioConstraint", self.pitch, {
-		AspectRatio = 840 / 400,
-		AspectType = Enum.AspectType.FitWithinMaxSize,
-		DominantAxis = Enum.DominantAxis.Width,
-	})
+-- Do not constrain the host frame to the field ratio. The renderer fits the complete
+	-- 840x400 stadium into the actual available stage rectangle on every screen aspect ratio.
+	-- This prevents the UI aspect constraint from reducing the host below the size used by its renderer.
 	self.cover = create("Frame", self.pitch, {
 		Name = "PlayFade",
 		Size = UDim2.fromScale(1, 1),
@@ -1108,7 +1106,7 @@ function Panel:_ensurePreview()
 		self.renderer = options.Renderer.new(options.playerGui, drawn and sealedScene or options.scene, nil,
 			options.sceneApi, self.pitch)
 		self.renderer.fitWholePitch = true
-		self.renderer.fitPadding = 0.88 -- 6% inset on each edge; only the showcase camera is zoomed out.
+		self.renderer.fitPadding = 0.94 -- 3% inset on each edge; fit to the real stage viewport.
 	end)
 	if not built then
 		self.show = nil
