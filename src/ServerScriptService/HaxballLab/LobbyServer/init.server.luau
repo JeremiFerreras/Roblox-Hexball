@@ -31,12 +31,21 @@ local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local LobbyRoom = require(script.Parent:WaitForChild("LobbyRoom"))
 local EmoteStore = require(script.Parent:WaitForChild("EmoteStore"))
 
--- Recently used emoji survive between sessions. GetDataStore throws in Studio without API access: then they are
--- session-only, same as the wallet.
-local emoteStoreOk, emoteDataStore = pcall(function()
-	return DataStoreService:GetDataStore("SimpleSoccerEmotes_v1")
-end)
-local emoteStore = EmoteStore.new({ store = emoteStoreOk and emoteDataStore or nil, emotes = LobbyWorld.Emotes })
+-- Studio runs session-only recents by design. Avoid touching DataStoreService there:
+-- API access is disabled by default, and Studio can otherwise write to the live experience's store.
+-- Published servers retain persistence across sessions.
+local emoteDataStore
+if not RunService:IsStudio() then
+	local emoteStoreOk, result = pcall(function()
+		return DataStoreService:GetDataStore("SimpleSoccerEmotes_v1")
+	end)
+	if emoteStoreOk then
+		emoteDataStore = result
+	else
+		warn("Emote recents persistence unavailable; using session-only recents: " .. tostring(result))
+	end
+end
+local emoteStore = EmoteStore.new({ store = emoteDataStore, emotes = LobbyWorld.Emotes })
 
 local room = LobbyRoom.new({
 	Core = Physics2D.MatchCore,
