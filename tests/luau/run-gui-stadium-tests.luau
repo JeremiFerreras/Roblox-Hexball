@@ -30,6 +30,44 @@ end
 local scene = Scene.build(Profile, Reference)
 check("stadium bounds retain 840x400 logical units", scene.width == 840 and scene.height == 400)
 do
+    local function fakeScale(value)
+        return {
+            Scale = value,
+            IsA = function(_, className) return className == "UIScale" end,
+        }
+    end
+    local function fakeFrame(parent, children)
+        return {
+            Parent = parent,
+            GetChildren = function(self) return self.Children end,
+            Children = children or {},
+        }
+    end
+    local fitScale = fakeScale(1.2)
+    local animScale = fakeScale(0.9)
+    local fit = fakeFrame(nil, { fitScale })
+    local window = fakeFrame(fit, { animScale })
+    local body = fakeFrame(window)
+    local preview = fakeFrame(body)
+    local stage = fakeFrame(preview)
+    local ancestorScale = Renderer.getAncestorUIScale(stage)
+    check("shop renderer detects nested fitScale and animScale ancestors",
+        near(ancestorScale, 1.2 * 0.9))
+    local localWidth, localHeight = Renderer.unscaleViewportSize(710, 351, ancestorScale)
+    check("shop renderer converts AbsoluteSize back to local UDim offset units",
+        near(localWidth, 710 / 1.08) and near(localHeight, 351 / 1.08))
+    local stageFit = Renderer.fitBoundsScale(localWidth, localHeight, scene.bounds, 0.94)
+    local renderedWidth = (scene.bounds.maxX - scene.bounds.minX) * stageFit * ancestorScale
+    local renderedHeight = (scene.bounds.maxY - scene.bounds.minY) * stageFit * ancestorScale
+    local renderedCentreX = localWidth * 0.5 * ancestorScale
+    local renderedCentreY = localHeight * 0.5 * ancestorScale
+    check("UIScale is applied exactly once to the fitted pitch",
+        renderedWidth <= 710 and renderedHeight <= 351)
+    check("UIScaled pitch origin remains centred in the visible stage",
+        near(renderedCentreX, 355) and near(renderedCentreY, 175.5))
+end
+
+do
     local base = Renderer.fitBoundsScale(840, 400, scene.bounds)
     local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.94)
     local originX, originY = Renderer.worldToViewport(0, 0, { width = 840, height = 400, scale = shopFit })

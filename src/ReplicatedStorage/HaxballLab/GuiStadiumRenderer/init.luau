@@ -583,6 +583,36 @@ function Renderer.worldToViewport(x, y, layout)
     return layout.width * 0.5 + x * layout.scale, layout.height * 0.5 - y * layout.scale
 end
 
+-- UIScale multiplies AbsoluteSize and also scales descendant pixel offsets.
+-- The renderer expresses geometry using UDim2 offsets, so using the already-scaled
+-- AbsoluteSize directly would apply every ancestor UIScale twice (oversized and shifted pitch).
+function Renderer.getAncestorUIScale(guiObject)
+    local total = 1
+    local current = guiObject
+    while current do
+        for _, child in ipairs(current:GetChildren()) do
+            if child:IsA("UIScale") then
+                local value = child.Scale
+                if type(value) == "number" and value == value and value > 0 and math.abs(value) < 1e6 then
+                    total *= value
+                end
+            end
+        end
+        current = current.Parent
+    end
+    return total
+end
+
+-- Convert screen-space AbsoluteSize back to the local offset coordinate space.
+function Renderer.unscaleViewportSize(width, height, ancestorScale)
+    assert(type(width) == "number" and width > 0 and type(height) == "number" and height > 0,
+        "viewport dimensions must be positive")
+    assert(type(ancestorScale) == "number" and ancestorScale > 0
+        and ancestorScale == ancestorScale and math.abs(ancestorScale) < 1e6,
+        "ancestor UIScale must be positive and finite")
+    return width / ancestorScale, height / ancestorScale
+end
+
 -- Return a uniform scale that fits the full stadium bounds inside a viewport.
 -- padding is a fraction of the maximum edge-to-edge fit (1 = exact fit, 0.88 = 6% inset per side).
 function Renderer.fitBoundsScale(width, height, bounds, padding)
@@ -604,8 +634,13 @@ end
 function Renderer:render(frame, focus)
     local viewportOwner = self.viewportFrame or self.root
     local viewport = viewportOwner.AbsoluteSize
-    local width = viewport and viewport.X or 0
-    local height = viewport and viewport.Y or 0
+    local absoluteWidth = viewport and viewport.X or 0
+    local absoluteHeight = viewport and viewport.Y or 0
+    if absoluteWidth <= 0 or absoluteHeight <= 0 then
+        return false
+    end
+    local ancestorScale = Renderer.getAncestorUIScale(viewportOwner)
+    local width, height = Renderer.unscaleViewportSize(absoluteWidth, absoluteHeight, ancestorScale)
     if width <= 0 or height <= 0 then
         return false
     end
