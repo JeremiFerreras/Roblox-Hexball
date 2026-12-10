@@ -113,10 +113,12 @@ check("Messi is a round Argentina-white player disc with centred sky-blue stripe
 		and find(root, "MessiStatueNumber").Text == "10"
 		and find(root, "MessiStatueShirtStripe1").BackgroundColor3.B > find(root, "MessiStatueShirtStripe1").BackgroundColor3.R)
 check("Messi's Argentina stripes are precisely mirrored around the disc centre",
-	math.abs((find(root, "MessiStatueShirtStripe1").Position.ScaleX
-		+ find(root, "MessiStatueShirtStripe1").Size.ScaleX * 0.5)
-		- (1 - (find(root, "MessiStatueShirtStripe2").Position.ScaleX
-			- (1 - find(root, "MessiStatueShirtStripe2").Size.ScaleX) * 0.5))) < 1e-9
+	math.abs(
+		find(root, "MessiStatueShirtStripe1").Position.ScaleX
+			+ find(root, "MessiStatueShirtStripe1").Size.ScaleX * 0.5
+			+ find(root, "MessiStatueShirtStripe2").Position.ScaleX
+			+ find(root, "MessiStatueShirtStripe2").Size.ScaleX * 0.5 - 1
+	) < 1e-9
 		and find(root, "MessiStatueShirtStripe1").Position.ScaleY == find(root, "MessiStatueShirtStripe2").Position.ScaleY
 		and find(root, "MessiStatueShirtStripe1").Size.ScaleY == find(root, "MessiStatueShirtStripe2").Size.ScaleY)
 check("player statues have no faces, limbs, hair or displayed names",
