@@ -5,6 +5,9 @@ local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local ContentProvider = game:GetService("ContentProvider")
 
 local lab = ReplicatedStorage:WaitForChild("SimpleSoccerGame")
 local remotes = lab:WaitForChild("Remotes")
@@ -68,6 +71,219 @@ local MAX_CATCH_UP = 8
 -- LabServer clears this during intermission so match participants can enter the shared waiting room.
 -- It is restored when the next kickoff begins, which removes them from the room again.
 local IN_MATCH = "SimpleSoccerInMatch"
+
+-- Server-owned lobby soundtrack. Sound instances replicate from SoundService, so every client
+-- follows the same shuffled playlist; clients playing a match mute only their local music group.
+local MUSIC_VOLUME = 0.10
+local MUSIC_CROSSFADE = 2.4
+local MUSIC_PRELOAD_TIMEOUT = 20
+local MUSIC_TRACKS = {
+	{ soundId = 140478223956093, name = "LobbyMusic_1" },
+	{ soundId = 72812971093957, name = "LobbyMusic_2" },
+	{ soundId = 74253903566892, name = "LobbyMusic_3" },
+	{ soundId = 138093472752444, name = "LobbyMusic_4" },
+}
+local musicGroup = SoundService:FindFirstChild("SimpleSoccerLobbyMusic")
+if not musicGroup then
+	musicGroup = Instance.new("SoundGroup")
+	musicGroup.Name = "SimpleSoccerLobbyMusic"
+	musicGroup.Volume = 1
+	musicGroup.Parent = SoundService
+end
+local musicSlots = {}
+for slotIndex, suffix in ipairs({ "A", "B" }) do
+	local sound = SoundService:FindFirstChild("SimpleSoccerLobbyMusic_" .. suffix)
+	if not sound then
+		sound = Instance.new("Sound")
+		sound.Name = "SimpleSoccerLobbyMusic_" .. suffix
+		sound.Parent = SoundService
+	end
+	sound.SoundGroup = musicGroup
+	sound.Volume = 0
+	sound.Looped = false
+	musicSlots[slotIndex] = sound
+end
+
+local randomMusic = Random.new()
+local musicBag = {}
+local lastMusicId = nil
+local musicTweens = {}
+local musicRunning = false
+local musicToken = 0
+
+local function nextMusicTrack()
+	if #musicBag == 0 then
+		for index = 1, #MUSIC_TRACKS do
+			musicBag[index] = index
+		end
+		for index = #musicBag, 2, -1 do
+			local swapIndex = randomMusic:NextInteger(1, index)
+			musicBag[index], musicBag[swapIndex] = musicBag[swapIndex], musicBag[index]
+		end
+		if #musicBag > 1 and MUSIC_TRACKS[musicBag[1]].soundId == lastMusicId then
+			musicBag[1], musicBag[2] = musicBag[2], musicBag[1]
+		end
+	end
+	local track = MUSIC_TRACKS[table.remove(musicBag, 1)]
+	lastMusicId = track.soundId
+	return track
+end
+
+local function cancelMusicTween(sound)
+	local tween = musicTweens[sound]
+	if tween then
+		musicTweens[sound] = nil
+		tween:Cancel()
+	end
+end
+
+local function fadeMusic(sound, volume, duration, onComplete)
+	cancelMusicTween(sound)
+	if duration <= 0 then
+		sound.Volume = volume
+		if onComplete then onComplete() end
+		return
+	end
+	local tween = TweenService:Create(
+		sound,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+		{ Volume = volume }
+	)
+	musicTweens[sound] = tween
+	tween.Completed:Connect(function(state)
+		if musicTweens[sound] == tween then
+			musicTweens[sound] = nil
+			if state == Enum.PlaybackState.Completed and onComplete then onComplete() end
+		end
+	end)
+	tween:Play()
+end
+
+local function preloadMusic(sound, track, token)
+	cancelMusicTween(sound)
+	sound:Stop()
+	sound.SoundId = "rbxassetid://" .. tostring(track.soundId)
+	sound.Volume = 0
+	sound.Looped = false
+	local result = { done = false, loaded = false }
+	task.spawn(function()
+		local ok, failure = pcall(function()
+			ContentProvider:PreloadAsync({ sound })
+		end)
+		result.loaded = ok and sound.IsLoaded and token == musicToken
+		result.failure = ok and (not sound.IsLoaded and "asset did not load") or failure
+		result.done = true
+	end)
+	return result
+end
+
+local function waitForMusicLoad(result, token)
+	local deadline = os.clock() + MUSIC_PRELOAD_TIMEOUT
+	while not result.done and token == musicToken and musicRunning and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	return result.done and result.loaded and token == musicToken and musicRunning
+end
+
+local function runMusicPlaylist(token)
+	local activeIndex = nil
+	local pendingIndex = 1
+	local pendingTrack = nextMusicTrack()
+	local pendingLoad = preloadMusic(musicSlots[pendingIndex], pendingTrack, token)
+
+	while token == musicToken and musicRunning do
+		if not waitForMusicLoad(pendingLoad, token) then
+			if token ~= musicToken or not musicRunning then return end
+			warn(string.format(
+				"Lobby music: could not load %s (%s); skipping it",
+				pendingTrack.name,
+				tostring(pendingLoad.failure or "load timed out")
+			))
+			pendingTrack = nextMusicTrack()
+			pendingLoad = preloadMusic(musicSlots[pendingIndex], pendingTrack, token)
+			continue
+		end
+
+		local nextSound = musicSlots[pendingIndex]
+		local activeSound = activeIndex and musicSlots[activeIndex] or nil
+		if activeSound and activeSound.IsPlaying then
+			local remaining = math.max(0, activeSound.TimeLength - activeSound.TimePosition)
+			while remaining > MUSIC_CROSSFADE and token == musicToken and musicRunning do
+				task.wait(math.min(0.25, remaining - MUSIC_CROSSFADE))
+				remaining = math.max(0, activeSound.TimeLength - activeSound.TimePosition)
+			end
+		end
+		if token ~= musicToken or not musicRunning then return end
+
+		nextSound.TimePosition = 0
+		nextSound:Play()
+		if not nextSound.IsPlaying then
+			warn("Lobby music: loaded track did not start: " .. pendingTrack.name)
+			pendingTrack = nextMusicTrack()
+			pendingLoad = preloadMusic(nextSound, pendingTrack, token)
+			continue
+		end
+
+		if activeSound and activeSound.IsPlaying then
+			local remaining = math.max(0, activeSound.TimeLength - activeSound.TimePosition)
+			local fadeDuration = math.min(MUSIC_CROSSFADE, remaining, nextSound.TimeLength * 0.25)
+			if fadeDuration > 0 then
+				fadeMusic(activeSound, 0, fadeDuration, function() activeSound:Stop() end)
+				fadeMusic(nextSound, MUSIC_VOLUME, fadeDuration)
+				task.wait(fadeDuration)
+			else
+				activeSound:Stop()
+				nextSound.Volume = MUSIC_VOLUME
+			end
+		else
+			fadeMusic(nextSound, MUSIC_VOLUME, 1.5)
+		end
+		if token ~= musicToken or not musicRunning then return end
+
+		activeIndex = pendingIndex
+		pendingIndex = activeIndex == 1 and 2 or 1
+		pendingTrack = nextMusicTrack()
+		pendingLoad = preloadMusic(musicSlots[pendingIndex], pendingTrack, token)
+
+		local playingSound = musicSlots[activeIndex]
+		while playingSound.IsPlaying and token == musicToken and musicRunning do
+			local remaining = math.max(0, playingSound.TimeLength - playingSound.TimePosition)
+			if remaining <= MUSIC_CROSSFADE then break end
+			task.wait(math.min(0.25, remaining - MUSIC_CROSSFADE))
+		end
+	end
+end
+
+local function stopBackgroundMusic()
+	if not musicRunning then return end
+	musicRunning = false
+	musicToken += 1
+	for _, sound in ipairs(musicSlots) do
+		cancelMusicTween(sound)
+		sound.Volume = 0
+		sound:Stop()
+	end
+end
+
+local function refreshBackgroundMusic(excludedPlayer)
+	local hasLobbyListener = false
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= excludedPlayer and player:GetAttribute(IN_MATCH) ~= true
+			and player:GetAttribute("SimpleSoccerWatchingMatch") ~= true then
+			hasLobbyListener = true
+			break
+		end
+	end
+	if hasLobbyListener == musicRunning then return end
+	if hasLobbyListener then
+		musicRunning = true
+		musicToken += 1
+		task.spawn(runMusicPlaylist, musicToken)
+	else
+		stopBackgroundMusic()
+	end
+end
+
 
 local function sendToRoom(remote, ...)
 	for _, player in participants do
@@ -190,6 +406,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	leave(player)
+	refreshBackgroundMusic(player)
 	task.spawn(function()
 		emoteStore:release(player.UserId)
 	end)
@@ -205,12 +422,16 @@ local function watch(player)
 		if player:GetAttribute(IN_MATCH) == true and room:slotOf(player.UserId) then
 			leave(player, "left")
 		end
+		refreshBackgroundMusic()
 	end)
+	player:GetAttributeChangedSignal("SimpleSoccerWatchingMatch"):Connect(refreshBackgroundMusic)
+	task.defer(refreshBackgroundMusic)
 end
 Players.PlayerAdded:Connect(watch)
 for _, player in Players:GetPlayers() do
 	watch(player)
 end
+refreshBackgroundMusic()
 
 -- Ball sounds reuse the stadium cue channel and the same audibility gate as the match.
 local function publishBallSounds(result)

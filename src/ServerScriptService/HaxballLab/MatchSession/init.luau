@@ -435,6 +435,7 @@ function MatchSession.new(config)
 			localMatch ~= nil and localMatch.elapsedTicks == 0 and matchState.phase == "kickoff"
 		)
 		player:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
+		player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 		network:release(slot)
 		currentInputs[slot] = { x = 0, y = 0, kick = false }
 		lastCoreKickInputs[slot] = nil
@@ -705,6 +706,7 @@ function MatchSession.new(config)
 			teamPreferences[userId] = nil
 			if player.Parent then
 				player:SetAttribute("SimpleSoccerInMatch", nil)
+				player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				controlRemote:FireClient(player, "matchLeft", {
 					winner = result and result.winner or nil,
 					draw = result and result.draw == true or false,
@@ -868,6 +870,7 @@ function MatchSession.new(config)
 		-- Keep lobby membership mutually exclusive with the active match, except during intermission.
 		for _, participant in pairs(participants) do
 			participant:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
+			participant:SetAttribute("SimpleSoccerWatchingMatch", nil)
 		end
 		matchAudioEvents = localMatch
 			and MatchAudioEvents.new(StadiumProfile2D, { ballSoundGate = BallSoundGate })
@@ -1940,6 +1943,7 @@ function MatchSession.new(config)
 			return false
 		end
 		spectators[player.UserId] = player
+		player:SetAttribute("SimpleSoccerWatchingMatch", true)
 		local ok, s = pcall(snapshot)
 		if ok then
 			s.resync = true
@@ -1952,7 +1956,11 @@ function MatchSession.new(config)
 	end
 
 	function session:RemoveSpectator(player)
+		local wasSpectating = spectators[player.UserId] ~= nil
 		spectators[player.UserId] = nil
+		if wasSpectating and player.Parent then
+			player:SetAttribute("SimpleSoccerWatchingMatch", nil)
+		end
 	end
 
 	function session:IsSpectator(player)
@@ -1987,7 +1995,10 @@ function MatchSession.new(config)
 		adminCommandTicks[userId] = nil
 		teamPreferences[userId] = nil
 		releaseMatchSlot(player)
-		if player.Parent then player:SetAttribute("SimpleSoccerInMatch", nil) end
+		if player.Parent then
+			player:SetAttribute("SimpleSoccerInMatch", nil)
+			player:SetAttribute("SimpleSoccerWatchingMatch", nil)
+		end
 		reconcileBots()
 		return true
 	end
@@ -2104,6 +2115,7 @@ function MatchSession.new(config)
 	-- A player left the server (or was removed from this session by the manager).
 	function session:ForgetPlayer(player)
 		spectators[player.UserId] = nil
+		if player.Parent then player:SetAttribute("SimpleSoccerWatchingMatch", nil) end
 		controlRequests[player.UserId] = nil
 		adminCommandTicks[player.UserId] = nil
 		teamPreferences[player.UserId] = nil
@@ -2179,12 +2191,14 @@ function MatchSession.new(config)
 			teamPreferences[userId] = nil
 			if player.Parent then
 				player:SetAttribute("SimpleSoccerInMatch", nil)
+				player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				controlRemote:FireClient(player, "matchLeft", { closed = true, reason = reason or "closed" })
 			end
 		end
 		for userId, watcher in pairs(table.clone(spectators)) do
 			spectators[userId] = nil
 			if watcher.Parent then
+				watcher:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				-- A watcher of a match that was played to the end also gets its result.
 				local result = reason == "match-finished" and lobbyReturnResult or nil
 				controlRemote:FireClient(watcher, "matchLeft", {

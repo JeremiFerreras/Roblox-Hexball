@@ -98,6 +98,12 @@ clients only receive and render the authoritative player positions.
 
 ## Dynamic stadium audio
 
+### Server-synchronized lobby music
+
+The server plays four user-provided background tracks in the menu and lobby, at a low volume of 0.10. The playlist shuffles the tracks in cycles without repeating the same track at the boundary, and two server-created Sound instances under SoundService crossfade between tracks over 2.4 seconds. All lobby listeners on a server hear the same server-controlled track; players who are in or spectating a match mute this music group locally. Music stops when no lobby listeners remain and resumes when a player returns to the menu or lobby.
+
+Track asset IDs: 140478223956093, 72812971093957, 74253903566892 and 138093472752444.
+
 The soundtrack is client-rendered from eight uploaded audio assets. The continuous ambience alternates among the six curated normal-bed regions and the separately uploaded Stadium Ambient Loop 7 (asset ID 89486278963713); the Soccer ball sound upload (asset ID 105073190508472) supplies ball-kick and player-ball contact impacts. The server remains authoritative for match outcomes and sends compact StadiumEvent and StadiumCue messages to the players in the match; clients never send audio or gameplay decisions back to the server.
 
 - StadiumAudioCatalog stores asset IDs and curated playback regions in seconds. Its ambient playlist contains exactly seven choices: six regions from the original normal-crowd upload plus the full 45.035-second Stadium Ambient Loop 7.

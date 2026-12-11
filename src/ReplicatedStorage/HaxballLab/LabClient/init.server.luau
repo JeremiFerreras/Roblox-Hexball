@@ -3,6 +3,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
+
+-- The server owns and synchronizes the lobby playlist. Mute its shared group only for this
+-- client while their match attribute is active, so lobby players on the same server still hear it.
+task.spawn(function()
+    local musicGroup = game:GetService("SoundService"):WaitForChild("SimpleSoccerLobbyMusic")
+    local function updateLobbyMusicMute()
+        musicGroup.Volume = (player:GetAttribute("SimpleSoccerInMatch") == true
+            or player:GetAttribute("SimpleSoccerWatchingMatch") == true) and 0 or 1
+    end
+    updateLobbyMusicMute()
+    player:GetAttributeChangedSignal("SimpleSoccerInMatch"):Connect(updateLobbyMusicMute)
+    player:GetAttributeChangedSignal("SimpleSoccerWatchingMatch"):Connect(updateLobbyMusicMute)
+end)
 local StarterGui = game:GetService("StarterGui")
 
 task.spawn(function()
