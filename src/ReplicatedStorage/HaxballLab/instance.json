@@ -146,6 +146,7 @@
     "ReplicatedStorage/HaxballLab/ShopCatalog",
     "ReplicatedStorage/HaxballLab/PlayStyles",
     "ReplicatedStorage/HaxballLab/StyleState",
+    "ReplicatedStorage/HaxballLab/StyleIcons",
     "ReplicatedStorage/HaxballLab/CosmeticArt",
     "ReplicatedStorage/HaxballLab/ShopPanel",
     "ReplicatedStorage/HaxballLab/RoomBrowserView",
@@ -159,6 +160,7 @@
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

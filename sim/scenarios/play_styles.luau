@@ -107,7 +107,7 @@ function Scenario.run(sim)
 	sim:run(0.6)
 	local function actionText(id)
 		local row = sim:findGui(again, "Style_" .. id)
-		local action = row and row:FindFirstChild("Action")
+		local action = row and row:FindFirstChild("Action", true)
 		return action and action.Text or "missing"
 	end
 	sim:screenshot(again, "01-tienda-estilos")
@@ -116,8 +116,23 @@ function Scenario.run(sim)
 		actionText("firme") .. " / " .. actionText("equilibrado"))
 	sim:check("styles ui: prices are shown", actionText("conductor") == "$1,500" or actionText("conductor") == "$1500",
 		actionText("conductor"))
+	-- Hovering a style grows its card, its icon and its button.
+	local hoverRow = sim:findGui(again, "Style_rematador")
+	sim:fireOn(hoverRow:FindFirstChild("Hit"), "MouseEnter", 0, 0)
+	sim:run(0.5)
+	local cardScale = hoverRow:FindFirstChild("Card"):FindFirstChildOfClass("UIScale")
+	local tileScale = hoverRow:FindFirstChild("Badge", true):FindFirstChildOfClass("UIScale")
+	local buttonScale = hoverRow:FindFirstChild("Action", true):FindFirstChildOfClass("UIScale")
+	sim:screenshot(again, "02-estilo-hover")
+	sim:check("styles ui: hovering grows the card, the icon and the buy button",
+		cardScale.Scale > 1.02 and tileScale.Scale > 1.15 and buttonScale.Scale > 1.04,
+		string.format("%.2f %.2f %.2f", cardScale.Scale, tileScale.Scale, buttonScale.Scale))
+	sim:fireOn(hoverRow:FindFirstChild("Hit"), "MouseLeave", 0, 0)
+	sim:run(0.5)
+	sim:check("styles ui: leaving returns them to normal size", cardScale.Scale < 1.005 and tileScale.Scale < 1.005,
+		string.format("%.3f %.3f", cardScale.Scale, tileScale.Scale))
 	local row = sim:findGui(again, "Style_equilibrado")
-	sim:tap(again, row:FindFirstChild("Action"))
+	sim:tap(again, row:FindFirstChild("Action", true))
 	sim:run(1)
 	sim:check("styles ui: tapping an owned style wears it for free", actionText("equilibrado") == "Equipado"
 		and actionText("firme") == "Equipar", actionText("equilibrado") .. " / " .. actionText("firme"))

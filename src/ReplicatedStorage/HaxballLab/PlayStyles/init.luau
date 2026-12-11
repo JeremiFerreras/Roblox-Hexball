@@ -13,6 +13,8 @@
 --   kickAim         0..1: how far a soft touch leans towards the direction the player points (fades with speed)
 --   looseAccel      extra acceleration towards a ball nobody has touched for half a second
 --   pushScale       < 1 makes the player behave as heavier against other players only
+-- Colours follow colour psychology: grey = neutral, brown = solid and stable, green = recovery, blue = trust and
+-- precision, red = power, amber = energy and agility.
 -- Prices follow how many players want the trait, not how strong it is.
 local Styles = {}
 
@@ -24,7 +26,7 @@ Styles.List = {
 		name = "Equilibrado",
 		price = 0,
 		short = "EQ",
-		color = { 150, 150, 150 },
+		color = { 128, 138, 150 },
 		blurb = "Sin ventajas ni desventajas. Tu juego, tal cual.",
 		pros = {},
 		cons = {},
@@ -35,7 +37,7 @@ Styles.List = {
 		name = "Firme",
 		price = 500,
 		short = "FI",
-		color = { 165, 110, 80 },
+		color = { 139, 94, 60 },
 		blurb = "Te cuesta mucho que te muevan en los choques.",
 		pros = { "Mucho más difícil de desplazar en los choques" },
 		cons = { "Menos ágil al cambiar de dirección" },
@@ -46,7 +48,7 @@ Styles.List = {
 		name = "Recuperador",
 		price = 700,
 		short = "RC",
-		color = { 70, 150, 150 },
+		color = { 38, 166, 127 },
 		blurb = "Primero a todas las pelotas sueltas.",
 		pros = { "Arranca más rápido hacia un balón suelto" },
 		cons = { "Patada máxima algo más floja" },
@@ -57,7 +59,7 @@ Styles.List = {
 		name = "Distribuidor",
 		price = 900,
 		short = "DI",
-		color = { 90, 140, 200 },
+		color = { 52, 122, 224 },
 		blurb = "Pases limpios y constantes con toques suaves.",
 		pros = { "Pases más precisos, sobre todo con toques suaves" },
 		cons = { "Arranque algo más lento" },
@@ -68,7 +70,7 @@ Styles.List = {
 		name = "Rematador",
 		price = 1200,
 		short = "RE",
-		color = { 210, 90, 70 },
+		color = { 218, 58, 50 },
 		blurb = "Pega fuerte cuando viene lanzado.",
 		pros = { "Más potencia en los tiros fuertes (a la carrera)" },
 		cons = { "Patadas suaves menos efectivas" },
@@ -79,7 +81,7 @@ Styles.List = {
 		name = "Conductor",
 		price = 1500,
 		short = "CO",
-		color = { 230, 170, 60 },
+		color = { 244, 176, 32 },
 		blurb = "Regates, giros y frenadas de pizarra.",
 		pros = { "Mejores giros, frenadas y cambios de dirección" },
 		cons = { "Velocidad máxima algo menor" },

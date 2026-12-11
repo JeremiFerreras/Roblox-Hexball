@@ -435,53 +435,72 @@ function Panel:_buildStylesPage(body)
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
-		CanvasSize = UDim2.fromOffset(0, #Styles.List * (STYLE_ROW_H + STYLE_GAP)),
+		CanvasSize = UDim2.fromOffset(0, #Styles.List * (STYLE_ROW_H + STYLE_GAP) + 14),
 	})
 	for index, style in ipairs(Styles.List) do
-		local row = create("Frame", scroll, {
+		local tint = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+		local slot = create("Frame", scroll, {
 			Name = "Style_" .. style.id,
-			Position = UDim2.fromOffset(0, (index - 1) * (STYLE_ROW_H + STYLE_GAP)),
-			Size = UDim2.new(1, -8, 0, STYLE_ROW_H),
+			Position = UDim2.fromOffset(10, 8 + (index - 1) * (STYLE_ROW_H + STYLE_GAP)),
+			Size = UDim2.new(1, -28, 0, STYLE_ROW_H),
+			BackgroundTransparency = 1,
+		})
+		-- The hit area sits under the card so hovering anywhere on the row is noticed.
+		local hit = create("TextButton", slot, {
+			Name = "Hit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+			ZIndex = 1,
+		})
+		local row = create("Frame", slot, {
+			Name = "Card",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = Color.creamLight,
 			BorderSizePixel = 0,
+			ZIndex = 2,
 		})
 		round(row, 10)
 		local rowStroke = stroke(row, Color.edge, 1.2)
-		local badge = create("TextLabel", row, {
+		local rowScale = create("UIScale", row, { Scale = 1 })
+		local tile = create("Frame", row, {
 			Name = "Badge",
-			Position = UDim2.fromOffset(10, 11),
-			Size = UDim2.fromOffset(40, 40),
-			BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3]),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(32, STYLE_ROW_H / 2),
+			Size = UDim2.fromOffset(42, 42),
+			BackgroundColor3 = tint,
 			BorderSizePixel = 0,
-			Text = style.short,
-			TextColor3 = Color.white,
-			TextSize = 15,
-			Font = Enum.Font.GothamBlack,
+			ZIndex = 3,
 		})
-		round(badge, 10)
+		round(tile, 10)
+		local tileScale = create("UIScale", tile, { Scale = 1 })
+		self.options.Icons.draw(tile, style)
 		local name = label(row, "Name", style.name, 18, Color.ink, Enum.Font.GothamBlack)
-		name.Position = UDim2.fromOffset(62, 5)
-		name.Size = UDim2.fromOffset(190, 22)
+		name.Position = UDim2.fromOffset(66, 5)
+		name.Size = UDim2.fromOffset(190, 20)
+		name.ZIndex = 3
 		local blurb = label(row, "Blurb", style.blurb, 12, Color.muted, Enum.Font.GothamMedium)
-		blurb.Position = UDim2.fromOffset(62, 28)
-		blurb.Size = UDim2.fromOffset(250, 28)
+		blurb.Position = UDim2.fromOffset(66, 26)
+		blurb.Size = UDim2.fromOffset(250, 26)
 		blurb.TextWrapped = true
 		blurb.TextYAlignment = Enum.TextYAlignment.Top
+		blurb.ZIndex = 3
 		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "Sin ventajas ni desventajas",
 			13, Color.greenDark, Enum.Font.GothamBold)
-		pro.Position = UDim2.fromOffset(330, 8)
+		pro.Position = UDim2.fromOffset(330, 6)
 		pro.Size = UDim2.fromOffset(330, 22)
 		pro.TextWrapped = true
+		pro.ZIndex = 3
 		local con = label(row, "Con", style.cons[1] and ("− " .. style.cons[1]) or "", 13, Color.redSoft,
 			Enum.Font.GothamBold)
-		con.Position = UDim2.fromOffset(330, 32)
+		con.Position = UDim2.fromOffset(330, 29)
 		con.Size = UDim2.fromOffset(330, 22)
 		con.TextWrapped = true
+		con.ZIndex = 3
 		local action = create("TextButton", row, {
 			Name = "Action",
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
-			Size = UDim2.fromOffset(150, 38),
+			Position = UDim2.new(1, -12, 0.5, 0),
+			Size = UDim2.fromOffset(140, 36),
 			BackgroundColor3 = Color.green,
 			BorderSizePixel = 0,
 			Text = "",
@@ -489,14 +508,48 @@ function Panel:_buildStylesPage(body)
 			TextSize = 16,
 			Font = Enum.Font.GothamBlack,
 			AutoButtonColor = false,
+			ZIndex = 4,
 		})
 		round(action, 10)
 		local actionStroke = stroke(action, Color.greenDark, 1.4)
+		local actionScale = create("UIScale", action, { Scale = 1 })
 		action.Activated:Connect(function()
 			self:_activateStyle(style.id)
 		end)
-		self.styleRows[style.id] = { row = row, action = action, actionStroke = actionStroke, stroke = rowStroke,
-			style = style }
+		local entry = { row = row, action = action, actionStroke = actionStroke, stroke = rowStroke, style = style,
+			over = false, overAction = false }
+		-- Hovering grows the card, pops the icon and nudges the button; the button itself grows further.
+		local function refreshHover()
+			local hovered = entry.over or entry.overAction
+			tween(rowScale, 0.16, { Scale = hovered and 1.03 or 1 }, Enum.EasingStyle.Quint)
+			tween(tileScale, hovered and 0.22 or 0.14, { Scale = hovered and 1.2 or 1 },
+				hovered and Enum.EasingStyle.Back or Enum.EasingStyle.Quint)
+			tween(actionScale, 0.16, { Scale = entry.overAction and 1.14 or (hovered and 1.06 or 1) },
+				Enum.EasingStyle.Quint)
+			tween(rowStroke, 0.16, { Thickness = hovered and 2.2 or 1.2 })
+			if hovered then
+				rowStroke.Color = tint
+			else
+				self:_refreshStyles()
+			end
+		end
+		hit.MouseEnter:Connect(function()
+			entry.over = true
+			refreshHover()
+		end)
+		hit.MouseLeave:Connect(function()
+			entry.over = false
+			refreshHover()
+		end)
+		action.MouseEnter:Connect(function()
+			entry.overAction = true
+			refreshHover()
+		end)
+		action.MouseLeave:Connect(function()
+			entry.overAction = false
+			refreshHover()
+		end)
+		self.styleRows[style.id] = entry
 	end
 	if self.options.styleState then
 		self.options.styleState:onChanged(function()

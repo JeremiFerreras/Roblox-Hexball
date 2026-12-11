@@ -230,6 +230,7 @@ end
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
 local PlayStyles = require(lab:WaitForChild("PlayStyles"))
 local styleState = require(lab:WaitForChild("StyleState")).new()
+local StyleIcons = require(lab:WaitForChild("StyleIcons"))
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
 local equippedCosmetics = {}
 local cosmeticPlayerConnections = {}
@@ -272,6 +273,7 @@ local shopOptions = {
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
     Styles = PlayStyles,
+    Icons = StyleIcons,
     styleState = styleState,
     Art = CosmeticArt,
     -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
@@ -1460,7 +1462,7 @@ local styleBadge = Instance.new("TextLabel")
 styleBadge.Name = "OwnPlayStyle"
 styleBadge.AnchorPoint = Vector2.new(0, 0)
 styleBadge.Position = UDim2.fromOffset(18, leaveTopInset + 42)
-styleBadge.Size = UDim2.fromOffset(26, 22)
+styleBadge.Size = UDim2.fromOffset(28, 28)
 styleBadge.BackgroundTransparency = 0.35
 styleBadge.BorderSizePixel = 0
 styleBadge.Font = Enum.Font.GothamBlack
@@ -1473,8 +1475,11 @@ styleBadge.Parent = matchHud
 Instance.new("UICorner", styleBadge).CornerRadius = UDim.new(0, 7)
 local function refreshStyleBadge()
     local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
-    styleBadge.Text = style.short
+    styleBadge.Text = ""
     styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+    local old = styleBadge:FindFirstChild("Glyph")
+    if old then old:Destroy() end
+    StyleIcons.draw(styleBadge, style)
     styleBadge.Visible = ownSlot ~= nil and matchHud.Enabled
 end
 styleState:onChanged(refreshStyleBadge)
