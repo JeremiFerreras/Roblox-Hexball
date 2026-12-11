@@ -88,6 +88,9 @@ local function create(className, parent, properties)
 	for key, value in pairs(properties) do
 		object[key] = value
 	end
+	if object:IsA("GuiButton") and properties.Selectable == nil then
+		object.Selectable = true
+	end
 	object.Parent = parent
 	return object
 end
@@ -1444,6 +1447,37 @@ function MainMenu:showHome()
 	end
 	self:_tweenPage(self.home, UDim2.fromScale(0.5, 0.5), token)
 	self:_tweenPage(self.teams, UDim2.fromScale(1.5, 0.5), token)
+end
+
+-- B / Back navigation for controller users. It only changes the current menu layer;
+-- joining/leaving a room remains an explicit action on that room's own controls.
+function MainMenu:back()
+	if self.closed or self.pendingTeam then
+		return false
+	end
+	if self.privateOpen then
+		self.privateOpen = false
+		if self.rooms and self.rooms.model then
+			self.rooms.model.message = nil
+		end
+		self:_renderRooms()
+		return true
+	end
+	if self.page == "teams" then
+		if self.roomTarget then
+			self:showBrowser()
+		else
+			self:showHome()
+		end
+		return true
+	elseif self.page == "browser" then
+		self:showHome()
+		return true
+	elseif self.page == "lobby" then
+		self:leaveLobby()
+		return true
+	end
+	return false
 end
 
 function MainMenu:chooseTeam(team)

@@ -3,6 +3,7 @@
 -- state lives in SettingsModel and StadiumAudio applies it through SoundGroups.
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
@@ -28,6 +29,9 @@ local function create(className, parent, properties)
 	local object = Instance.new(className)
 	for key, value in pairs(properties) do
 		object[key] = value
+	end
+	if (object:IsA("GuiButton") or object:IsA("TextBox")) and properties.Selectable == nil then
+		object.Selectable = true
 	end
 	object.Parent = parent
 	return object
@@ -316,6 +320,24 @@ local function makeSlider(self, parent, id, label, order)
 			dragging = false
 			self.scroll.ScrollingEnabled = true
 			tween(knobScale, 0.12, { Scale = 1 })
+		end
+	end))
+	-- A selected slider can be adjusted in small steps from a controller without dragging.
+	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input)
+		if GuiService.SelectedObject ~= hit or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if string.sub(input.UserInputType.Name, 1, 7) ~= "Gamepad" then
+			return
+		end
+		local step = 0
+		if input.KeyCode == Enum.KeyCode.DPadLeft or input.KeyCode == Enum.KeyCode.ButtonL1 then
+			step = -0.05
+		elseif input.KeyCode == Enum.KeyCode.DPadRight or input.KeyCode == Enum.KeyCode.ButtonR1 then
+			step = 0.05
+		end
+		if step ~= 0 then
+			self.model:set(id, math.clamp(self.model:get(id) + step, 0, 1))
 		end
 	end))
 	self.model:subscribe(function(changed, current)
@@ -686,6 +708,7 @@ function SettingsPanel:_build()
 	-- Clicking outside the window closes it; the scrim also keeps clicks off the menu behind.
 	self.scrim = create("TextButton", self.gui, {
 		Name = "Scrim",
+		Selectable = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(14, 24, 16),
 		BackgroundTransparency = 1,
