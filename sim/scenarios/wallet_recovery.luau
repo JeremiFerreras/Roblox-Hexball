@@ -10,6 +10,9 @@ local function mirrorShopRemote(sim, client)
 	local copy = sim.system.create(client, "RemoteEvent", "Shop")
 	copy.Parent = remotes
 	client.paths[sim.system.fullName(copy)] = copy
+	-- Client messages travel up by path, so the server's own runtime-made remote must be findable too.
+	sim.server.paths[sim.system.fullName(copy)] = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame")
+		:WaitForChild("Remotes"):WaitForChild("Shop")
 end
 
 function Scenario.run(sim)

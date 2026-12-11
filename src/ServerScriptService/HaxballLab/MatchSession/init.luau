@@ -36,6 +36,7 @@ function MatchSession.new(config)
 	local MatchPerformance = deps.MatchPerformance
 	local MatchBotAI = deps.MatchBotAI
 	local ShopCatalog = deps.ShopCatalog
+	local PlayStyles = deps.PlayStyles
 	local RosterAllocator = deps.RosterAllocator
 	local NetCodec = deps.NetCodec
 	local BallSoundGate = deps.BallSoundGate
@@ -74,6 +75,18 @@ function MatchSession.new(config)
 	local slotBotIds = {}
 	-- Cosmetic ids are tied to bot slots, so round resets do not reroll a bot's accessory.
 	local botCosmeticsBySlot = {}
+	-- Play styles are applied by the server only: humans get the one they equipped, bots always play Equilibrado.
+	local function applySlotStyle(slot)
+		local disc = state and state.players and state.players[slot]
+		if not disc then return end
+		local userId = slotUserIds[slot]
+		local id = nil
+		if userId ~= nil and slotBotIds[slot] == nil and hooks.styleOf then
+			id = hooks.styleOf(userId)
+		end
+		PlayStyles.apply(disc, id)
+	end
+
 	local breakawayAssistStates = {}
 	-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 	local forcedFullTeams = { red = false, blue = false }
@@ -395,6 +408,7 @@ function MatchSession.new(config)
 			botCosmeticsBySlot[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+				PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 				state.players[slot].isBot = false
 				state.players[slot].cosmetic = nil
 			end
@@ -419,6 +433,7 @@ function MatchSession.new(config)
 		currentInputs[slot] = { x = 0, y = 0, kick = false }
 		lastCoreKickInputs[slot] = nil
 		touchingCoreBall[slot] = nil
+		applySlotStyle(slot)
 		publishRoster()
 		if hooks.onMemberJoined then hooks.onMemberJoined(player, session) end
 		return slot
@@ -469,6 +484,7 @@ function MatchSession.new(config)
 			and ShopCatalog.rollBotCosmetic(math.random, existingCosmeticCounts) or nil
 		botCosmeticsBySlot[slot] = cosmeticId
 		RosterAllocator.deactivate(disc, state.spawnPoints and state.spawnPoints[slot])
+		PlayStyles.apply(disc) -- a freed slot never keeps its previous player's style
 		disc.ownerUserId, disc.enabled, disc.isBot = botId, true, true
 		disc.cosmetic = cosmeticId
 		slotUserIds[slot], slotBotIds[slot] = botId, botId
@@ -487,6 +503,7 @@ function MatchSession.new(config)
 		botCosmeticsBySlot[slot] = nil
 		if state.players and state.players[slot] then
 			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+			PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 			state.players[slot].isBot = false
 			state.players[slot].cosmetic = nil
 		end
@@ -662,6 +679,7 @@ function MatchSession.new(config)
 			touchingCoreBall[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+				PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 			end
 		end
 		if wasMember and hooks.onMemberLeft then
@@ -826,6 +844,9 @@ function MatchSession.new(config)
 		crowdMode = crowdEnabled == true
 		legacyMode = legacyPhysicsEnabled == true
 		state = new
+		for styledSlot = 1, StadiumProfile2D.PlayerCount do
+			applySlotStyle(styledSlot)
+		end
 		matchPerformance:Reset(buildPerformanceRoster())
 		matchId += 1
 		table.clear(breakawayAssistStates)

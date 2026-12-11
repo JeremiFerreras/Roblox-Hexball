@@ -1,0 +1,100 @@
+-- Estilos: permanent play styles through the real shop remote and the emulated DataStore.
+-- Purchases are server-checked, switching is free, the choice is saved, and nobody else can read it.
+local Scenario = { title = "Estilos: compra, cambio gratis, guardado y privacidad" }
+
+local function mirrorShopRemote(sim, client)
+	local remotes = client.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame"):WaitForChild("Remotes")
+	if remotes:FindFirstChild("Shop") then
+		return
+	end
+	local copy = sim.system.create(client, "RemoteEvent", "Shop")
+	copy.Parent = remotes
+	client.paths[sim.system.fullName(copy)] = copy
+	-- Client messages travel up by path, so the server's own runtime-made remote must be findable too.
+	sim.server.paths[sim.system.fullName(copy)] = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame")
+		:WaitForChild("Remotes"):WaitForChild("Shop")
+end
+
+function Scenario.run(sim)
+	local lab = sim.server.service("ReplicatedStorage"):WaitForChild("SimpleSoccerGame")
+	local shop = lab:WaitForChild("Remotes"):WaitForChild("Shop")
+	local store = sim.server.service("DataStoreService"):GetDataStore("SimpleSoccerWallet_v1")
+
+	local admin = sim:addPlayer("zeozatoyt")
+	local player = admin.serverPlayer
+	mirrorShopRemote(sim, admin)
+	sim:check("styles: the wallet loads",
+		sim:waitUntil(10, function() return player:GetAttribute("SimpleSoccerMoneyReady") == true end))
+
+	local function ask(action, id)
+		sim:fireOn(shop, "OnServerEvent", player, action, id)
+		sim:run(0.35)
+	end
+	local function money() return player:GetAttribute("SimpleSoccerMoney") end
+	local function savedRecord()
+		sim:run(3)
+		return store:GetAsync("player:" .. tostring(admin.userId))
+	end
+	local function leaks(word)
+		for name, value in pairs(player:GetAttributes()) do
+			if string.find(string.lower(tostring(name) .. "=" .. tostring(value)), word, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	ask("buystyle", "firme")
+	sim:check("styles: buying without money is refused", money() == 0)
+
+	sim:fireOn(player, "Chatted", "/mn 1000")
+	sim:run(0.5)
+	sim:check("styles: admin grant", money() == 1000, tostring(money()))
+
+	ask("buystyle", "conductor")
+	sim:check("styles: a style above the balance is refused", money() == 1000)
+
+	ask("buystyle", "firme")
+	sim:check("styles: an affordable style is charged once", money() == 500, tostring(money()))
+	ask("buystyle", "firme")
+	ask("buystyle", "firme")
+	sim:check("styles: repeating the purchase never charges twice", money() == 500)
+
+	ask("buystyle", "equilibrado")
+	ask("buystyle", "nope")
+	ask("buystyle", nil)
+	sim:check("styles: the free default and unknown ids change nothing", money() == 500)
+
+	ask("equipstyle", "rematador")
+	local record = savedRecord()
+	sim:check("styles: equipping one you do not own changes nothing",
+		type(record) == "table" and record.styleEquipped == "firme")
+
+	ask("equipstyle", "equilibrado")
+	ask("equipstyle", "firme")
+	ask("equipstyle", "equilibrado")
+	sim:check("styles: switching is free", money() == 500)
+
+	sim:check("styles: no replicated attribute reveals the style",
+		not leaks("firme") and not leaks("equilibrado") and not leaks("style"))
+
+	record = savedRecord()
+	sim:check("styles: ownership and the worn style are saved",
+		type(record) == "table" and type(record.styleOwned) == "table" and table.find(record.styleOwned, "firme") ~= nil
+			and record.styleEquipped == "equilibrado" and record.balance == 500)
+
+	ask("equipstyle", "firme")
+	sim:run(3)
+	sim:removePlayer(admin)
+	sim:run(0.3)
+	local again = sim:addPlayer("zeozatoyt", { userId = admin.userId })
+	mirrorShopRemote(sim, again)
+	sim:check("styles: coming back keeps money",
+		sim:waitUntil(10, function() return again.serverPlayer:GetAttribute("SimpleSoccerMoneyReady") == true end)
+			and again.serverPlayer:GetAttribute("SimpleSoccerMoney") == 500)
+	local after = store:GetAsync("player:" .. tostring(admin.userId))
+	sim:check("styles: the saved style survives a new session",
+		type(after) == "table" and after.styleEquipped == "firme" and table.find(after.styleOwned, "firme") ~= nil)
+end
+
+return Scenario

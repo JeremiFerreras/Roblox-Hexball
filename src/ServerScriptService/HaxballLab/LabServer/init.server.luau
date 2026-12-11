@@ -37,6 +37,7 @@ local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetServer = require(script.Parent:WaitForChild("NetServer"))
 local debugEnabled = lab:GetAttribute("EnableSimpleSoccerDiagnostics") == true
 local RosterAllocator = require(lab:WaitForChild("RosterAllocator"))
+local PlayStyles = require(lab:WaitForChild("PlayStyles"))
 local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
@@ -95,6 +96,32 @@ local function loadStoredCosmetics(profile, saved)
     end
 end
 
+-- Play styles ("Estilos") live in the same stored record: styleOwned = { "firme", ... }, styleEquipped = "firme".
+-- They are NEVER put in a replicated attribute: only the owner is told (shopRemote "styles"), so other
+-- players cannot read anybody's style from the UI or from the Player object.
+local function loadStoredStyles(profile, saved)
+    if type(saved) ~= "table" then
+        return
+    end
+    if type(saved.styleOwned) == "table" then
+        for _, id in ipairs(saved.styleOwned) do
+            if PlayStyles.isValid(id) and PlayStyles.get(id).price > 0 then
+                profile.styleOwned[id] = true
+            end
+        end
+    end
+    if type(saved.styleEquipped) == "string" and PlayStyles.isOwned(saved.styleEquipped, profile.styleOwned) then
+        profile.styleEquipped = saved.styleEquipped
+    end
+end
+
+local function sendStyles(profile)
+    local target = profile.player
+    if profile.stylesWanted and target and target.Parent == Players and shopRemote then
+        shopRemote:FireClient(target, "styles", profile.styleEquipped, true, PlayStyles.serializeOwned(profile.styleOwned))
+    end
+end
+
 -- Cosmetics removed from the shop are refunded once (assigned after queueStoredChange exists).
 local refundRetiredCosmetics
 
@@ -125,6 +152,7 @@ local function startWalletLoad(player)
     end
     if existing then
         existing.player = player
+        existing.stylesWanted = false -- the new connection asks again once it listens
         if existing.loaded then
             syncWalletAttributes(userId)
         end
@@ -139,6 +167,8 @@ local function startWalletLoad(player)
         queuedTransactions = {},
         owned = {},
         equipped = nil,
+        styleOwned = {},
+        styleEquipped = PlayStyles.DEFAULT,
         saving = false,
         persistent = userId > 0 and userId % 1 == 0 and walletStore ~= nil,
     }
@@ -165,11 +195,13 @@ local function startWalletLoad(player)
             if ok then
                 profile.balance = readWalletBalance(saved)
                 loadStoredCosmetics(profile, saved)
+                loadStoredStyles(profile, saved)
                 profile.loaded = true
                 if refundRetiredCosmetics then
                     refundRetiredCosmetics(userId, profile, saved)
                 end
                 syncWalletAttributes(userId)
+                sendStyles(profile)
                 return
             end
             lastFailure = saved
@@ -217,6 +249,10 @@ local function flushWalletQueue(userId, profile)
                             local refused = payout.amount < 0 and payout.item ~= nil
                                 and ((type(data.owned) == "table" and table.find(data.owned, payout.item) ~= nil)
                                     or readWalletBalance(data.balance) < -payout.amount)
+                            if payout.amount < 0 and payout.style ~= nil then
+                                refused = (type(data.styleOwned) == "table" and table.find(data.styleOwned, payout.style) ~= nil)
+                                    or readWalletBalance(data.balance) < -payout.amount
+                            end
                             -- Purchases are negative amounts; the stored balance never drops below zero.
                             if not refused then
                                 data.balance = math.max(0, readWalletBalance(data.balance) + payout.amount)
@@ -227,6 +263,21 @@ local function flushWalletQueue(userId, profile)
                                 end
                                 if not table.find(data.owned, payout.item) then
                                     table.insert(data.owned, payout.item)
+                                end
+                            end
+                            if not refused and payout.style and PlayStyles.isValid(payout.style) then
+                                if type(data.styleOwned) ~= "table" then
+                                    data.styleOwned = {}
+                                end
+                                if not table.find(data.styleOwned, payout.style) then
+                                    table.insert(data.styleOwned, payout.style)
+                                end
+                            end
+                            if payout.styleEquip ~= nil then
+                                local owns = PlayStyles.isOwned(payout.styleEquip, PlayStyles.parseOwned(
+                                    table.concat(type(data.styleOwned) == "table" and data.styleOwned or {}, ",")))
+                                if owns then
+                                    data.styleEquipped = payout.styleEquip
                                 end
                             end
                             if payout.retire then
@@ -291,6 +342,23 @@ local function flushWalletQueue(userId, profile)
                     profile.owned = owned
                     if profile.equipped and not owned[profile.equipped] then
                         profile.equipped = nil
+                    end
+                end
+                if not profile.loadFailed then
+                    local styles = {}
+                    for _, id in ipairs(type(saved.styleOwned) == "table" and saved.styleOwned or {}) do
+                        if PlayStyles.isValid(id) and PlayStyles.get(id).price > 0 then
+                            styles[id] = true
+                        end
+                    end
+                    for _, payout in ipairs(remaining) do
+                        if payout.style then
+                            styles[payout.style] = true
+                        end
+                    end
+                    profile.styleOwned = styles
+                    if not PlayStyles.isOwned(profile.styleEquipped, styles) then
+                        profile.styleEquipped = PlayStyles.DEFAULT
                     end
                 end
                 attempts = 0
@@ -394,9 +462,11 @@ reloadFailedWallet = function(userId, profile)
             end
             profile.balance = math.max(0, balance)
             loadStoredCosmetics(profile, saved)
+            loadStoredStyles(profile, saved)
             profile.loadFailed = false
             refundRetiredCosmetics(userId, profile, saved)
             syncWalletAttributes(userId)
+            sendStyles(profile)
         end
     end
 end
@@ -457,6 +527,16 @@ local function handleShopRequest(player, action, id)
 
     local userId = player.UserId
     local profile = walletProfiles[userId]
+    if action == "styles" then
+        -- The client asks once it is listening; the answer (and later changes) go to this player only.
+        if profile and profile.player == player then
+            profile.stylesWanted = true
+            if profile.loaded and not profile.loadFailed then
+                sendStyles(profile)
+            end
+        end
+        return
+    end
     -- While the stored wallet could not be read, what the player owns is unknown: nothing is spent.
     if not profile or profile.player ~= player or not profile.loaded or profile.loadFailed then
         shopRemote:FireClient(player, action, id, false, "loading")
@@ -485,6 +565,41 @@ local function handleShopRequest(player, action, id)
         })
         syncWalletAttributes(userId)
         shopRemote:FireClient(player, "buy", id, true, "ok")
+    elseif action == "buystyle" then
+        local canBuy, priceOrReason = PlayStyles.canBuy(id, profile.balance, profile.styleOwned)
+        if not canBuy then
+            shopRemote:FireClient(player, "buystyle", id, false, priceOrReason)
+            return
+        end
+        profile.balance -= priceOrReason
+        profile.styleOwned[id] = true
+        profile.styleEquipped = id -- a new style is worn right away
+        queueStoredChange(userId, profile, {
+            id = "style:" .. id .. ":" .. HttpService:GenerateGUID(false),
+            amount = -priceOrReason,
+            style = id,
+            styleEquip = id,
+        })
+        syncWalletAttributes(userId)
+        shopRemote:FireClient(player, "buystyle", id, true, "ok")
+        sendStyles(profile)
+    elseif action == "equipstyle" then
+        if not PlayStyles.isValid(id) then
+            shopRemote:FireClient(player, "equipstyle", id, false, "unknown")
+            return
+        end
+        if not PlayStyles.isOwned(id, profile.styleOwned) then
+            shopRemote:FireClient(player, "equipstyle", id, false, "notowned")
+            return
+        end
+        profile.styleEquipped = id
+        queueStoredChange(userId, profile, {
+            id = "stylewear:" .. HttpService:GenerateGUID(false),
+            amount = 0,
+            styleEquip = id,
+        })
+        shopRemote:FireClient(player, "equipstyle", id, true, "ok")
+        sendStyles(profile)
     elseif action == "equip" then
         local target = id
         if target == nil or target == "" then
@@ -574,6 +689,7 @@ local sessionDeps = {
     MatchPerformance = MatchPerformance,
     MatchBotAI = MatchBotAI,
     ShopCatalog = ShopCatalog,
+    PlayStyles = PlayStyles,
     RosterAllocator = RosterAllocator,
     NetServer = NetServer,
     NetCodec = NetCodec,
@@ -606,6 +722,11 @@ local function buildSession(id, overrides)
         end,
         hooks = {
             awardWallet = awardWallet,
+            -- Authoritative play style of a human (PlayStyles id); bots never have one.
+            styleOf = function(userId)
+                local profile = walletProfiles[userId]
+                return profile and profile.styleEquipped or nil
+            end,
             -- The Hub menu reads the default match's team sizes and colours from replicated attributes.
             -- Other sessions never touch them (a room's numbers must not appear in another menu).
             onRosterChanged = function(session, counts)
