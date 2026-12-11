@@ -26,7 +26,7 @@ GoalQuality.Grades = {
 	{ id = "normal", min = 30 },
 	{ id = "caramelo", min = 0 },
 }
-GoalQuality.HighlightScore = 55
+GoalQuality.HighlightScore = 45
 GoalQuality.GIFT_MAX = 25
 GoalQuality.DEFLECTION_CAP = 40
 
@@ -222,7 +222,7 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 		if verdict.details.reconciled then confidence -= 0.15 end
 		verdict.confidence = math.max(0, confidence)
 		verdict.highlight = verdict.confidence >= 0.6
-			and (score >= GoalQuality.HighlightScore or (special ~= nil and score >= 45))
+			and (score >= GoalQuality.HighlightScore or (special ~= nil and score >= 38))
 		return verdict
 	end
 

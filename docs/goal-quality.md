@@ -16,7 +16,7 @@ decida qué goles vale la pena mostrar.
 |---|---|
 | `score` | 0–100, entero |
 | `grade` | `epico` (≥75), `bueno` (≥55), `normal` (≥30), `caramelo` |
-| `highlight` | `true` si merece replay (`score ≥ 55`, o ≥ 45 con finta o pared) |
+| `highlight` | `true` si merece replay (`score ≥ 45`, o ≥ 38 con finta o pared) |
 | `tags` | `jugada_colectiva`, `regate`, `finta`, `pared`, `remate_lejano`, `esquinado`, `bajo_presion`, `entre_defensas`, `desvio`, `autogol`, `regalo`, `porteria_vacia` (`GoalQuality.TagLabels` los traduce) |
 | `factors` | `team`, `skill`, `shot`, `overcame`, `gift` (0–1) |
 | `details` | goleador, asistente, pases, regates, fintas, distancia y velocidad del remate, defensores... |

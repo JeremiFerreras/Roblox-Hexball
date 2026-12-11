@@ -6,7 +6,7 @@ function Scenario.options(bundle)
 	local key = "ServerScriptService/HaxballLab/MatchGoalQuality/init.luau"
 	local source = assert(bundle.sources[key], "MatchGoalQuality source not found")
 	local replaced
-	source, replaced = string.gsub(source, "GoalQuality.HighlightScore = 55", "GoalQuality.HighlightScore = 0")
+	source, replaced = string.gsub(source, "GoalQuality.HighlightScore = 45", "GoalQuality.HighlightScore = 0")
 	assert(replaced == 1, "goal_replay: HighlightScore not found; update the scenario")
 	bundle.sources[key] = source
 	return {}

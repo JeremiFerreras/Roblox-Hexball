@@ -20,8 +20,8 @@ Director.POST_SPEED = 0.9
 Director.KICK_JUMP = 1.5    -- ball speed change in one tick that counts as a kick (a hard kick adds about 5)
 Director.APPROACH_SLOW = 36 -- slow part when the goal came without a final kick (the ball just arrived)
 Director.CAPACITY = 960     -- recorded ticks (16 s)
-Director.MAX_PER_MATCH = 3  -- replays per match: a replay is a treat, not a routine
-Director.MIN_GAP = 2400     -- ticks between two replays (40 s)
+Director.MAX_PER_MATCH = 5  -- replays per match: a replay is a treat, not a routine
+Director.MIN_GAP = 1500     -- ticks between two replays (25 s)
 Director.EXTRA_HOLD = 15    -- the server keeps the match paused this long after the film ends
 
 -- Which ticks to show for a goal: { startTick, endTick }.
