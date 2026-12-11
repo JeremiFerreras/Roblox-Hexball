@@ -114,7 +114,7 @@ function Scenario.run(sim)
 	sim:check("styles ui: the worn style says Equipado, owned ones Equipar, others show their price",
 		actionText("firme") == "Equipado" and actionText("equilibrado") == "Equipar",
 		actionText("firme") .. " / " .. actionText("equilibrado"))
-	sim:check("styles ui: prices are shown", actionText("conductor") == "$1,500" or actionText("conductor") == "$1500",
+	sim:check("styles ui: prices are shown", actionText("conductor") == "$1,100" or actionText("conductor") == "$1100",
 		actionText("conductor"))
 	-- Hovering a style grows its card, its icon and its button.
 	local hoverRow = sim:findGui(again, "Style_rematador")

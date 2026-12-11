@@ -41,7 +41,19 @@ Styles.List = {
 		blurb = "Te cuesta mucho que te muevan en los choques.",
 		pros = { "Mucho más difícil de desplazar en los choques" },
 		cons = { "Menos ágil al cambiar de dirección" },
-		mods = { pushScale = 0.7, turnBoost = -0.35 },
+		mods = { pushScale = 0.68, turnBoost = -0.33 },
+	},
+	{
+		id = "defensor",
+		name = "Defensor",
+		price = 500,
+		short = "DF",
+		color = { 104, 92, 178 },
+		blurb = "Sólido atrás: ganas choques, frenas bien y recuperas pelotas.",
+		pros = { "Más firme en los choques, frena mejor y llega antes a balones sueltos" },
+		cons = { "Arranque y patadas algo más flojos" },
+		mods = { pushScale = 0.88, looseAccel = 0.08, brake = 0.004, accelScale = 0.94, kickScaleRest = 0.95,
+			kickScaleRun = 0.95 },
 	},
 	{
 		id = "recuperador",
@@ -51,8 +63,8 @@ Styles.List = {
 		color = { 38, 166, 127 },
 		blurb = "Primero a todas las pelotas sueltas.",
 		pros = { "Arranca más rápido hacia un balón suelto" },
-		cons = { "Patada máxima algo más floja" },
-		mods = { looseAccel = 0.18, kickScaleRest = 0.9, kickScaleRun = 0.9 },
+		cons = { "Patadas algo más flojas" },
+		mods = { looseAccel = 0.18, kickScaleRest = 0.95, kickScaleRun = 0.95 },
 	},
 	{
 		id = "distribuidor",
@@ -63,9 +75,19 @@ Styles.List = {
 		blurb = "Pases limpios y constantes con toques suaves.",
 		pros = { "Pases más precisos, sobre todo con toques suaves" },
 		cons = { "Arranque algo más lento" },
-		mods = { kickAim = 0.45, accelScale = 0.88 },
+		mods = { kickAim = 0.42, accelScale = 0.88 },
 	},
 	{
+		id = "conductor",
+		name = "Conductor",
+		price = 1100,
+		short = "CO",
+		color = { 244, 176, 32 },
+		blurb = "Giros y frenadas más finos para regatear.",
+		pros = { "Mejores giros, frenadas y cambios de dirección" },
+		cons = { "Velocidad máxima algo menor" },
+		mods = { turnBoost = 0.06, brake = 0.002, maxSpeed = 2.36 },
+	},	{
 		id = "rematador",
 		name = "Rematador",
 		price = 1200,
@@ -76,17 +98,7 @@ Styles.List = {
 		cons = { "Patadas suaves menos efectivas" },
 		mods = { kickScaleRest = 0.82, kickScaleRun = 1.13 },
 	},
-	{
-		id = "conductor",
-		name = "Conductor",
-		price = 1500,
-		short = "CO",
-		color = { 244, 176, 32 },
-		blurb = "Regates, giros y frenadas de pizarra.",
-		pros = { "Mejores giros, frenadas y cambios de dirección" },
-		cons = { "Velocidad máxima algo menor" },
-		mods = { turnBoost = 0.5, brake = 0.012, maxSpeed = 2.32 },
-	},
+
 }
 
 Styles.Order = {}

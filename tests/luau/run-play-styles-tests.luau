@@ -9,7 +9,7 @@ local function check(name, condition)
 end
 
 -- Catalogue ---------------------------------------------------------------------------------------------------------
-check("six styles with Equilibrado first", #Styles.List == 6 and Styles.List[1].id == "equilibrado")
+check("seven styles with Equilibrado first", #Styles.List == 7 and Styles.List[1].id == "equilibrado")
 check("Equilibrado is free and always owned", Styles.get("equilibrado").price == 0 and Styles.isOwned("equilibrado", {}))
 do
 	local seen, minPrice, maxPrice = {}, math.huge, 0
@@ -23,13 +23,21 @@ do
 			check(style.id .. " has no pros or cons", #style.pros == 0 and #style.cons == 0 and next(style.mods) == nil)
 		end
 	end
-	check("paid styles cost between 500 and 1500", minPrice == 500 and maxPrice == 1500)
+	check("paid styles cost between 500 and 1500", minPrice == 500 and maxPrice <= 1500)
+	check("prices go up along the list", (function()
+		local last = 0
+		for _, style in ipairs(Styles.List) do
+			if style.price < last then return false end
+			last = style.price
+		end
+		return true
+	end)())
 end
 do
-	local ok, price = Styles.canBuy("conductor", 1499, {})
+	local ok, price = Styles.canBuy("conductor", 1099, {})
 	check("not enough money", ok == false and price == "funds")
-	ok, price = Styles.canBuy("conductor", 1500, {})
-	check("enough money", ok == true and price == 1500)
+	ok, price = Styles.canBuy("conductor", 1100, {})
+	check("enough money", ok == true and price == 1100)
 	ok, price = Styles.canBuy("conductor", 9999, { conductor = true })
 	check("already owned", ok == false and price == "owned")
 	ok, price = Styles.canBuy("equilibrado", 9999, {})
@@ -45,7 +53,7 @@ end
 do
 	local disc = {}
 	Styles.apply(disc, "conductor")
-	check("apply writes the style", disc.maxSpeed == 2.32 and disc.turnBoost == 0.5)
+	check("apply writes the style", disc.maxSpeed == 2.36 and disc.turnBoost == 0.06)
 	Styles.apply(disc, nil)
 	check("apply with no id resets everything to Equilibrado", disc.maxSpeed == nil and disc.turnBoost == 0
 		and disc.brake == 0 and disc.pushScale == 1 and disc.kickAim == 0 and disc.kickScaleRun == 1)
@@ -197,17 +205,21 @@ end
 
 -- Balance ----------------------------------------------------------------------------------------------------------------
 -- Each metric as "bigger is better" ratio against Equilibrado.
+-- { label, drill, lower-is-better, isPassMetric, weight }. The weight is the price of 1 % of that stat: how much it
+-- changes a match. Speed and acceleration touch everything, pass precision only soft touches. Every paid style has to
+-- land near zero on the weighted sum so all of them compete in the same league.
 local Metrics = {
-	{ "velocidad punta", "topSpeed", false },
-	{ "arranque (150u)", "sprint150", true },
-	{ "giro 180", "reversal", true },
-	{ "frenada", "stopping", true },
-	{ "patada parado", "kickStanding", false },
-	{ "patada lanzado", "kickRunning", false },
-	{ "error de pase", "passError", true, true },
-	{ "aguante choque", "shoved", false },
-	{ "balón suelto", "looseBall", true },
+	{ "velocidad punta", "topSpeed", false, false, 3.0 },
+	{ "arranque (150u)", "sprint150", true, false, 2.5 },
+	{ "giro 180", "reversal", true, false, 1.5 },
+	{ "frenada", "stopping", true, false, 1.0 },
+	{ "patada parado", "kickStanding", false, false, 1.0 },
+	{ "patada lanzado", "kickRunning", false, false, 1.2 },
+	{ "error de pase", "passError", true, true, 0.4 },
+	{ "aguante choque", "shoved", false, false, 0.8 },
+	{ "balón suelto", "looseBall", true, false, 1.0 },
 }
+local NET_LIMIT = 6
 local function ratios(styleId)
 	local out = {}
 	for index, metric in ipairs(Metrics) do
@@ -228,18 +240,20 @@ print(string.format("%-14s", "ratio vs Equil.") .. (function()
 end)())
 for _, style in ipairs(Styles.List) do
 	local r = ratios(style.id)
-	local cells, ups, downs, worst, best = {}, 0, 0, 1, 1
+	local cells, ups, downs, worst, best, net = {}, 0, 0, 1, 1, 0
 	for _, value in ipairs(r) do
 		table.insert(cells, string.format("%16.3f", value))
 		if value >= 1.04 then ups += 1 end
 		if value <= 0.97 then downs += 1 end
 		local metric = Metrics[#cells]
+		net += metric[5] * (value - 1) * 100
 		if not metric[4] then
 			worst, best = math.min(worst, value), math.max(best, value)
 		end
 	end
-	print(string.format("%-14s", style.name) .. table.concat(cells))
+	print(string.format("%-14s", style.name) .. table.concat(cells) .. string.format("   neto %+.1f", net))
 	if style.price > 0 then
+		check(style.id .. " is in the same league (net " .. string.format("%+.1f", net) .. ")", math.abs(net) <= NET_LIMIT)
 		check(style.id .. " is better at something (>=4%)", ups >= 1)
 		check(style.id .. " is worse at something (>=3%)", downs >= 1)
 		check(style.id .. " stays within -40% / +45%", worst >= 0.6 and best <= 1.45)

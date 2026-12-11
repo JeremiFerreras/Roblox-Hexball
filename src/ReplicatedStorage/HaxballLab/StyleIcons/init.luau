@@ -77,6 +77,18 @@ function DRAW.firme(p, c, bg)
 	line(p, 0.33, 0.43, 0.67, 0.43, T * 0.8, bg)
 end
 
+-- A wall of three players with the ball stopped in front of it.
+function DRAW.defensor(p, c, bg)
+	for _, x in ipairs({ 0.2, 0.5, 0.8 }) do
+		ring(p, x, 0.3, 0.26, 2, c)
+		dot(p, x, 0.3, 0.09, c)
+	end
+	line(p, 0.08, 0.5, 0.92, 0.5, T * 0.7, c)
+	line(p, 0.5, 0.82, 0.5, 0.62, T * 0.8, c)
+	arrowHead(p, 0.5, 0.6, -90, 0.12, T * 0.8, c)
+	dot(p, 0.5, 0.86, 0.14, c)
+end
+
 -- A ball with chase lines and an arrow reaching for it.
 function DRAW.recuperador(p, c, bg)
 	dot(p, 0.76, 0.5, 0.26, c)
