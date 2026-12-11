@@ -42,6 +42,17 @@ do
 	check("parse keeps only paid known styles", back.firme and back.rematador and not back.bogus and not back.equilibrado)
 end
 
+do
+	local disc = {}
+	Styles.apply(disc, "conductor")
+	check("apply writes the style", disc.maxSpeed == 2.32 and disc.turnBoost == 0.5)
+	Styles.apply(disc, nil)
+	check("apply with no id resets everything to Equilibrado", disc.maxSpeed == nil and disc.turnBoost == 0
+		and disc.brake == 0 and disc.pushScale == 1 and disc.kickAim == 0 and disc.kickScaleRun == 1)
+	Styles.apply(disc, "bogus")
+	check("an unknown id plays as Equilibrado", disc.looseAccel == 0 and disc.accelScale == 1)
+end
+
 -- Drills --------------------------------------------------------------------------------------------------------------
 local PLAYER = {
 	kind = "player", radius = 15, invMass = 0.5, damping = 0.96, bCoef = 0.5, acceleration = 0.1,

@@ -405,7 +405,7 @@ end
 
 -- Play styles ("Estilos"): permanent passive traits, one worn at a time, bought once and swapped for free.
 -- The server decides everything; this page only shows the player's own state (StyleState).
-local STYLE_ROW_H, STYLE_GAP = 62, 6
+local STYLE_ROW_H, STYLE_GAP = 58, 5
 
 function Panel:_buildStylesPage(body)
 	local Styles = self.options.Styles

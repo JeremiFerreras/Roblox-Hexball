@@ -95,6 +95,35 @@ function Scenario.run(sim)
 	local after = store:GetAsync("player:" .. tostring(admin.userId))
 	sim:check("styles: the saved style survives a new session",
 		type(after) == "table" and after.styleEquipped == "firme" and table.find(after.styleOwned, "firme") ~= nil)
+
+	-- The shop's Estilos tab, through the real client UI.
+	sim:waitUntil(20, function()
+		return again.menu ~= nil and sim:findGui(again, "SimpleSoccerBoot") == nil
+	end)
+	sim:run(2)
+	sim:tap(again, again.menu.shopButton)
+	sim:run(1)
+	sim:tap(again, "Tab_styles")
+	sim:run(0.6)
+	local function actionText(id)
+		local row = sim:findGui(again, "Style_" .. id)
+		local action = row and row:FindFirstChild("Action")
+		return action and action.Text or "missing"
+	end
+	sim:screenshot(again, "01-tienda-estilos")
+	sim:check("styles ui: the worn style says Equipado, owned ones Equipar, others show their price",
+		actionText("firme") == "Equipado" and actionText("equilibrado") == "Equipar",
+		actionText("firme") .. " / " .. actionText("equilibrado"))
+	sim:check("styles ui: prices are shown", actionText("conductor") == "$1,500" or actionText("conductor") == "$1500",
+		actionText("conductor"))
+	local row = sim:findGui(again, "Style_equilibrado")
+	sim:tap(again, row:FindFirstChild("Action"))
+	sim:run(1)
+	sim:check("styles ui: tapping an owned style wears it for free", actionText("equilibrado") == "Equipado"
+		and actionText("firme") == "Equipar", actionText("equilibrado") .. " / " .. actionText("firme"))
+	sim:run(3)
+	after = store:GetAsync("player:" .. tostring(admin.userId))
+	sim:check("styles ui: the change was saved", type(after) == "table" and after.styleEquipped == "equilibrado")
 end
 
 return Scenario

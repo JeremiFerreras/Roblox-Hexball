@@ -65,7 +65,7 @@ function Scenario.run(sim)
 		lobbyView ~= nil and lobbyView.Visible == true
 			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil
 			and lobbyView:FindFirstChild("TreadmillBelt", true) ~= nil
-			and lobbyView:FindFirstChild("StatuePedestal", true) ~= nil)
+			and (lobbyView:FindFirstChild("RonaldoStatuePedestal", true) ~= nil or lobbyView:FindFirstChild("MessiStatuePedestal", true) ~= nil))
 	sim:check("flow: no 3D hub controls are left (no LOBBY button, no team plates)",
 		sim:findGui(a, "LobbyButton") == nil and sim:findGui(a, "RedLobbyPlate") == nil)
 	local dock = a.menu.playDock
