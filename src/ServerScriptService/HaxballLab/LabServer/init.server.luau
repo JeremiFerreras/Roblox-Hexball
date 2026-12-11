@@ -692,6 +692,7 @@ local sessionDeps = {
     MatchBotAI = MatchBotAI,
     ShopCatalog = ShopCatalog,
     PlayStyles = PlayStyles,
+    ReplayDirector = require(lab:WaitForChild("ReplayDirector")),
     RosterAllocator = RosterAllocator,
     NetServer = NetServer,
     NetCodec = NetCodec,

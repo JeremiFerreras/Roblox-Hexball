@@ -637,6 +637,11 @@ function Renderer.fitBoundsScale(width, height, bounds, padding)
     return math.min(width / spanWidth, height / spanHeight) * inset
 end
 
+-- Camera zoom multiplier (1 = normal view). Only the match camera uses it.
+function Renderer:setZoom(zoom)
+    self.zoomFactor = type(zoom) == "number" and zoom == zoom and math.clamp(zoom, 0.5, 3) or nil
+end
+
 function Renderer:render(frame, focus)
     local viewportOwner = self.viewportFrame or self.root
     local viewport = viewportOwner.AbsoluteSize
@@ -652,6 +657,11 @@ function Renderer:render(frame, focus)
     end
 
     local layout = self.sceneApi.fit(width, height, self.renderLayout)
+    local zoom = self.zoomFactor
+    if zoom and zoom ~= 1 and not self.fitWholePitch then
+        -- Replays push the camera in; steps of 1/40 keep the static pitch from being re-laid out every frame.
+        layout.scale *= math.floor(zoom * 40 + 0.5) / 40
+    end
     if self.fitWholePitch then
         -- Spectator panels show the complete stadium instead of the match camera crop.
         local bounds = self.scene.bounds

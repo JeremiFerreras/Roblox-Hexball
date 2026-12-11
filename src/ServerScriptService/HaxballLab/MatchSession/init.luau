@@ -37,6 +37,8 @@ function MatchSession.new(config)
 	local MatchBotAI = deps.MatchBotAI
 	local ShopCatalog = deps.ShopCatalog
 	local PlayStyles = deps.PlayStyles
+	local ReplayDirector = deps.ReplayDirector
+	local MatchGoalQuality = deps.MatchGoalQuality
 	local RosterAllocator = deps.RosterAllocator
 	local NetCodec = deps.NetCodec
 	local BallSoundGate = deps.BallSoundGate
@@ -1321,6 +1323,36 @@ function MatchSession.new(config)
 	end
 	session._paidTransactions = {}
 
+	-- A goal worth showing: hold the match in its goal pause long enough for the replay and tell every client
+	-- which ticks to play back. Clients keep the authoritative path themselves, so no motion data is sent here.
+	local GRADE_TITLES = { epico = "GOL ÉPICO", bueno = "GOL DE CALIDAD" }
+	function session.announceReplay(verdict)
+		if not (ReplayDirector and verdict.highlight and localMatch and matchState and matchState.phase == "goalPause") then
+			return
+		end
+		local window = verdict.window or {}
+		local goalTick = window.goalTick
+		if type(goalTick) ~= "number" then
+			return
+		end
+		local startTick, endTick = ReplayDirector.clipTicks(window, goalTick)
+		local hold = ReplayDirector.holdTicks(startTick, goalTick, endTick)
+		matchState.remainingTicks += hold
+		local labels = {}
+		for _, tag in ipairs(verdict.tags or {}) do
+			local text = MatchGoalQuality and MatchGoalQuality.TagLabels and MatchGoalQuality.TagLabels[tag]
+			if text and #labels < 3 then
+				table.insert(labels, text)
+			end
+		end
+		publishStadiumEvent("goalReplay", {
+			startTick = startTick, goalTick = goalTick, endTick = endTick, holdTicks = hold,
+			grade = verdict.grade, score = verdict.score,
+			title = GRADE_TITLES[verdict.grade] or "GOLAZO", detail = table.concat(labels, " · "),
+			team = verdict.team,
+		}, goalTick)
+	end
+
 	local function publishMatchAudio(result)
 		for _, ruleEvent in ipairs(result.ruleEvents or {}) do
 			if ruleEvent.kind == "matchStarted" then
@@ -1338,6 +1370,7 @@ function MatchSession.new(config)
 			if judged then
 				for _, verdict in ipairs(verdicts) do
 					session.lastGoalQuality = verdict
+					session.announceReplay(verdict)
 					if hooks.goalQuality then
 						pcall(hooks.goalQuality, verdict)
 					end

@@ -231,6 +231,9 @@ local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
 local PlayStyles = require(lab:WaitForChild("PlayStyles"))
 local styleState = require(lab:WaitForChild("StyleState")).new()
 local StyleIcons = require(lab:WaitForChild("StyleIcons"))
+-- Goal replay state lives in one table: this script is close to Luau's limit of 200 local variables.
+local replay = { director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
+replay.recorder = replay.director.newRecorder()
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
 local equippedCosmetics = {}
 local cosmeticPlayerConnections = {}
@@ -318,6 +321,11 @@ settingsPanel:onToggle(function(isOpen)
     end
 end)
 processStadiumEvent = function(kind, payload)
+    if kind == "goalReplay" and type(payload) == "table" and type(payload.goalTick) == "number"
+        and type(payload.startTick) == "number" and type(payload.endTick) == "number" then
+        replay.pending = { info = payload, at = os.clock() }
+        return
+    end
     if kind == "breakawayAssist" then
         breakawayAssistActive = payload ~= nil and payload.active == true
         breakawayAssistCarrierSlot = breakawayAssistActive and payload.carrierSlot or nil
@@ -1636,6 +1644,7 @@ local function acceptSnapshot(s)
 		snapshotAge = 0
 		lastAuthorityAt = os.clock()
 		presentation:push(s, lastAuthorityAt)
+		replay.recorder:push(s)
 	end
 	local slot
 	for i, d in ipairs(s.players or {}) do
@@ -2045,6 +2054,100 @@ end
 -- stadium by the renderer, so teleports after goals glide and walls never reveal empty space.
 local CAMERA_SMOOTHING_SECONDS = 0.1
 local cameraFocus = nil
+
+-- Goal replays ------------------------------------------------------------------------------------------------------
+-- The server judged a goal worth showing and holds the match in its goal pause. We play back the path we recorded
+-- from the authoritative snapshots, with the HUD off, black bars and a camera that closes in on the finish.
+function replay.finish()
+    if not replay.state then
+        return
+    end
+    local state = replay.state
+    replay.state = nil
+    if replay.view then
+        replay.view:hide()
+    end
+    if stadiumRenderer then
+        stadiumRenderer:setZoom(1)
+    end
+    local finished = latest ~= nil and latest.matchPhase == "finished"
+    if matchHud and state.hudWasEnabled and not finished then
+        matchHud.Enabled = true
+    end
+    if touchControls and state.touchWasEnabled and not finished then
+        touchControls:setEnabled(true)
+    end
+end
+function replay.start(info)
+    local frames = replay.recorder:extract(info.startTick, info.goalTick, info.endTick)
+    if not frames then
+        return false
+    end
+    local plan = replay.director.plan(frames, info.startTick, info.goalTick, info.endTick)
+    if not replay.view then
+        local built, view = pcall(function()
+            return require(lab:WaitForChild("ReplayView")).new(player:WaitForChild("PlayerGui"))
+        end)
+        if not built then
+            warn("Simple Soccer replay view unavailable: " .. tostring(view))
+            return false
+        end
+        replay.view = view
+    end
+    replay.state = {
+        player = replay.director.newPlayer(frames, plan),
+        matchId = latest and latest.matchId,
+        hudWasEnabled = matchHud ~= nil and matchHud.Enabled,
+        touchWasEnabled = touchControls ~= nil and touchControls.enabled ~= false,
+    }
+    if matchHud then
+        matchHud.Enabled = false
+    end
+    if touchControls then
+        touchControls:release()
+        touchControls:setEnabled(false)
+    end
+    cameraFocus = nil -- the first film frame starts on the ball, not where the camera was
+    replay.view:show({ title = info.title, detail = info.detail })
+    return true
+end
+-- Returns the replay poses to draw this frame, or nil when the live match is being shown.
+function replay.update(dt, now)
+    if replay.state then
+        if not latest or latest.matchId ~= replay.state.matchId or latest.matchPhase ~= "goalPause" then
+            replay.finish()
+            return nil
+        end
+        local film = replay.state.player
+        film:advance(dt)
+        film:sample(replay.poses)
+        if stadiumRenderer then
+            stadiumRenderer:setZoom(film:zoom())
+        end
+        if film:done() then
+            replay.finish()
+            return nil
+        end
+        return replay.poses
+    end
+    local pending = replay.pending
+    if not pending then
+        return nil
+    end
+    local phase = latest and latest.matchPhase
+    if not latest or now - pending.at > 6 or phase == "finished" or phase == "kickoff" then
+        replay.pending = nil
+        return nil
+    end
+    -- Wait for the last tick of the clip (the goal celebration) before cutting to the film.
+    if phase == "goalPause" and (replay.recorder:lastTick() or 0) >= pending.info.endTick then
+        replay.pending = nil
+        if replay.start(pending.info) then
+            return replay.update(0, now)
+        end
+    end
+    return nil
+end
 local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
@@ -2140,6 +2243,9 @@ end
 -- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
+	replay.pending = nil
+	replay.finish()
+	replay.recorder:clear()
 	clearLeaveControl()
 	ownSlot, latest, bootstrap = nil, nil, nil
 	lastAuthorityAt = 0
@@ -2303,6 +2409,8 @@ RunService.RenderStepped:Connect(function(dt)
 		end)
 		setBootStage("READY", "Conectado · partida 4v4 sincronizada")
 	end
+	-- Goal replay: the match is paused by the server, the HUD goes away and the exact path is filmed again.
+	local replayPoses = replay.update(dt, now)
 	local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"
 	if intermissionActive then
 		if not lobbyModeVisible then
@@ -2375,6 +2483,9 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
+	if replayPoses then
+		poses = replayPoses
+	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
 		networkMetrics:add("snapshotAgeMs", snapshotAge * 1000)
@@ -2490,7 +2601,9 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Follow our own disc; spectators (and a full lobby) follow the ball instead of slot 1.
 	local target = ownSlot and playerActors[ownSlot]
-	if latest.matchPhase == "finished" then
+	if replayPoses then
+		target = replayPoses.ball
+	elseif latest.matchPhase == "finished" then
 		target = zeroFocus
 	elseif not target then
 		target = latest.coreMode and ballPose or poses.player
