@@ -76,7 +76,13 @@ function SettingsModel.redeem(text)
 end
 
 function SettingsModel.new()
-	local self = setmetatable({ values = {}, listeners = {}, teamPreference = SettingsModel.DefaultTeamPreference }, SettingsModel)
+	local self = setmetatable({
+		values = {},
+		listeners = {},
+		teamPreference = SettingsModel.DefaultTeamPreference,
+		showPing = false, -- the ms readout in the top-right corner starts off
+		pingListeners = {},
+	}, SettingsModel)
 	self.values[SettingsModel.Master.id] = SettingsModel.DefaultVolume
 	for _, category in ipairs(SettingsModel.Categories) do
 		self.values[category.id] = SettingsModel.DefaultVolume
@@ -100,6 +106,28 @@ function SettingsModel:setTeamPreference(value)
 		end
 	end
 	return false
+end
+
+function SettingsModel:getShowPing()
+	return self.showPing
+end
+
+-- Returns true when the choice changed. Only real booleans are accepted.
+function SettingsModel:setShowPing(value)
+	if type(value) ~= "boolean" or self.showPing == value then
+		return false
+	end
+	self.showPing = value
+	for _, listener in ipairs(self.pingListeners) do
+		listener(value)
+	end
+	return true
+end
+
+-- listener(show). Called at once with the current choice so late subscribers sync up.
+function SettingsModel:subscribeShowPing(listener)
+	table.insert(self.pingListeners, listener)
+	listener(self.showPing)
 end
 
 -- Returns true when the value changed. Unknown ids are rejected.

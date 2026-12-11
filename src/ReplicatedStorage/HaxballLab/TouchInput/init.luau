@@ -19,7 +19,12 @@ local DIRECTIONS = {
 TouchInput.Config = {
 	deadzone = 0.28, -- fraction of the stick radius needed to start moving
 	releaseZone = 0.18, -- lower threshold once moving (hysteresis)
-	stickyAngle = 0.62, -- radians; the previous direction is kept inside this half-width (> 22.5 deg)
+	stickyAngle = 0.46, -- radians (26 deg); the previous direction is kept inside this half-width (> 22.5 deg)
+	-- The stick never lets the finger get further than this from its centre: past it the centre follows the
+	-- finger, so turning back always costs the same short drag. (Radius of the stick on screen: see stickRadius.)
+	followRadius = 1.0,
+	minRadius = 48,
+	maxRadius = 66, -- tablets used to get a ring twice as wide as a phone's, which made turning slow
 }
 
 -- dx, dy: finger offset from the stick origin in pixels, screen axes (y grows downward).
@@ -48,6 +53,25 @@ function TouchInput.direction(dx, dy, radius, previous)
 	end
 	local d = DIRECTIONS[index]
 	return d[1], d[2], index
+end
+
+-- Stick radius in pixels for a viewport: proportional to the screen but capped, so a tablet's stick is not
+-- much bigger (and slower to steer) than a phone's.
+function TouchInput.stickRadius(width, height)
+	local cfg = TouchInput.Config
+	return math.clamp(math.min(width, height) * 0.13, cfg.minRadius, cfg.maxRadius)
+end
+
+-- How far the stick centre must move to keep the finger within followRadius * radius of it.
+-- dx, dy: finger offset from the centre. Returns shiftX, shiftY (add to the centre), same axes.
+function TouchInput.followShift(dx, dy, radius)
+	local limit = TouchInput.Config.followRadius * radius
+	local distance = math.sqrt(dx * dx + dy * dy)
+	if distance ~= distance or distance <= limit then
+		return 0, 0
+	end
+	local excess = 1 - limit / distance
+	return dx * excess, dy * excess
 end
 
 -- Pure layout helper: where the kick button sits for a viewport (pixels).
@@ -144,7 +168,7 @@ function TouchInput.new(parentGui, userInputService)
 		local cx, cy, d = TouchInput.kickButtonLayout(size.X, size.Y, insets.right, insets.bottom)
 		kickButton.Position = UDim2.fromOffset(cx, cy)
 		kickButton.Size = UDim2.fromOffset(d, d)
-		self.radius = math.max(48, math.min(size.X, size.Y) * 0.13)
+		self.radius = TouchInput.stickRadius(size.X, size.Y)
 		base.Size = UDim2.fromOffset(self.radius * 2, self.radius * 2)
 		knob.Size = UDim2.fromOffset(self.radius * 0.85, self.radius * 0.85)
 	end
@@ -203,6 +227,13 @@ function TouchInput.new(parentGui, userInputService)
 			return
 		end
 		local delta = Vector2.new(touch.Position.X, touch.Position.Y) - self._origin
+		-- Dragged past the ring: the centre follows the finger (the base slides with it).
+		local shiftX, shiftY = TouchInput.followShift(delta.X, delta.Y, self.radius)
+		if shiftX ~= 0 or shiftY ~= 0 then
+			self._origin = self._origin + Vector2.new(shiftX, shiftY)
+			delta = delta - Vector2.new(shiftX, shiftY)
+			base.Position = UDim2.fromOffset(self._origin.X - root.AbsolutePosition.X, self._origin.Y - root.AbsolutePosition.Y)
+		end
 		local x, y, index = TouchInput.direction(delta.X, delta.Y, self.radius, self._index)
 		self._index = index
 		self.moveX, self.moveY = x, y

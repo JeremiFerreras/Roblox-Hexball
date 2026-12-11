@@ -44,8 +44,23 @@ function Scenario.run(sim)
 	local settingsGear = settings and settings:FindFirstChild("Header", true)
 	sim:check("visual: settings dialog gear has nonzero size",
 		gearHasSize(settingsGear and settingsGear:FindFirstChild("Gear")))
+	-- Mostrar ping: off at first; turning it on shows a small see-through white "NN ms" top right.
+	local pingLabel = sim:findGui(a, "PingMeter")
+	sim:check("ping: the readout exists but starts hidden", pingLabel ~= nil and pingLabel.Visible == false)
+	sim:tap(a, "PingButton")
+	sim:run(1.2)
+	pingLabel = sim:findGui(a, "PingMeter")
+	sim:check("ping: the setting button turns the readout on",
+		pingLabel ~= nil and pingLabel.Visible == true and string.match(pingLabel.Text, "^%-?%-?%d* ms$") ~= nil,
+		pingLabel and pingLabel.Text or "missing")
+	sim:check("ping: white, slightly transparent, top-right corner",
+		pingLabel ~= nil and pingLabel.TextColor3.R == 1 and pingLabel.TextColor3.G == 1 and pingLabel.TextColor3.B == 1
+			and pingLabel.TextTransparency > 0 and pingLabel.TextTransparency < 0.6
+			and pingLabel.AnchorPoint.X == 1 and pingLabel.AnchorPoint.Y == 0 and pingLabel.Position.X.Scale == 1)
+	sim:screenshot(a, "02b-ajustes-ping")
 	sim:tap(a, "CloseButton")
 	sim:run(0.8)
+	sim:screenshot(a, "02c-ping-esquina")
 
 	sim:tap(a, "PlayButton")
 	sim:run(0.9)

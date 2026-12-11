@@ -202,6 +202,29 @@ settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)
 local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("PlayerGui"), model = settingsModel })
+-- Ping readout (Configuración > Mostrar ping): Roblox's own "Data Ping" first, the input round trip as backup.
+do
+    local PingMeter = require(lab:WaitForChild("PingMeter"))
+    local pingGui = Instance.new("ScreenGui")
+    pingGui.Name = "SimpleSoccerPing"
+    pingGui.ResetOnSpawn = false
+    pingGui.IgnoreGuiInset = true
+    pingGui.DisplayOrder = 40
+    pingGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+    pingGui.Parent = player:WaitForChild("PlayerGui")
+    local pingMeter = PingMeter.new(pingGui, {
+        function()
+            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+        end,
+        function()
+            local rtt = netInput:rttSeconds()
+            return rtt and rtt * 1000 or nil
+        end,
+    })
+    settingsModel:subscribeShowPing(function(show)
+        pingMeter:setVisible(show)
+    end)
+end
 -- Shop: cosmetics bought with money. Every client reads each player's equipped cosmetic from a
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))

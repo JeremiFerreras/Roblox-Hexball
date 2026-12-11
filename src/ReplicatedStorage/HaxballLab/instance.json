@@ -138,6 +138,7 @@
     "ReplicatedStorage/HaxballLab/BallSoundGate",
     "ReplicatedStorage/HaxballLab/SettingsModel",
     "ReplicatedStorage/HaxballLab/SettingsPanel",
+    "ReplicatedStorage/HaxballLab/PingMeter",
     "ReplicatedStorage/HaxballLab/MatchTiming",
     "ReplicatedStorage/HaxballLab/LobbyWorld",
     "ReplicatedStorage/HaxballLab/LobbyView",

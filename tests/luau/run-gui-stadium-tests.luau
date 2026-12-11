@@ -12,6 +12,7 @@ local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePh
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
 local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
 local SettingsModel = require("../../src/ReplicatedStorage/HaxballLab/SettingsModel")
+local PingMeter = require("../../src/ReplicatedStorage/HaxballLab/PingMeter")
 local MatchTiming = require("../../src/ReplicatedStorage/HaxballLab/MatchTiming")
 
 local passed = 0
@@ -180,6 +181,33 @@ do
 			and Codec.input(mask).x == mx and Codec.input(mask).y == my
 	end
 	check("touch stick: every angle yields a valid wire mask that decodes back", ok)
+
+	-- Turning must not lag: the stick centre follows a finger that wanders past the ring, so reversing is a
+	-- short drag instead of crossing the whole distance the finger had travelled.
+	local sx, sy = TouchInput.followShift(40, 0, R)
+	check("touch stick: a finger inside the ring does not move the centre", sx == 0 and sy == 0)
+	sx, sy = TouchInput.followShift(200, 0, R)
+	check("touch stick: past the ring the centre follows, leaving the finger on the ring", sx == 140 and sy == 0)
+	sx, sy = TouchInput.followShift(-90, 120, R)
+	local remaining = math.sqrt((-90 - sx) ^ 2 + (120 - sy) ^ 2)
+	check("touch stick: following keeps the finger exactly one radius away on any heading", math.abs(remaining - R) < 1e-6)
+	do
+		local fx, fy = TouchInput.followShift(500, 0, R) -- finger has run 500 px to the right
+		local nx, ny, ni = dir(500 - fx, 0 - fy)
+		check("touch stick: far right still moves right", nx == 1 and ny == 0)
+		-- Now the finger goes back 2*R to the left of where it was (relative to the moved centre).
+		local bx, by = dir(500 - fx - 1.2 * R, 0, ni)
+		check("touch stick: turning round needs about one radius of drag, not hundreds of pixels", bx == -1 or bx == 0)
+		bx = dir(500 - fx - 2 * R, 0, ni)
+		check("touch stick: a drag of two radii reverses the direction", bx == -1)
+	end
+	local sticky = TouchInput.Config.stickyAngle
+	check("touch stick: hysteresis stays just above half a sector (no flicker, little lag)",
+		sticky > math.pi / 8 and sticky < math.pi / 6)
+	check("touch stick: a tablet's stick is not bigger than a phone's by more than a third",
+		TouchInput.stickRadius(1280, 800) <= TouchInput.stickRadius(844, 390) * 1.4
+		and TouchInput.stickRadius(2000, 1500) == TouchInput.Config.maxRadius
+		and TouchInput.stickRadius(300, 200) == TouchInput.Config.minRadius)
 	local fx, fy, fd = dir(0 / 0, 10)
 	check("touch stick: NaN input is neutral", fx == 0 and fy == 0 and fd == nil)
 	local cx, cy, d = TouchInput.kickButtonLayout(844, 390, 47, 21)
@@ -1314,5 +1342,28 @@ check("shop thumbnails omit sub-pixel layers before and after UIScale measuremen
     thumbnailsRenderable and thumbnailsKeepVisibleArt and thumbnailCosmeticCount == 44
         and thumbnailCulledParts > 0)
 Renderer.CosmeticArt = nil
+
+-- Ping readout and its setting.
+do
+	check("ping: whole milliseconds", PingMeter.format(42.4) == "42 ms" and PingMeter.format(42.6) == "43 ms" and PingMeter.format(0) == "0 ms")
+	check("ping: no reading shows dashes", PingMeter.format(nil) == "-- ms" and PingMeter.format(0 / 0) == "-- ms"
+		and PingMeter.format(-5) == "-- ms" and PingMeter.format(math.huge) == "-- ms" and PingMeter.format("x") == "-- ms")
+	check("ping: absurd readings are capped", PingMeter.format(123456) == "9999 ms")
+	check("ping: the first working source wins", PingMeter.pick({ function() return nil end, function() return 31 end, function() return 99 end }) == 31)
+	check("ping: a source that errors is skipped", PingMeter.pick({ function() error("no stats") end, function() return 55 end }) == 55)
+	check("ping: bad numbers are skipped", PingMeter.pick({ function() return 0 / 0 end, function() return -1 end, function() return 12 end }) == 12)
+	check("ping: no source works gives nil", PingMeter.pick({ function() return nil end }) == nil and PingMeter.pick({}) == nil)
+
+	local model = SettingsModel.new()
+	check("ping setting: off by default", model:getShowPing() == false)
+	local seen = {}
+	model:subscribeShowPing(function(show) table.insert(seen, show) end)
+	check("ping setting: late subscribers are told the current choice", #seen == 1 and seen[1] == false)
+	check("ping setting: turning on is reported once", model:setShowPing(true) == true and model:setShowPing(true) == false
+		and #seen == 2 and seen[2] == true and model:getShowPing() == true)
+	check("ping setting: only booleans are accepted", model:setShowPing("yes") == false and model:setShowPing(nil) == false
+		and model:setShowPing(1) == false and model:getShowPing() == true)
+	check("ping setting: turning off is reported", model:setShowPing(false) == true and seen[3] == false)
+end
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))
