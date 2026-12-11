@@ -42,6 +42,7 @@ local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
+local MatchGoalQuality = require(script.Parent:WaitForChild("MatchGoalQuality"))
 -- GetDataStore itself throws in Studio when the place is unpublished / not opened with Edit
 -- or when API access is off. An uncaught error here killed this whole script before
 -- SimpleSoccerServerReady was set, so the client waited forever. Fall back to session-only wallets.
@@ -687,6 +688,7 @@ local sessionDeps = {
     LocalMatch2D = LocalMatch2D,
     MatchAudioEvents = MatchAudioEvents,
     MatchPerformance = MatchPerformance,
+    MatchGoalQuality = MatchGoalQuality,
     MatchBotAI = MatchBotAI,
     ShopCatalog = ShopCatalog,
     PlayStyles = PlayStyles,

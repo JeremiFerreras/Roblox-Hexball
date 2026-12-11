@@ -83,7 +83,7 @@ jobs:
           player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
           assert player_values.get("MaxPlayersInternal") == "28"
           assert player_values.get("PreferredPlayersInternal") == "28"
-          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "RejoinDirectory", "EmoteStore", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance"):
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "RejoinDirectory", "EmoteStore", "BallSoundGate", "TouchInput", "MatchTiming", "SettingsModel", "SettingsPanel", "StadiumCue", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance", "MatchGoalQuality"):
               assert required in names, f"{required} missing from place XML"
 
           scripts = []

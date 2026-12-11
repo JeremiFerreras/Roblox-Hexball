@@ -56,6 +56,10 @@ function MatchSession.new(config)
 	local lastAppliedMasks = {}
 	local controlRequests = {}
 	local matchPerformance = MatchPerformance.new(StadiumProfile2D)
+	-- Judges how good each goal was from the play that led to it. It only reads the match: a failure here
+	-- is ignored and never touches the score, the rewards or the rules. The latest verdict is kept in
+	-- `session.lastGoalQuality`, and `hooks.goalQuality(verdict)` is called for each one (for the replay).
+	local goalQualityJudge = deps.MatchGoalQuality and deps.MatchGoalQuality.new(StadiumProfile2D) or nil
 	local botController = MatchBotAI.new(StadiumProfile2D)
 	local botInputsBuffer = {}
 	local localMatch
@@ -1123,6 +1127,10 @@ function MatchSession.new(config)
 		}
 	end
 
+	function session:GetLastGoalQuality()
+		return session.lastGoalQuality
+	end
+
 	function session:Preview()
 		if destroyed then
 			return nil
@@ -1322,6 +1330,21 @@ function MatchSession.new(config)
 		end
 		for _, award in ipairs(matchPerformance:Observe(result, state)) do
 			publishStadiumEvent("performanceAward", award, award.tick)
+		end
+		if goalQualityJudge then
+			local judged, verdicts = pcall(function()
+				return goalQualityJudge:Observe(result, state)
+			end)
+			if judged then
+				for _, verdict in ipairs(verdicts) do
+					session.lastGoalQuality = verdict
+					if hooks.goalQuality then
+						pcall(hooks.goalQuality, verdict)
+					end
+				end
+			else
+				warn("Simple Soccer goal quality failed: " .. tostring(verdicts))
+			end
 		end
 		local ball = state.ball
 		for _, event in ipairs(result.physicsEvents) do
