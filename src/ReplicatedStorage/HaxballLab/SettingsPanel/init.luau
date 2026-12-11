@@ -510,6 +510,50 @@ function SettingsPanel:_buildPingToggle(parent)
 	self.pingButton = button
 end
 
+-- "Mostrar versión": an independent on/off button for the discreet match version label.
+function SettingsPanel:_buildVersionToggle(parent)
+	local row = create("Frame", parent, {
+		Name = "VersionToggle",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = 3,
+	})
+	local prompt = text(row, "Prompt", "Mostrar versión del juego abajo a la izquierda", 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -110, 1, 0)
+	prompt.TextWrapped = true
+	local button = create("TextButton", row, {
+		Name = "VersionButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(96, 36),
+		BackgroundColor3 = THEME.section,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Palette.text,
+		Text = "",
+	})
+	round(button, 10)
+	local stroke = create("UIStroke", button, {
+		Color = Palette.line,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	local function paint(on)
+		button.Text = on and "Versión: SÍ" or "Versión: NO"
+		button.BackgroundColor3 = on and THEME.sectionHover or THEME.section
+		stroke.Transparency = on and 0.08 or 0.72
+		stroke.Thickness = on and 2 or 1
+	end
+	paint(self.model:getShowVersion())
+	button.Activated:Connect(function()
+		self.model:setShowVersion(not self.model:getShowVersion())
+	end)
+	self.model:subscribeShowVersion(paint)
+	self.versionButton = button
+end
+
 function SettingsPanel:_buildSounds(body)
 	makeSlider(self, body, Model.Master.id, Model.Master.label, 1)
 	-- A 1px line centred in a 14px spacer separates the master slider from the categories.
@@ -725,7 +769,8 @@ function SettingsPanel:_build()
 	})
 	self:_buildTeamPreference(self.scroll)
 	self:_buildPingToggle(self.scroll)
-	makeSection(self, "Sonidos", 3, SettingsPanel.SoundsBodyHeight, function(body)
+	self:_buildVersionToggle(self.scroll)
+	makeSection(self, "Sonidos", 4, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
 	end, 0.68)
 
