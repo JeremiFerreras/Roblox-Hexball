@@ -35,3 +35,15 @@ decida qué goles vale la pena mostrar.
 - Autogol: 0. Desvío de un tiro que ya iba a puerta: gol del tirador, máximo 40.
 
 Pruebas: `luau tests/luau/run-goal-quality-tests.luau`.
+
+## Anti-false-positive rules (precision pass)
+
+- Only live play is recorded (the goal pause no longer leaks into the next attack).
+- The rules' `lastTouch` wins over the contact log: team mismatch → rival last (own goal) or rival contact discarded; different scorer slot → trusts the rules.
+- A pass counts only if the ball travelled ≥35 units between two players (ping-pong does not).
+- Rivals that barely moved during the attack are "idle": they cannot be beaten, add no resistance and cannot be feinted.
+- A defender is "beaten" only while we hold the ball (touch within 1 s), after being ahead of it and ending clearly behind.
+- Feint: ball at the carrier's feet, ≥60° turn, rival closing in, rival goes on the old way, carrier gains ≥18 units on him.
+- Wall play: same player before and after, ball moving ≥2 before the bounce, a rival near the pass line who ends behind the ball.
+- The goal-line crossing y comes from the recorded path (bank shots).
+- The verdict has `confidence` (0-1); `highlight` requires ≥0.6.

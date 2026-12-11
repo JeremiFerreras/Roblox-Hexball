@@ -53,6 +53,8 @@ local TOUCH_MERGE_TICKS = 6     -- touches this close by the same player are one
 local LEAD_IN_SECONDS = 0.75    -- the replay window starts this long before the attack
 local DEFAULT_WALL_Y = 170
 local WALL_BAND = 14
+local MIN_PASS_DISTANCE = 35   -- the ball must travel this far between two players to count as a pass
+local CONTROL_TICKS = 60       -- a rival is only 'beaten' while we hold the ball: touched within this many ticks
 
 local function clamp01(v)
 	if v ~= v then
@@ -210,14 +212,45 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 			end
 		end
 		local special = table.find(verdict.tags, "pared") or table.find(verdict.tags, "finta")
-		verdict.highlight = score >= GoalQuality.HighlightScore or (special ~= nil and score >= 45)
+		-- How sure we are about the reading of the play: enough recorded history, a known shooter next to the
+		-- ball at the shot, and rivals present. A shaky reading never freezes the match for a replay.
+		local confidence = 1
+		local chainSeconds = verdict.details.seconds or 0
+		if chainSeconds < 0.5 then confidence -= 0.25 end
+		if verdict.details.scorerSlot == nil then confidence -= 0.4 end
+		if verdict.details.rivalsSeen == false then confidence -= 0.3 end
+		if verdict.details.reconciled then confidence -= 0.15 end
+		verdict.confidence = math.max(0, confidence)
+		verdict.highlight = verdict.confidence >= 0.6
+			and (score >= GoalQuality.HighlightScore or (special ~= nil and score >= 45))
 		return verdict
 	end
 
-	local touches = self.touches
+	-- The rules know who touched the ball last; our log is built from contact events and can miss or invent
+	-- the final touch. When they disagree about the team, the rules win.
+	local touches = table.clone(self.touches)
+	local ruleTouch = goalEvent.lastTouch
+	local reconciled = false
+	if type(ruleTouch) == "table" and (ruleTouch.team == "red" or ruleTouch.team == "blue") then
+		if ruleTouch.team == team then
+			while #touches > 0 and touches[#touches].team ~= team do
+				table.remove(touches) -- a rival contact the rules did not count
+				reconciled = true
+			end
+		elseif #touches == 0 or touches[#touches].team ~= ruleTouch.team then
+			local at = ruleTouch.tick or goalTick
+			table.insert(touches, { tick = at, lastTick = at, slot = ruleTouch.playerId, team = ruleTouch.team, kick = false })
+			reconciled = true
+		end
+	end
 	local shooterIndex = #touches
 	local deflected = false
 	local last = touches[shooterIndex]
+	if ruleTouch and ruleTouch.team == team and type(ruleTouch.playerId) == "number" and last and last.slot ~= ruleTouch.playerId then
+		last = { tick = last.tick, lastTick = last.lastTick, slot = ruleTouch.playerId, team = team, kick = last.kick }
+		touches[shooterIndex] = last
+		reconciled = true
+	end
 	if not last then
 		-- Nothing recorded (a goal right after a reset): nothing to praise.
 		table.insert(verdict.tags, "regalo")
@@ -273,25 +306,27 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 		goalTick = goalTick,
 	}
 
-	local involved, passes, seen = 0, 0, {}
-	for i, touch in ipairs(chain) do
-		if not seen[touch.slot] then
-			seen[touch.slot] = true
-			involved += 1
-		end
-		if i > 1 and chain[i - 1].slot ~= touch.slot then
-			passes += 1
-		end
-	end
-	if passes >= 1 then
-		verdict.details.assistSlot = nil
-		for i = #chain, 2, -1 do
-			if chain[i - 1].slot ~= chain[i].slot then
-				verdict.details.assistSlot = chain[i - 1].slot
-				break
+	-- A pass is a hand-over between two players with the ball travelling a real distance; two players
+	-- shoving it back and forth on the spot do not build anything.
+	local passes, assist = 0, nil
+	local participants, involved = { [last.slot] = true }, 1
+	for i = 2, #chain do
+		local from, to = chain[i - 1], chain[i]
+		if from.slot ~= to.slot then
+			local a, b = self:_sampleAt(from.lastTick), self:_sampleAt(to.tick)
+			if a and b and dist(a.bx, a.by, b.bx, b.by) >= MIN_PASS_DISTANCE then
+				passes += 1
+				assist = from.slot
+				for _, slot in ipairs({ from.slot, to.slot }) do
+					if not participants[slot] then
+						participants[slot] = true
+						involved += 1
+					end
+				end
 			end
 		end
 	end
+	verdict.details.assistSlot = assist
 
 	local atShot = self:_sampleAt(shotTick)
 	local afterShot = self:_sampleAt(shotTick + 1)
@@ -317,10 +352,23 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 	end
 	local speed = math.sqrt(vx * vx + vy * vy)
 	local shotDistance = math.abs(goalX - bx)
-	local yCross = by
+	local yCross: number = by
 	if vx * dir > 0.3 then
 		yCross = by + vy * ((goalX - bx) / vx)
 	end
+	-- Where the ball really crossed the line, from the recorded path (this also covers bank shots, which a
+	-- straight projection gets wrong).
+	for i = 2, #self.samples do
+		local a, b = self.samples[i - 1], self.samples[i]
+		if b.tick > shotTick and (a.bx - goalX) * dir < 0 and (b.bx - goalX) * dir >= 0 then
+			local t = (goalX - a.bx) / (b.bx - a.bx)
+			yCross = a.by + (b.by - a.by) * t
+			break
+		end
+	end
+	verdict.details.crossY = yCross
+	verdict.details.reconciled = reconciled
+	verdict.details.rivalsSeen = next(opponentsOf(atShot, team)) ~= nil
 	local placement
 	local crossFrac = math.abs(yCross) / math.max(1, halfGoal - 8)
 	if crossFrac > 1.05 then
@@ -339,7 +387,7 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 		laneGap = math.min(laneGap, segmentDistance(rival.x, rival.y, bx, by, goalX, yCross))
 		local toBall = dist(rival.x, rival.y, bx, by)
 		nearestToBall = math.min(nearestToBall, toBall)
-		if shooter then
+		if shooter and (self.activeAtShot == nil or true) then
 			nearestToShooter = math.min(nearestToShooter, dist(rival.x, rival.y, shooter.x, shooter.y))
 		end
 		if rival.x * dir > ballDepth + 6 and math.abs(rival.y - by) < 110 then
@@ -356,27 +404,46 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 	shotMerit = clamp01(shotMerit + 0.15 * pressure)
 
 	-- ===== Skill: defenders beaten, feints, wall plays =====
-	local beaten, beatenSlots = 0, {}
 	local rivalSlots = {}
 	for slot in pairs(opponentsOf(atShot, team)) do
 		table.insert(rivalSlots, slot)
 	end
+	-- A rival who stood still the whole attack made no effort: he cannot be "beaten" or count as resistance.
+	local active = {}
 	for _, slot in ipairs(rivalSlots) do
-		local aheadAt, minGap = nil, math.huge
-		local counted = false
-		for index, s in ipairs(chainSamples) do
-			local p = s.players[slot]
-			if p then
-				local depth, ballD = p.x * dir, s.bx * dir
-				minGap = math.min(minGap, dist(p.x, p.y, s.bx, s.by))
-				if depth > ballD + 6 and math.abs(p.y - s.by) < 85 then
-					aheadAt = aheadAt or index
-				elseif aheadAt and depth < ballD - 10 and not counted then
-					counted = true
-					local weight = minGap <= 80 and 1 or (minGap <= 130 and 0.4 or 0)
-					if weight > 0 then
+		local path, previous = 0, nil
+		for _, s2 in ipairs(chainSamples) do
+			local p = s2.players[slot]
+			if p and previous then
+				path += dist(p.x, p.y, previous.x, previous.y)
+			end
+			previous = p or previous
+		end
+		active[slot] = path >= math.min(30, 0.25 * #chainSamples)
+	end
+	local function holdingAt(tick)
+		for i = #chain, 1, -1 do
+			if chain[i].tick <= tick then
+				return tick - chain[i].lastTick <= CONTROL_TICKS
+			end
+		end
+		return false
+	end
+	local beaten = 0
+	for _, slot in ipairs(rivalSlots) do
+		if active[slot] then
+			local aheadAt, minGap, counted = nil, math.huge, false
+			for index, s2 in ipairs(chainSamples) do
+				local p = s2.players[slot]
+				if p then
+					local depth, ballD = p.x * dir, s2.bx * dir
+					minGap = math.min(minGap, dist(p.x, p.y, s2.bx, s2.by))
+					if depth > ballD + 6 and math.abs(p.y - s2.by) < 85 and holdingAt(s2.tick) then
+						aheadAt = aheadAt or index
+					elseif aheadAt and depth < ballD - 15 and not counted then
+						counted = true
+						local weight = minGap <= 80 and 1 or (minGap <= 130 and 0.4 or 0)
 						beaten += weight
-						beatenSlots[slot] = index
 					end
 				end
 			end
@@ -390,7 +457,7 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 	for _, slot in ipairs(rivalSlots) do
 		for _, s in ipairs(chainSamples) do
 			local p = s.players[slot]
-			if p and dist(p.x, p.y, s.bx, s.by) <= 130 then
+			if active[slot] and p and dist(p.x, p.y, s.bx, s.by) <= 130 then
 				engaged += 1
 				break
 			end
@@ -398,33 +465,45 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 	end
 	local beatenNorm = clamp01(beaten / maxDefenders)
 
-	-- Feints: the carrier changes direction sharply with a rival close and the rival keeps going the old way.
+	-- Feints: the carrier, with the ball at his feet, changes direction sharply while a rival is closing on
+	-- him, the rival goes on the old way and the carrier ends up clear of him.
 	local finta, lastFinta = 0, -100
 	local function carrierAt(tick)
 		local holder
 		for _, touch in ipairs(chain) do
 			if touch.tick <= tick then holder = touch end
 		end
-		return holder and holder.slot
+		return holder
 	end
-	for index = 11, #chainSamples - 10, 3 do
-		local s = chainSamples[index]
-		local slot = carrierAt(s.tick)
-		local pBefore = chainSamples[index - 10].players[slot or -1]
-		local pNow = s.players[slot or -1]
-		local pAfter = chainSamples[index + 10].players[slot or -1]
-		if pBefore and pNow and pAfter and index - lastFinta >= 20 then
+	for index = 11, #chainSamples - 20, 3 do
+		local s2 = chainSamples[index]
+		local holder = carrierAt(s2.tick)
+		local slot = holder and holder.slot
+		local pBefore = slot and chainSamples[index - 10].players[slot]
+		local pNow = slot and s2.players[slot]
+		local pAfter = slot and chainSamples[index + 10].players[slot]
+		local pLater = slot and chainSamples[index + 20].players[slot]
+		if pBefore and pNow and pAfter and pLater and index - lastFinta >= 20
+			and dist(pNow.x, pNow.y, s2.bx, s2.by) <= 50 and s2.tick - holder.lastTick <= 40 then
 			local ox, oy = pNow.x - pBefore.x, pNow.y - pBefore.y
 			local nx, ny = pAfter.x - pNow.x, pAfter.y - pNow.y
 			local om, nm = math.sqrt(ox * ox + oy * oy), math.sqrt(nx * nx + ny * ny)
-			if om >= 8 and nm >= 8 then
+			if om >= 9 and nm >= 9 then
 				local cosAngle = (ox * nx + oy * ny) / (om * nm)
-				if cosAngle <= math.cos(math.rad(55)) then
-					for rivalSlot, rival in pairs(opponentsOf(s, team)) do
+				if cosAngle <= math.cos(math.rad(60)) then
+					for rivalSlot, rival in pairs(opponentsOf(s2, team)) do
+						local rBefore = chainSamples[index - 10].players[rivalSlot]
 						local rAfter = chainSamples[index + 15] and chainSamples[index + 15].players[rivalSlot]
-						if rAfter and dist(rival.x, rival.y, pNow.x, pNow.y) <= 95 then
+						local rLater = chainSamples[index + 20].players[rivalSlot]
+						if active[rivalSlot] and rBefore and rAfter and rLater
+							and dist(rival.x, rival.y, pNow.x, pNow.y) <= 95
+							and dist(rBefore.x, rBefore.y, pBefore.x, pBefore.y) >= dist(rival.x, rival.y, pNow.x, pNow.y) + 4 then
 							local rx, ry = rAfter.x - rival.x, rAfter.y - rival.y
-							if (rx * ox + ry * oy) / om > 4 then -- he went on with the old direction
+							local wentOn = (rx * ox + ry * oy) / om > 4
+							-- Carrier gained ground on him along the new heading.
+							local gain = (((pLater.x - rLater.x) - (pNow.x - rival.x)) * nx
+								+ ((pLater.y - rLater.y) - (pNow.y - rival.y)) * ny) / nm
+							if wentOn and gain >= 18 then
 								finta += 1
 								lastFinta = index
 								break
@@ -436,7 +515,8 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 		end
 	end
 
-	-- The ball played off the side wall by the same player before and after, with a rival involved.
+	-- A pass off the side wall: the same player sends the ball against the wall and gets it back past a
+	-- rival who was in the way (close to the line of the pass) and ends up behind the ball.
 	local wallPlay = false
 	for _, wallTick in ipairs(self.walls) do
 		if wallTick >= startTick and wallTick <= shotTick then
@@ -445,17 +525,25 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 				if touch.lastTick <= wallTick then before = touch end
 				if not after and touch.tick >= wallTick then after = touch end
 			end
-			if before and after and before.slot == after.slot then
-				-- A real play: a rival was close when the ball was sent off the wall, or one got beaten.
-				local s = self:_sampleAt(before.lastTick)
-				local engaged = beaten >= 0.4
-				for _, rival in pairs(opponentsOf(s, team)) do
-					if dist(rival.x, rival.y, s.bx, s.by) <= 130 then
-						engaged = true
+			if before and after and before.slot == after.slot and after.tick - before.lastTick <= 90 then
+				local a, b = self:_sampleAt(before.lastTick), self:_sampleAt(after.tick)
+				local beforeWall = self:_sampleAt(wallTick - 1)
+				local playedBall = beforeWall and dist(0, 0, beforeWall.bvx, beforeWall.bvy) >= 2
+				if a and b and playedBall then
+					for slot, rival in pairs(opponentsOf(a, team)) do
+						local later = b.players[slot]
+						-- Was he ever near the line of the pass while it was in the air, and is he now behind the ball?
+						local nearest = math.huge
+						for _, s2 in ipairs(self.samples) do
+							local p = s2.tick >= a.tick and s2.tick <= b.tick and s2.players[slot]
+							if p then
+								nearest = math.min(nearest, segmentDistance(p.x, p.y, a.bx, a.by, b.bx, b.by))
+							end
+						end
+						if active[slot] and later and nearest <= 80 and later.x * dir < b.bx * dir - 10 then
+							wallPlay = true
+						end
 					end
-				end
-				if engaged then
-					wallPlay = true
 				end
 			end
 		end
@@ -532,7 +620,20 @@ function GoalQuality:Observe(result, state)
 		self:Reset() -- the match was restarted
 	end
 	self.lastTick = tick
-	if result.phase ~= "playing" and result.phase ~= "goalPause" then
+	-- Only live play is recorded, plus the tick of the goal itself. The goal pause that follows (players
+	-- shoving the ball about) must not leak into the next attack.
+	local goalTick = false
+	for _, event in ipairs(result.ruleEvents or {}) do
+		if event.kind == "goalScored" then
+			goalTick = true
+		end
+	end
+	if result.phase ~= "playing" and not goalTick then
+		for _, event in ipairs(result.ruleEvents or {}) do
+			if event.kind == "matchStarted" then
+				self:Reset()
+			end
+		end
 		return out
 	end
 	self:_record(result, state, tick)

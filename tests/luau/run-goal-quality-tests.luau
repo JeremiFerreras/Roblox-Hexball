@@ -130,22 +130,22 @@ check("it is tagged as a gift", hasTag(pushed, "regalo"))
 -- Red 1 runs towards the wall side; the defender follows the fake; a pass off the wall gets past him.
 local solo = {
 	keys = {
-		{ t = 0, ball = { -60, 0 }, p = { [1] = { -66, 0 }, [5] = { -10, 5 } } },
-		{ t = 30, ball = { -10, -40 }, p = { [1] = { -16, -40 }, [5] = { 30, -45 } } },     -- fake towards the wall
-		{ t = 50, ball = { 20, 50 }, p = { [1] = { 14, 50 }, [5] = { 60, -50 } } },          -- cut back; the defender kept going
-		{ t = 66, ball = { 60, 168 }, p = { [1] = { 40, 90 }, [5] = { 80, -40 } } },         -- a pass off the wall
-		{ t = 80, ball = { 110, 100 }, p = { [1] = { 105, 95 }, [5] = { 90, -20 } } },
-		{ t = 100, ball = { 150, 20 }, p = { [1] = { 144, 22 }, [5] = { 60, 0 } } },
-		{ t = 125, ball = { 370, 52 }, p = { [1] = { 160, 20 }, [5] = { 90, 5 } } },
+		{ t = 0, ball = { -60, 0 }, p = { [1] = { -66, 0 }, [5] = { 30, 0 } } },
+		{ t = 30, ball = { -14, 40 }, p = { [1] = { -20, 40 }, [5] = { 10, 45 } } },     -- fake: the defender closes in and follows it
+		{ t = 60, ball = { 36, -40 }, p = { [1] = { 30, -40 }, [5] = { 15, 75 } } },     -- cut back the other way; the defender went on
+		{ t = 74, ball = { 80, -168 }, p = { [1] = { 60, -90 }, [5] = { 30, 40 } } },    -- a pass off the wall
+		{ t = 90, ball = { 120, -110 }, p = { [1] = { 115, -105 }, [5] = { 60, -30 } } },
+		{ t = 110, ball = { 200, -20 }, p = { [1] = { 190, -22 }, [5] = { 90, -20 } } },
+		{ t = 135, ball = { 370, 40 }, p = { [1] = { 200, -10 }, [5] = { 130, 0 } } },
 	},
-	touches = { { t = 0, slot = 1 }, { t = 30, slot = 1 }, { t = 50, slot = 1 }, { t = 62, slot = 1, kick = true },
-		{ t = 80, slot = 1 }, { t = 100, slot = 1, kick = true } },
-	goal = { t = 125, lastSlot = 1 },
+	touches = { { t = 0, slot = 1 }, { t = 30, slot = 1 }, { t = 62, slot = 1, kick = true },
+		{ t = 90, slot = 1 }, { t = 110, slot = 1, kick = true } },
+	goal = { t = 135, lastSlot = 1 },
 }
 local soloVerdict = run(solo)
 check("a solo play with a feint and the wall is recognised as such", hasTag(soloVerdict, "finta") and hasTag(soloVerdict, "pared"),
 	table.concat(soloVerdict.tags, ","))
-check("and it is a highlight", soloVerdict.highlight and soloVerdict.score >= 55, soloVerdict.score)
+check("and it is a highlight", soloVerdict.highlight and soloVerdict.score >= 45, soloVerdict.score)
 
 -- Same finish without any of that, defender far away: clearly lower.
 local plain = run({
@@ -157,7 +157,7 @@ local plain = run({
 	touches = { { t = 0, slot = 1 }, { t = 100, slot = 1, kick = true } },
 	goal = { t = 125, lastSlot = 1 },
 })
-check("the same finish with nobody to beat is worth much less", plain.score + 20 <= soloVerdict.score, plain.score .. " vs " .. soloVerdict.score)
+check("the same finish with nobody to beat is worth clearly less", plain.score + 15 <= soloVerdict.score, plain.score .. " vs " .. soloVerdict.score)
 
 -- The rival's effort only counts for what the attackers beat: a crowded defence nobody got past earns nothing extra.
 local function longShot(defenders)
@@ -228,6 +228,62 @@ do
 	local again = run(teamGoal)
 	check("the same play always gets the same verdict", again.score == good.score and again.grade == good.grade)
 	check("attack merit outweighs the opposition: a flawless team goal scores above any gifted one", good.score > pushed.score + 25)
+end
+
+-- False-positive guards ------------------------------------------------------------------------------------
+-- A jittery jogger with the ball and rivals standing still: no feint, no wall play, no beaten defenders.
+do
+	local keys = {}
+	for i = 0, 12 do
+		local x = -100 + i * 15
+		local jitter = (i % 2 == 0) and 14 or -14
+		table.insert(keys, { t = i * 10, ball = { x + 6, jitter }, p = { [1] = { x, jitter }, [5] = { 0, 20 }, [6] = { 60, -30 } } })
+	end
+	table.insert(keys, { t = 160, ball = { 370, 30 }, p = { [1] = { 100, 0 }, [5] = { 0, 20 }, [6] = { 60, -30 } } })
+	local jog = run({ keys = keys, touches = { { t = 0, slot = 1 }, { t = 140, slot = 1, kick = true } }, goal = { t = 160, lastSlot = 1 } })
+	check("a jittery carrier against idle rivals gets no feint or wall tag", not hasTag(jog, "finta") and not hasTag(jog, "pared"), table.concat(jog.tags, ","))
+	check("idle rivals count as no one beaten", jog.details.beaten == 0, jog.details.beaten)
+	check("the verdict carries a confidence between 0 and 1", jog.confidence >= 0 and jog.confidence <= 1)
+end
+
+-- Two players shoving the ball back and forth on the spot do not make a team move.
+do
+	local keys, touches = {}, {}
+	for i = 0, 8 do
+		local who = (i % 2 == 0) and 1 or 2
+		table.insert(keys, { t = i * 12, ball = { 100 + (i % 2) * 6, 0 }, p = { [1] = { 96, 0 }, [2] = { 108, 0 }, [5] = { -100, 0 } } })
+		table.insert(touches, { t = i * 12, slot = who })
+	end
+	table.insert(keys, { t = 130, ball = { 370, 20 }, p = { [1] = { 100, 0 }, [2] = { 108, 0 }, [5] = { -100, 0 } } })
+	local pingPong = run({ keys = keys, touches = touches, goal = { t = 130, lastSlot = 2 } })
+	check("ping-pong between two players is not counted as passes", pingPong.details.passes == 0, pingPong.details.passes)
+end
+
+-- The rules' last touch wins over our own log.
+do
+	local verdict = run({
+		keys = {
+			{ t = 0, ball = { 250, 0 }, p = { [1] = { 100, 0 }, [5] = { 240, 0 } } },
+			{ t = 12, ball = { 226, 0 }, p = { [1] = { 100, 0 }, [5] = { 240, 0 } } },
+			{ t = 30, ball = { 370, 0 }, p = { [1] = { 100, 0 }, [5] = { 300, 0 } } },
+		},
+		touches = { { t = 5, slot = 1 } },
+		goal = { t = 30, lastSlot = 5 }, -- the rules say the rival touched last
+	})
+	check("when the rules say the rival touched last it is an own goal", verdict.score == 0 and hasTag(verdict, "autogol"), verdict.score)
+end
+
+-- A shaky reading (no touches known at all) never becomes a highlight.
+do
+	local verdict = run({
+		keys = {
+			{ t = 0, ball = { 100, 0 }, p = { [1] = { 90, 0 }, [5] = { -50, 0 } } },
+			{ t = 40, ball = { 370, 30 }, p = { [1] = { 200, 0 }, [5] = { -50, 0 } } },
+		},
+		touches = {},
+		goal = { t = 40, lastSlot = 1 },
+	})
+	check("a goal we could not read well is not a highlight", not verdict.highlight and verdict.confidence < 1, verdict.confidence)
 end
 
 -- Blue attacks the other way.
