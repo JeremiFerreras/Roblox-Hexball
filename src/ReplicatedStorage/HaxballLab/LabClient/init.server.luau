@@ -587,6 +587,30 @@ matchHud.DisplayOrder = 20
 matchHud.Parent = player:WaitForChild("PlayerGui")
 matchHud.Enabled = false
 
+-- Discreet game version: it belongs to the match HUD, so it never appears in menus or replays.
+local versionLabel = Instance.new("TextLabel")
+versionLabel.Name = "GameVersion"
+versionLabel.AnchorPoint = Vector2.new(0, 1)
+versionLabel.Position = UDim2.new(0, 12, 1, -8)
+versionLabel.Size = UDim2.fromOffset(110, 18)
+versionLabel.BackgroundTransparency = 1
+versionLabel.BorderSizePixel = 0
+versionLabel.Font = Enum.Font.GothamMedium
+versionLabel.Text = "v" .. SettingsModel.GameVersion
+versionLabel.TextSize = 13
+versionLabel.TextColor3 = Color3.new(1, 1, 1)
+versionLabel.TextTransparency = 0.48
+versionLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+versionLabel.TextStrokeTransparency = 0.88
+versionLabel.TextXAlignment = Enum.TextXAlignment.Left
+versionLabel.Active = false
+versionLabel.Visible = settingsModel:getShowVersion()
+versionLabel.ZIndex = 2
+versionLabel.Parent = matchHud
+settingsModel:subscribeShowVersion(function(show)
+    versionLabel.Visible = show
+end)
+
 local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
 
