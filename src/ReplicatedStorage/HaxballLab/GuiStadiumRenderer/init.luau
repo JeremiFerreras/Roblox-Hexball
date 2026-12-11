@@ -108,6 +108,10 @@ local function placeLine(ui, frame, x1, y1, x2, y2, thickness)
     frame.Rotation = math.deg(math.atan2(dy, dx))
 end
 
+-- The arc is drawn as a few short straight pieces on a circle just outside the disc.
+local ARC_SEGMENTS = 4
+local ARC_HALF_ANGLE = math.rad(38)
+
 local function near(a, b)
     return math.abs(a - b) < 1e-4
 end
@@ -425,10 +429,16 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         local assistMarkB = makeLine(ui, frame, "RecoveryMarkB", ui.color(188, 199, 163), 25)
         assistMarkA.BackgroundTransparency = 0.42
         assistMarkB.BackgroundTransparency = 0.42
+        -- White arc on the side the disc is heading (only ever shown for the local player).
+        local arcLines = {}
+        for index = 1, ARC_SEGMENTS do
+            arcLines[index] = makeLine(ui, frame, "AimArc" .. index, ui.color(255, 255, 255), 25)
+            arcLines[index].BackgroundTransparency = 0.2
+        end
         self.playerTokens[slot] = {
             frame = frame, border = border, avatar = avatar, label = label, botTag = botTag,
             cosmeticHolder = cosmeticHolder, cosmeticScale = cosmeticScale, youTag = youTag,
-            assistMarkA = assistMarkA, assistMarkB = assistMarkB,
+            assistMarkA = assistMarkA, assistMarkB = assistMarkB, arcLines = arcLines,
         }
     end
 
@@ -878,6 +888,40 @@ function Renderer:setZoom(zoom)
     self.zoomFactor = type(zoom) == "number" and zoom == zoom and math.clamp(zoom, 0.5, 3) or nil
 end
 
+-- Heading of a disc from its recent movement: a unit vector in world axes, or nil before it has ever moved.
+-- It eases towards the new direction (so a jittery pad does not make the arc shake), holds the last heading
+-- while the disc stands still, and forgets it after a teleport (kickoff, respawn). Pure; `token` only carries
+-- the memory (lastX, lastY, headingX, headingY).
+local HEADING_MIN_STEP = 0.15
+local HEADING_TELEPORT = 60
+local HEADING_EASE = 0.4
+function Renderer.updateHeading(token, x, y)
+    local lastX, lastY = token.lastX, token.lastY
+    token.lastX, token.lastY = x, y
+    if lastX == nil then
+        return token.headingX, token.headingY
+    end
+    local dx, dy = x - lastX, y - lastY
+    local distance = math.sqrt(dx * dx + dy * dy)
+    if distance > HEADING_TELEPORT then
+        token.headingX, token.headingY = nil, nil
+        return nil, nil
+    end
+    if distance >= HEADING_MIN_STEP then
+        local ux, uy = dx / distance, dy / distance
+        local hx, hy = token.headingX, token.headingY
+        if hx ~= nil then
+            local nx, ny = hx + (ux - hx) * HEADING_EASE, hy + (uy - hy) * HEADING_EASE
+            local length = math.sqrt(nx * nx + ny * ny)
+            if length > 1e-3 then
+                ux, uy = nx / length, ny / length
+            end
+        end
+        token.headingX, token.headingY = ux, uy
+    end
+    return token.headingX, token.headingY
+end
+
 function Renderer:render(frame, focus)
     local viewportOwner = self.viewportFrame or self.root
     local viewport = viewportOwner.AbsoluteSize
@@ -937,6 +981,10 @@ function Renderer:render(frame, focus)
         if not visible then
             token.assistMarkA.Visible = false
             token.assistMarkB.Visible = false
+            for _, line in ipairs(token.arcLines) do
+                line.Visible = false
+            end
+            token.lastX, token.headingX, token.headingY = nil, nil, nil
         end
         if visible then
             local px, py = self.sceneApi.toViewport(actor.x, actor.y, layout, camera)
@@ -1012,6 +1060,39 @@ function Renderer:render(frame, focus)
                 end
             else
                 markA.Visible, markB.Visible = false, false
+            end
+            -- Aim arc: where the local disc is heading, as a thin white arc just outside it.
+            local arcLines = token.arcLines
+            local hx, hy = Renderer.updateHeading(token, actor.x, actor.y)
+            if actor.isYou == true and self.aimArc ~= false and hx ~= nil then
+                local tipX, tipY = self.sceneApi.toViewport(actor.x + hx * 20, actor.y + hy * 20, layout, camera)
+                local sx, sy = tipX - px, tipY - py
+                local length = math.sqrt(sx * sx + sy * sy)
+                if length > 1e-4 then
+                    local centre = math.atan2(sy, sx)
+                    local cx, cy = diameter * 0.5, diameter * 0.5
+                    local radius = diameter * 0.5 + math.max(3, diameter * 0.18)
+                    local thickness = math.max(2, diameter * 0.085)
+                    local previousX, previousY
+                    for index = 0, ARC_SEGMENTS do
+                        local angle = centre - ARC_HALF_ANGLE + (2 * ARC_HALF_ANGLE) * (index / ARC_SEGMENTS)
+                        local pointX, pointY = cx + math.cos(angle) * radius, cy + math.sin(angle) * radius
+                        if index > 0 then
+                            placeLine(self.ui, arcLines[index], previousX, previousY, pointX, pointY, thickness)
+                        end
+                        previousX, previousY = pointX, pointY
+                    end
+                else
+                    for _, line in ipairs(arcLines) do
+                        line.Visible = false
+                    end
+                end
+            else
+                for _, line in ipairs(arcLines) do
+                    if line.Visible then
+                        line.Visible = false
+                    end
+                end
             end
             local botVisible = actor.isBot == true
             if token.botTag.Visible ~= botVisible then

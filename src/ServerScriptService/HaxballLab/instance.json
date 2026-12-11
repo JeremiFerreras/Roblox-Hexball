@@ -139,10 +139,14 @@
     "ServerScriptService/HaxballLab/PrivateGateway",
     "ServerScriptService/HaxballLab/PrivateRoomService",
     "ServerScriptService/HaxballLab/TeleportGate",
-    "ServerScriptService/HaxballLab/RejoinDirectory"
+    "ServerScriptService/HaxballLab/RejoinDirectory",
+    "ServerScriptService/HaxballLab/SettingsStore",
+    "ServerScriptService/HaxballLab/SettingsServer"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,

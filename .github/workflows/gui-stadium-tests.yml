@@ -333,3 +333,4 @@ jobs:
           luau tests/luau/run-physics-core-collision-tests.luau
           luau tests/luau/run-room-browser-tests.luau
           luau tests/luau/run-private-room-tests.luau
+          luau tests/luau/run-settings-tests.luau

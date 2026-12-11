@@ -122,10 +122,12 @@
     "ReplicatedStorage/HaxballLab/Remotes/StadiumCue",
     "ReplicatedStorage/HaxballLab/Remotes/LobbyControl",
     "ReplicatedStorage/HaxballLab/Remotes/LobbyInput",
-    "ReplicatedStorage/HaxballLab/Remotes/LobbyState"
+    "ReplicatedStorage/HaxballLab/Remotes/LobbyState",
+    "ReplicatedStorage/HaxballLab/Remotes/SettingsSync"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

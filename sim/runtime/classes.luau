@@ -78,8 +78,8 @@ function Classes.build(types, enum)
 	class("UserInputService", "Instance",
 		{ TouchEnabled = false, KeyboardEnabled = true, GamepadEnabled = false, MouseEnabled = true },
 		{ "TouchStarted", "TouchMoved", "TouchEnded", "InputBegan", "InputChanged", "InputEnded",
-			"WindowFocused", "WindowFocusReleased", "LastInputTypeChanged" })
-	class("GuiService", "Instance")
+			"WindowFocused", "WindowFocusReleased", "LastInputTypeChanged", "GamepadConnected", "GamepadDisconnected" })
+	class("GuiService", "Instance", { AutoSelectGuiEnabled = true, GuiNavigationEnabled = true, SelectedObject = NONE })
 	class("StarterGui", "Instance")
 	class("TextService", "Instance")
 	class("ContentProvider", "Instance")

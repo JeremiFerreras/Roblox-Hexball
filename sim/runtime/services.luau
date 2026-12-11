@@ -309,6 +309,9 @@ function Services.install(system, types, enum, scheduler, layout)
 	methods.ReplicatedFirst = {
 		RemoveDefaultLoadingScreen = function() end,
 	}
+	methods.UserInputService = methods.UserInputService or {}
+	-- No gamepads are attached in the simulator.
+	methods.UserInputService.GetConnectedGamepads = function() return {} end
 	methods.GuiService = {
 		GetGuiInset = function(self)
 			return types.Vector2.new(0, record(self).world.inset), types.Vector2.new(0, 0)

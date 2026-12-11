@@ -1391,4 +1391,30 @@ do
 	check("ping setting: turning off is reported", model:setShowPing(false) == true and seen[3] == false)
 end
 
+do
+	-- Aim arc: the heading comes from the disc's own movement.
+	local token = {}
+	local hx, hy = Renderer.updateHeading(token, 0, 0)
+	check("heading: unknown before the disc moves", hx == nil and hy == nil)
+	hx, hy = Renderer.updateHeading(token, 0, 0)
+	check("heading: standing still stays unknown", hx == nil)
+	hx, hy = Renderer.updateHeading(token, 3, 0)
+	check("heading: first step points the way it moved", math.abs(hx - 1) < 1e-9 and math.abs(hy) < 1e-9)
+	local sx, sy = Renderer.updateHeading(token, 3, 0)
+	check("heading: stopping keeps the last heading", sx == 1 and sy == 0)
+	local ux, uy = Renderer.updateHeading(token, 3, 3)
+	local length = math.sqrt(ux * ux + uy * uy)
+	check("heading: turning eases towards the new direction without flipping", uy > 0 and ux > 0 and ux < 1 and math.abs(length - 1) < 1e-9)
+	for _ = 1, 12 do
+		ux, uy = Renderer.updateHeading(token, token.lastX, token.lastY + 3)
+	end
+	check("heading: keeps turning until it matches", uy > 0.99)
+	local tx, ty = Renderer.updateHeading(token, 400, 200)
+	check("heading: a teleport forgets the old direction", tx == nil and ty == nil and token.headingX == nil)
+	local jitter = {}
+	Renderer.updateHeading(jitter, 0, 0)
+	Renderer.updateHeading(jitter, 0.05, 0)
+	check("heading: sub-pixel jitter is ignored", jitter.headingX == nil)
+end
+
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))

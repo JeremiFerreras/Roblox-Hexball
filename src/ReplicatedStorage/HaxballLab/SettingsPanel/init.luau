@@ -576,6 +576,49 @@ function SettingsPanel:_buildVersionToggle(parent)
 	self.versionButton = button
 end
 
+-- Generic on/off row bound to a SettingsModel flag. `label` is the question, `onText`/`offText` the button.
+function SettingsPanel:_buildFlagToggle(parent, id, name, label, onText, offText, order)
+	local row = create("Frame", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = order,
+	})
+	local prompt = text(row, "Prompt", label, 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -110, 1, 0)
+	prompt.TextWrapped = true
+	local button = create("TextButton", row, {
+		Name = name .. "Button",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(96, 36),
+		BackgroundColor3 = THEME.section,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Palette.text,
+		Text = "",
+	})
+	round(button, 10)
+	local stroke = create("UIStroke", button, {
+		Color = Palette.line,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	local function paint(on)
+		button.Text = on and onText or offText
+		button.BackgroundColor3 = on and THEME.sectionHover or THEME.section
+		stroke.Transparency = on and 0.08 or 0.72
+		stroke.Thickness = on and 2 or 1
+	end
+	button.Activated:Connect(function()
+		self.model:setFlag(id, not self.model:getFlag(id))
+	end)
+	self.model:subscribeFlag(id, paint)
+	return button
+end
+
 function SettingsPanel:_buildSounds(body)
 	makeSlider(self, body, Model.Master.id, Model.Master.label, 1)
 	-- A 1px line centred in a 14px spacer separates the master slider from the categories.
@@ -793,7 +836,9 @@ function SettingsPanel:_build()
 	self:_buildTeamPreference(self.scroll)
 	self:_buildPingToggle(self.scroll)
 	self:_buildVersionToggle(self.scroll)
-	makeSection(self, "Sonidos", 4, SettingsPanel.SoundsBodyHeight, function(body)
+	self.aimArcButton = self:_buildFlagToggle(self.scroll, "aimArc", "AimArcToggle",
+		"Arco blanco que indica hacia dónde va tu disco", "Arco: SÍ", "Arco: NO", 4)
+	makeSection(self, "Sonidos", 9, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
 	end, 0.68)
 
