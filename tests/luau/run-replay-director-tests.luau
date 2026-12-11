@@ -27,16 +27,16 @@ end
 -- Clip window -----------------------------------------------------------------------------------------------------
 do
 	local start, finish = Director.clipTicks({ fromTick = 900 }, 1040)
-	check("a short attack still gets a short run-up", start == 1040 - Director.MIN_LEAD and finish == 1040 + Director.POST)
+	check("a short attack still gets the minimum run-up", start == 1040 - Director.MIN_LEAD and finish == 1040 + Director.POST)
 	check("the run-up of a short attack is at most 2.5 s", Director.MIN_LEAD <= 150)
 	check("replays are limited per match and spaced out",
 		Director.mayReplay({ count = 0 }, 1000) and not Director.mayReplay({ count = Director.MAX_PER_MATCH }, 99999)
 		and not Director.mayReplay({ count = 1, lastTick = 1000 }, 1000 + Director.MIN_GAP - 1)
 		and Director.mayReplay({ count = 1, lastTick = 1000 }, 1000 + Director.MIN_GAP))
 	start = Director.clipTicks({ fromTick = 100 }, 1040)
-	check("a long attack is cut to 8 s", start == 1040 - Director.MAX_LEAD)
-	start = Director.clipTicks({ fromTick = 700 }, 1040)
-	check("a normal attack keeps its own start", start == 700)
+	check("a long attack is cut to the maximum", start == 1040 - Director.MAX_LEAD)
+	start = Director.clipTicks({ fromTick = 800 }, 1040)
+	check("a normal attack keeps its own start", start == 800)
 end
 
 -- Recorder --------------------------------------------------------------------------------------------------------
@@ -53,7 +53,7 @@ do
 		return frames[1].bx == before
 	end)())
 	check("not enough run-up is refused", recorder:extract(340, 400, 460) == nil)
-	check("a clip that misses the goal moment is refused", recorder:extract(560, 800, 900) == nil)
+	check("a clip that misses the goal moment is refused", recorder:extract(560, 750, 900) == nil)
 	check("the same tick twice is ignored", recorder:push(snapshot(700, 1, 1)) == false)
 	recorder:push(snapshot(5, 0, 0, 2))
 	check("a new match clears the recording", recorder.count == 1)
@@ -63,15 +63,15 @@ end
 do
 	local recorder = Director.newRecorder()
 	record(recorder, 1, 1115, 1000)
-	local start, finish = Director.clipTicks({ fromTick = 700 }, 1040)
+	local start, finish = Director.clipTicks({ fromTick = 800 }, 1040)
 	local frames = recorder:extract(start, 1040, finish)
-	check("frames cover the clip", frames ~= nil and frames[1].tick == 700 and frames[#frames].tick == finish)
+	check("frames cover the clip", frames ~= nil and frames[1].tick == 800 and frames[#frames].tick == finish)
 	local plan = Director.plan(frames, start, 1040, finish)
 	check("a final kick makes it a shot film", plan.mode == "shot" and plan.kickTick == 999)
 	check("the slow part starts just before the kick", plan.slowStart == 995)
 	local maxTicks = Director.maxPlaybackTicks(start, 1040, finish)
 	check("the film fits the time the server holds", plan.duration * 60 <= maxTicks)
-	check("the film is short but not tiny", plan.duration > 4 and plan.duration < 14)
+	check("the film is short but not tiny", plan.duration > 2.5 and plan.duration < 8)
 
 	local player = Director.newPlayer(frames, plan)
 	local out = {}
@@ -87,7 +87,7 @@ do
 		player:advance(1 / 60)
 		local t = player:tick()
 		local step = t - last
-		if t > plan.slowStart + 5 and t < plan.goalTick - 5 and step < 0.5 then
+		if t > plan.slowStart + 5 and t < plan.goalTick - 5 and step < 0.8 then
 			sawSlow = true
 		end
 		last = t
@@ -108,7 +108,7 @@ do
 		x += 0.8
 		recorder:push(snapshot(tick, x, 0))
 	end
-	local start, finish = Director.clipTicks({ fromTick = 700 }, 1040)
+	local start, finish = Director.clipTicks({ fromTick = 800 }, 1040)
 	local frames = recorder:extract(start, 1040, finish)
 	local plan = Director.plan(frames, start, 1040, finish)
 	check("no kick means the approach film", plan.mode == "approach" and plan.kickTick == nil)

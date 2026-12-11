@@ -5,24 +5,24 @@
 -- the authoritative state of the match, so each one keeps the last seconds of it (the Recorder) and, when the
 -- order arrives, plays that exact path back: nothing extra travels on the network.
 --
--- The clip always has a run-up (at least 4 s before the goal when it exists, at most 8 s) so the ball never
+-- The clip always has a run-up (at least 2.5 s before the goal when it exists, at most 5 s) so the ball never
 -- appears from nowhere. The film plays at normal speed, slows down for the last moments and eases out after.
 local Director = {}
 
 Director.TICK_RATE = 60
-Director.MIN_LEAD = 150     -- ticks of run-up the clip tries to keep (2.5 s): enough for the ball not to appear from nowhere
-Director.MAX_LEAD = 480     -- ... and never exceeds (8 s)
-Director.MIN_USABLE = 120   -- a recording with less run-up than this is not worth showing (2 s)
-Director.POST = 75          -- ticks after the goal: the ball in the net and the first reaction
-Director.SLOW_MAX = 90      -- the slow part never lasts more than this many clip ticks
-Director.SLOW_SPEED = 0.4
-Director.POST_SPEED = 0.7
+Director.MIN_LEAD = 150     -- ticks of run-up the clip tries to keep (2.5 s)
+Director.MAX_LEAD = 300     -- ... and never exceeds (5 s)
+Director.MIN_USABLE = 100   -- a recording with less run-up than this is not worth showing (1.7 s)
+Director.POST = 40          -- ticks after the goal: the ball in the net
+Director.SLOW_MAX = 45      -- the slow part never lasts more than this many clip ticks
+Director.SLOW_SPEED = 0.6
+Director.POST_SPEED = 0.9
 Director.KICK_JUMP = 1.5    -- ball speed change in one tick that counts as a kick (a hard kick adds about 5)
-Director.APPROACH_SLOW = 54 -- slow part when the goal came without a final kick (the ball just arrived)
+Director.APPROACH_SLOW = 36 -- slow part when the goal came without a final kick (the ball just arrived)
 Director.CAPACITY = 960     -- recorded ticks (16 s)
 Director.MAX_PER_MATCH = 3  -- replays per match: a replay is a treat, not a routine
 Director.MIN_GAP = 2400     -- ticks between two replays (40 s)
-Director.EXTRA_HOLD = 30    -- the server keeps the match paused this long after the film ends
+Director.EXTRA_HOLD = 15    -- the server keeps the match paused this long after the film ends
 
 -- Which ticks to show for a goal: { startTick, endTick }.
 function Director.clipTicks(window, goalTick)

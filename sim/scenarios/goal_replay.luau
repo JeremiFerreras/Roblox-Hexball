@@ -50,7 +50,7 @@ function Scenario.run(sim)
 	if not seen then
 		return
 	end
-	sim:run(1.5)
+	sim:run(0.15)
 	local hud = sim:findGui(watcher, "SimpleSoccerHUD")
 	sim:check("replay: the HUD is off while it plays", hud ~= nil and hud.Enabled == false)
 	local top, bottom = replayGui:FindFirstChild("TopBar"), replayGui:FindFirstChild("BottomBar")
@@ -58,9 +58,9 @@ function Scenario.run(sim)
 		and top.BackgroundColor3.R == 0 and top.BackgroundColor3.G == 0 and top.BackgroundColor3.B == 0 and top.Position.Y.Scale == 0
 		and bottom.Position.Y.Scale > 0.8)
 	local tag = bottom and bottom:FindFirstChild("ReplayTag")
-	sim:check("replay: it says what it is", tag ~= nil and string.find(tag.Text, "REPETICI", 1, true) ~= nil)
+	sim:check("replay: it says what it is", tag ~= nil and string.find(tag.Text, "Repetici", 1, true) ~= nil)
 	sim:screenshot(watcher, "01-replay-bars")
-	sim:run(3)
+	sim:run(0.2)
 	sim:screenshot(watcher, "02-replay-later")
 	local ended = sim:waitUntil(20, function() return replayGui.Enabled == false end)
 	sim:check("replay: it ends and the bars leave", ended)

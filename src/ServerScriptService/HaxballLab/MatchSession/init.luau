@@ -1346,7 +1346,7 @@ function MatchSession.new(config)
 
 	-- A goal worth showing: hold the match in its goal pause long enough for the replay and tell every client
 	-- which ticks to play back. Clients keep the authoritative path themselves, so no motion data is sent here.
-	local GRADE_TITLES = { epico = "GOL ÉPICO", bueno = "GOL DE CALIDAD" }
+	local GRADE_TITLES = { epico = "Gol de gran factura", bueno = "Gol destacado" }
 	function session.announceReplay(verdict)
 		if not (ReplayDirector and verdict.highlight and localMatch and matchState and matchState.phase == "goalPause") then
 			return
@@ -1376,7 +1376,7 @@ function MatchSession.new(config)
 		publishStadiumEvent("goalReplay", {
 			startTick = startTick, goalTick = goalTick, endTick = endTick, holdTicks = hold,
 			grade = verdict.grade, score = verdict.score,
-			title = GRADE_TITLES[verdict.grade] or "GOLAZO", detail = table.concat(labels, " · "),
+			title = GRADE_TITLES[verdict.grade] or "Gol destacado", detail = table.concat(labels, " · "),
 			team = verdict.team,
 		}, goalTick)
 	end

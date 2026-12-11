@@ -35,8 +35,8 @@ function View.new(playerGui)
 	})
 	local tag = create("TextLabel", bottom, {
 		Name = "ReplayTag", BackgroundTransparency = 1, Position = UDim2.fromScale(0.04, 0.12),
-		Size = UDim2.fromScale(0.5, 0.36), Font = Enum.Font.GothamBlack, TextScaled = true,
-		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(236, 190, 70), Text = "REPETICIÓN",
+		Size = UDim2.fromScale(0.5, 0.36), Font = Enum.Font.GothamBold, TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(236, 190, 70), Text = "Repetición",
 		ZIndex = 3,
 	})
 	create("UITextSizeConstraint", tag, { MaxTextSize = 22, MinTextSize = 8 })
@@ -67,11 +67,11 @@ function View.new(playerGui)
 	return self
 end
 
--- info: { title = "GOL ÉPICO", detail = "Jugada colectiva · Regate" }
+-- info: { title = "Gol destacado", detail = "Jugada colectiva · Regate" }
 function View:show(info)
 	self.token += 1
 	self.shown = true
-	self.tag.Text = "REPETICIÓN" .. (info and info.title and (" · " .. info.title) or "")
+	self.tag.Text = "Repetición" .. (info and info.title and (" · " .. info.title) or "")
 	self.detail.Text = info and info.detail or ""
 	self.skip.Active = true
 	self.skip.Text = "SALTAR ›"
