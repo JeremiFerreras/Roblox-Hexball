@@ -255,22 +255,35 @@ function MainMenu:_buildHubHome()
 	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
 	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
 
-	-- JUGAR: a flat, deep-green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
-	local dock = frame(home, "PlayDock", 0.5, 1, 0.16, 0.075, HomeColors.ink, 1)
+	-- JUEGO RÁPIDO (16:9, deep green; E on a keyboard) and SELECCIONAR SALA (square, list icon) at the bottom centre.
+	-- Quick play joins the best public room straight away; the square button opens the room list. Both hide while
+	-- you run on the treadmill. Sizes are set in pixels by the layout (they keep their shapes on every screen).
+	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.1, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	create("UISizeConstraint", dock, { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(200, 50) })
 	self.playDock = dock
-	-- A keyboard shows the shortcut on the button; a phone or console just says JUGAR.
-	local hasKeyboard = UserInputService.KeyboardEnabled
-	self.playButton = button(dock, "PlayButton", hasKeyboard and "JUGAR  [E]" or "JUGAR", 0.5, 0.5, 1, 1, {
+	self.playButton = button(dock, "PlayButton", "JUEGO\nRÁPIDO", 0, 0.5, 0, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
 		pressed = HomeColors.playPressed,
 	}, HomeColors.text, 20)
+	self.playButton.AnchorPoint = Vector2.new(0, 0.5)
 	self.playButton.Font = Enum.Font.GothamBold
 	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 	outline(self.playButton, HomeColors.playLine, 0.55, 1.5)
 	self.playButton.Activated:Connect(function()
+		self:_quickPlay()
+	end)
+	self.listButton = button(dock, "RoomListButton", "", 1, 0.5, 0, 1, {
+		idle = HomeColors.card,
+		hover = HomeColors.cardHover,
+		pressed = HomeColors.ink,
+	}, HomeColors.text, 20)
+	self.listButton.AnchorPoint = Vector2.new(1, 0.5)
+	self.listButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(self.listButton, HomeColors.text, 0.7, 1.5)
+	local listIcon = UiIcons.make(self.listButton, "list", 30, HomeColors.text)
+	listIcon.Position = UDim2.fromScale(0.5, 0.5)
+	self.listButton.Activated:Connect(function()
 		self:_play()
 	end)
 
@@ -563,12 +576,90 @@ function MainMenu:_play()
 	end
 end
 
+-- JUEGO RÁPIDO (button or E): joins the best public room without showing the list. The list is refreshed first
+-- (the join must use the rooms as they are now); the choice is RoomBrowserModel:quickPlayChoice. Without the
+-- rooms service, or on a private server, it behaves like the room-list button.
+function MainMenu:_quickPlay()
+	if self.closed or self.pendingTeam or self.page ~= "home" or self:_onTreadmill() or self.quick then
+		return
+	end
+	local rooms = self.rooms
+	if not rooms or rooms.model.private then
+		self:_play()
+		return
+	end
+	self.quick = { revision = rooms.model.listRevision or 0, startedAt = os.clock() }
+	self.wantRoomList = true
+	self:_lobbyNotice("Buscando sala…")
+	self:_ensureRooms()
+end
+
+-- Finishes a quick play: with no room to join (or when something fails) the list opens so the player can choose.
+function MainMenu:_quickPlayFallback(message)
+	self.quick = nil
+	if message then
+		self:_lobbyNotice(message)
+	end
+	self:showBrowser()
+end
+
+function MainMenu:_updateQuickPlay()
+	local quick = self.quick
+	if not quick then
+		return
+	end
+	local model, net = self.rooms.model, self.rooms.net
+	if self.closed or self.pendingTeam or self.page ~= "home" then
+		self.quick = nil
+		return
+	end
+	local now = os.clock()
+	if now - quick.startedAt > 12 then
+		self:_quickPlayFallback("No se pudo entrar a una sala. Elige una de la lista.")
+		return
+	end
+	if quick.joining then
+		if model.pending ~= nil then
+			return -- the answer has not arrived
+		end
+		if model.myRoomId == quick.joining then
+			self.quick = nil
+			self:_lobbyNotice("")
+			-- A running match sends me on to the pitch by itself (model.entry), on the side with fewer people;
+			-- a waiting room is shown here.
+			if model.entry == nil then
+				self:showBrowser()
+			elseif model.entry.team == nil then
+				model.entry.team = quick.side
+			end
+		else
+			self:_quickPlayFallback(model.message)
+		end
+		return
+	end
+	if not self.roomsReady then
+		return
+	end
+	local fresh = (model.listRevision or 0) > quick.revision or now - quick.startedAt > 3
+	if not fresh then
+		return
+	end
+	local roomId, sideOrReason = model:quickPlayChoice()
+	if not roomId then
+		self:_quickPlayFallback(model.messageFor(sideOrReason))
+		return
+	end
+	if net:join(roomId, "player") then
+		quick.joining, quick.side = roomId, sideOrReason
+	end
+end
+
 function MainMenu:_onTreadmill()
 	local lobby = self.options.lobby
 	return lobby ~= nil and lobby.active == true and lobby.onBelt == true
 end
 
--- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUGAR.
+-- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUEGO RÁPIDO.
 function MainMenu:_onKey(input, processed)
 	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then
 		return
@@ -578,7 +669,7 @@ function MainMenu:_onKey(input, processed)
 		if self:_onTreadmill() then
 			lobby:requestBelt(1)
 		else
-			self:_play()
+			self:_quickPlay()
 		end
 	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
 		lobby:requestBelt(-1)
@@ -1005,6 +1096,7 @@ function MainMenu:_updateRooms(dt)
 	if self.wantRoomList and net:requestList() then
 		self.wantRoomList = false
 	end
+	self:_updateQuickPlay()
 	if self.wantUnwatch and not model.watching and net:watch(nil) then
 		self.wantUnwatch = false
 	end
@@ -1120,16 +1212,23 @@ function MainMenu:_applyOrientation()
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
 	local gap = short and 6 or 14
 	local lift = short and 26 or 38
-	local dockHeight = short and 44 or 56
+	-- A portrait phone has the kick button at the bottom right: the dock sits above it instead of behind it.
+	if portrait and UserInputService.TouchEnabled then
+		lift += 96
+	end
+	local dockHeight = short and 50 or 66
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
-		self.playDock.Size = UDim2.fromScale(0.46, 0.07)
 	else
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
-		self.playDock.Size = UDim2.fromScale(0.18, short and 0.12 or 0.085)
 	end
+	-- Quick play is 16:9 and the room-list button is square, both as tall as the dock.
+	local quickWidth = math.floor(dockHeight * 16 / 9 + 0.5)
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight, dockHeight)
+	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
+	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then

@@ -62,7 +62,7 @@ function Scenario.run(sim)
 	sim:run(0.8)
 	sim:screenshot(a, "02c-ping-esquina")
 
-	sim:tap(a, "PlayButton")
+	sim:tap(a, "RoomListButton")
 	sim:run(0.9)
 	sim:screenshot(a, "03-room-browser")
 	sim:check("flow: JUGAR opens the room browser", a.menu.page == "browser")
@@ -84,10 +84,12 @@ function Scenario.run(sim)
 	sim:check("flow: no 3D hub controls are left (no LOBBY button, no team plates)",
 		sim:findGui(a, "LobbyButton") == nil and sim:findGui(a, "RedLobbyPlate") == nil)
 	local dock = a.menu.playDock
-	sim:check("flow: JUGAR is a small green button at the bottom centre",
+	sim:check("flow: JUEGO RÁPIDO is a green 16:9 button at the bottom centre, with a square room-list button beside it",
 		dock ~= nil and dock.Visible == true and dock.AnchorPoint.X == 0.5 and dock.AnchorPoint.Y == 1
 			and a.menu.playButton.BackgroundColor3.G > a.menu.playButton.BackgroundColor3.R
-			and dock.Size.X.Scale <= 0.2)
+			and math.abs(a.menu.playButton.Size.X.Offset / a.menu.playButton.Size.Y.Offset - 16 / 9) < 0.02
+			and a.menu.listButton.Size.X.Offset == a.menu.listButton.Size.Y.Offset
+			and a.menu.listButton:FindFirstChild("Icon_list") ~= nil)
 	local lobby = a.menu.options.lobby
 	sim:check("flow: the player stands in the shared lobby", lobby ~= nil and lobby:isInside())
 	if lobby and lobby.active then

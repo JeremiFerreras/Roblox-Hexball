@@ -209,4 +209,49 @@ check("private rows can be joined but not watched", prow.canPlay == true and pro
 check("private rooms of other servers do not count against the server's own rooms",
 	withPrivate:liveCount() == 1 and withPrivate:privateCount() == 2)
 
+
+do
+	local function pick(rooms, myRoom)
+		local quick = Model.new()
+		quick.myRoomId = myRoom
+		quick:applyList(rooms)
+		quick.myRoomId = myRoom
+		return quick:quickPlayChoice()
+	end
+	local function members(red, blue)
+		local list, id = {}, 0
+		for _ = 1, red do id += 1 list[#list + 1] = { userId = id, role = "player", team = "red" } end
+		for _ = 1, blue do id += 1 list[#list + 1] = { userId = id, role = "player", team = "blue" } end
+		return list
+	end
+	local function pub(id, slot, red, blue, extra)
+		local view = room(id, "waiting", red + blue, { slot = slot, managed = true, members = members(red, blue) })
+		for key, value in pairs(extra or {}) do view[key] = value end
+		return view
+	end
+	check("quick play: with no rooms there is nowhere to go", select(2, pick({})) == "no-room-available")
+	check("quick play: everything empty goes to room 1", pick({ pub("r2", 2, 0, 0), pub("r1", 1, 0, 0), pub("r3", 3, 0, 0) }) == "r1")
+	check("quick play: more people wins", pick({ pub("r1", 1, 1, 0), pub("r2", 2, 2, 2) }) == "r2")
+	-- 2 people against 2 bots (a running match: roster counts the bots) against 2 against 2 people.
+	local withBots = room("r1", "active", 2, { slot = 1, managed = true, roster = { red = 4, blue = 4, redBots = 2, blueBots = 2 },
+		members = members(1, 1) })
+	check("quick play: bots are not people", pick({ withBots, pub("r2", 2, 2, 2) }) == "r2")
+	check("quick play: same people, the better balance wins", pick({ pub("r1", 1, 3, 0), pub("r2", 2, 2, 1) }) == "r2")
+	check("quick play: a tie goes to the lowest slot even when listed later", pick({ pub("r2", 2, 1, 1), pub("r1", 1, 1, 1) }) == "r1")
+	check("quick play: full rooms, finished rooms and private rooms are skipped",
+		pick({ pub("r1", 1, 4, 4), room("r2", "finished", 2, { slot = 2 }), pub("r3", 3, 1, 0, { isPrivate = true }), pub("r4", 4, 0, 1) }) == "r4")
+	check("quick play: seats kept for players who lost connection are not on offer",
+		pick({ pub("r1", 1, 3, 4, { reservedCount = 1 }), pub("r2", 2, 0, 0) }) == "r2")
+	check("quick play: a side with no human seat left cannot be joined",
+		select(1, pick({ pub("r1", 1, 4, 3, { maxPlayers = 8, playerCount = 7 }) })) == "r1"
+			and select(2, pick({ pub("r1", 1, 4, 3) })) == "blue")
+	check("quick play: it joins the side with fewer people", select(2, pick({ pub("r1", 1, 1, 2) })) == "red")
+	check("quick play: someone already in a room is not sent anywhere", select(2, pick({ pub("r1", 1, 0, 0) }, "r1")) == "already-in-room")
+	check("quick play: the roster stands in for members", pick({ room("r1", "active", 0, { slot = 1, roster = { red = 4, blue = 4, redBots = 4, blueBots = 4 } }),
+		room("r2", "active", 1, { slot = 2, roster = { red = 4, blue = 4, redBots = 3, blueBots = 4 } }) }) == "r2")
+	local fresh = Model.new()
+	check("quick play: lists are numbered so a caller can wait for a newer one", (fresh.listRevision or 0) == 0
+		and (function() fresh:applyList({}) return fresh.listRevision end)() == 1)
+end
+
 print(string.format("ROOM_BROWSER_TESTS_OK passed=%d", passed))

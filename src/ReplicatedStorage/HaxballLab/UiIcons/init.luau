@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -169,6 +169,15 @@ end
 
 function builders.dot(root, _, color)
 	box(root, "Dot", 0.5, 0.5, 1, 1, color or GREEN, 0.5)
+end
+
+-- Three rows of a bullet and a line: "pick from a list".
+function builders.list(root, _, color)
+	for index = 1, 3 do
+		local y = 0.2 + (index - 1) * 0.3
+		box(root, "Bullet" .. index, 0.1, y, 0.16, 0.16, color, 0.5)
+		box(root, "Line" .. index, 0.6, y, 0.66, 0.14, color, 0.5)
+	end
 end
 
 UiIcons.kinds = builders
