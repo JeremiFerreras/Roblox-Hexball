@@ -7,7 +7,11 @@ local player = Players.LocalPlayer
 -- The server owns and synchronizes the lobby playlist. Mute its shared group only for this
 -- client while their match attribute is active, so lobby players on the same server still hear it.
 task.spawn(function()
-    local musicGroup = game:GetService("SoundService"):WaitForChild("SimpleSoccerLobbyMusic")
+    -- The group is created by LobbyServer; give it time, but never wait forever if the server has no music.
+    local musicGroup = game:GetService("SoundService"):WaitForChild("SimpleSoccerLobbyMusic", 30)
+    if not musicGroup then
+        return
+    end
     local function updateLobbyMusicMute()
         musicGroup.Volume = (player:GetAttribute("SimpleSoccerInMatch") == true
             or player:GetAttribute("SimpleSoccerWatchingMatch") == true) and 0 or 1
