@@ -326,6 +326,11 @@ processStadiumEvent = function(kind, payload)
         replay.pending = { info = payload, at = os.clock() }
         return
     end
+    if kind == "goalReplaySkip" then
+        replay.pending = nil
+        replay.finish()
+        return
+    end
     if kind == "breakawayAssist" then
         breakawayAssistActive = payload ~= nil and payload.active == true
         breakawayAssistCarrierSlot = breakawayAssistActive and payload.carrierSlot or nil
@@ -2093,6 +2098,9 @@ function replay.start(info)
             return false
         end
         replay.view = view
+        view:onSkip(function()
+            controlRemote:FireServer("replaySkip")
+        end)
     end
     replay.state = {
         player = replay.director.newPlayer(frames, plan),

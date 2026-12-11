@@ -1341,6 +1341,7 @@ function MatchSession.new(config)
 		end
 		session.replayHistory.count += 1
 		session.replayHistory.lastTick = goalTick
+		session.replaySkip = ReplayDirector.newSkip()
 		local startTick, endTick = ReplayDirector.clipTicks(window, goalTick)
 		local hold = ReplayDirector.holdTicks(startTick, goalTick, endTick)
 		matchState.remainingTicks += hold
@@ -1363,6 +1364,7 @@ function MatchSession.new(config)
 		for _, ruleEvent in ipairs(result.ruleEvents or {}) do
 			if ruleEvent.kind == "matchStarted" then
 				session.replayHistory = { count = 0 }
+				session.replaySkip = nil
 				matchPerformance:Reset(buildPerformanceRoster())
 				publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
 			end
@@ -2033,6 +2035,26 @@ function MatchSession.new(config)
 			count += 1
 		end
 		return count
+	end
+
+	-- A human asks to skip the goal replay. The film is cut for everyone once most of the humans ask.
+	function session:VoteReplaySkip(player)
+		local skip = session.replaySkip
+		if not skip or destroyed or participants[player.UserId] == nil
+			or not (matchState and matchState.phase == "goalPause") then
+			return false
+		end
+		local ids = {}
+		for _, member in pairs(participants) do
+			table.insert(ids, member.UserId)
+		end
+		if not skip:vote(player.UserId, ids) then
+			return false
+		end
+		session.replaySkip = nil
+		matchState.remainingTicks = math.min(matchState.remainingTicks, ReplayDirector.SKIP_GRACE)
+		publishStadiumEvent("goalReplaySkip", {}, state.tick)
+		return true
 	end
 
 	function session:Members()

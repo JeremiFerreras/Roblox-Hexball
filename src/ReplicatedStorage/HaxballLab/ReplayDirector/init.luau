@@ -40,6 +40,42 @@ function Director.mayReplay(history, goalTick)
 	return history.lastTick == nil or goalTick - history.lastTick >= Director.MIN_GAP
 end
 
+-- Skip vote: the film is for everyone, so it is cut short only when most of the people watching ask for it.
+-- Pure bookkeeping; the session feeds it the human members and acts when `vote` says the majority is reached.
+local Skip = {}
+Skip.__index = Skip
+Director.SKIP_GRACE = 45 -- ticks the match stays paused after a skip, so every client can leave the film
+
+function Director.newSkip()
+	return setmetatable({ voted = {}, count = 0, done = false }, Skip)
+end
+
+-- voterIds: userIds of the humans in the match right now. Returns true the moment the majority is reached.
+function Skip:vote(userId, voterIds)
+	if self.done or self.voted[userId] then
+		return false
+	end
+	local present = false
+	for _, id in ipairs(voterIds) do
+		if id == userId then present = true break end
+	end
+	if not present then
+		return false
+	end
+	self.voted[userId] = true
+	-- Count only people still in the match (someone may have left since voting).
+	local count = 0
+	for _, id in ipairs(voterIds) do
+		if self.voted[id] then count += 1 end
+	end
+	self.count = count
+	if count >= math.floor(#voterIds / 2) + 1 then
+		self.done = true
+		return true
+	end
+	return false
+end
+
 -- Longest the film can take, in ticks of real time. The server holds the match that long (plus a margin).
 function Director.maxPlaybackTicks(startTick, goalTick, endTick)
 	local pre = math.max(0, goalTick - startTick - Director.SLOW_MAX)

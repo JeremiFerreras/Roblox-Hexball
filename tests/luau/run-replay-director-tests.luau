@@ -125,4 +125,21 @@ do
 	check("the push-in grows smoothly", peak > 1.35 and peak < 1.6 and jump < 0.05)
 end
 
+-- Skip vote ---------------------------------------------------------------------------------------------------------
+do
+	local skip = Director.newSkip()
+	check("one of four is not a majority", skip:vote(1, { 1, 2, 3, 4 }) == false)
+	check("the same person voting twice counts once", skip:vote(1, { 1, 2, 3, 4 }) == false and skip.count == 1)
+	check("two of four is not a majority", skip:vote(2, { 1, 2, 3, 4 }) == false)
+	check("three of four skips", skip:vote(3, { 1, 2, 3, 4 }) == true)
+	check("once decided it never fires again", skip:vote(4, { 1, 2, 3, 4 }) == false)
+	local alone = Director.newSkip()
+	check("a lone player decides by himself", alone:vote(7, { 7 }) == true)
+	local stranger = Director.newSkip()
+	check("someone not in the match cannot vote", stranger:vote(9, { 1, 2 }) == false and stranger.count == 0)
+	local left = Director.newSkip()
+	left:vote(1, { 1, 2, 3 })
+	check("votes of people who left do not count", left:vote(2, { 2, 3 }) == false and left:vote(3, { 2, 3 }) == true)
+end
+
 print(string.format("PASS: replay director, %d checks", passed))

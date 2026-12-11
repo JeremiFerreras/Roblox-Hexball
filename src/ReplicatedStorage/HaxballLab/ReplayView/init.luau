@@ -47,8 +47,24 @@ function View.new(playerGui)
 		ZIndex = 3,
 	})
 	create("UITextSizeConstraint", detail, { MaxTextSize = 16, MinTextSize = 7 })
-	return setmetatable({ gui = gui, top = top, bottom = bottom, tag = tag, detail = detail, shown = false,
-		token = 0 }, View)
+	local skip = create("TextButton", bottom, {
+		Name = "SkipButton", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(0.97, 0.5),
+		Size = UDim2.fromScale(0.16, 0.62), BackgroundColor3 = Color3.fromRGB(30, 30, 30), BackgroundTransparency = 0.25,
+		BorderSizePixel = 0, AutoButtonColor = true, Font = Enum.Font.GothamBold, TextScaled = true,
+		TextColor3 = Color3.fromRGB(236, 236, 230), Text = "SALTAR ›", ZIndex = 4,
+	})
+	create("UICorner", skip, { CornerRadius = UDim.new(0, 6) })
+	create("UITextSizeConstraint", skip, { MaxTextSize = 18, MinTextSize = 8 })
+	local self = setmetatable({ gui = gui, top = top, bottom = bottom, tag = tag, detail = detail, skip = skip,
+		shown = false, token = 0 }, View)
+	skip.Activated:Connect(function()
+		if self.skipCallback and skip.Active then
+			skip.Active = false
+			skip.Text = "Esperando…"
+			self.skipCallback()
+		end
+	end)
+	return self
 end
 
 -- info: { title = "GOL ÉPICO", detail = "Jugada colectiva · Regate" }
@@ -57,10 +73,17 @@ function View:show(info)
 	self.shown = true
 	self.tag.Text = "REPETICIÓN" .. (info and info.title and (" · " .. info.title) or "")
 	self.detail.Text = info and info.detail or ""
+	self.skip.Active = true
+	self.skip.Text = "SALTAR ›"
 	self.gui.Enabled = true
 	local slide = TweenInfo.new(SLIDE_SECONDS, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	TweenService:Create(self.top, slide, { Position = UDim2.fromScale(0, 0) }):Play()
 	TweenService:Create(self.bottom, slide, { Position = UDim2.fromScale(0, 1 - BAR_HEIGHT) }):Play()
+end
+
+-- callback(): the player asked to skip the film (the server decides when most players did).
+function View:onSkip(callback)
+	self.skipCallback = callback
 end
 
 function View:hide()

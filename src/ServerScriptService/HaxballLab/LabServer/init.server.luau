@@ -1098,6 +1098,13 @@ controlRemote.OnServerEvent:Connect(function(player, kind, nonce, preference, ro
     if kind ~= "ping" and kind ~= "ready" and not privateRooms:Allows(player) then
         return
     end
+    if kind == "replaySkip" then
+        local current = manager:SessionOf(player)
+        if current then
+            current:VoteReplaySkip(player)
+        end
+        return
+    end
     if kind == "leaveMatch" then
         local now = os.clock()
         if leaveMatchAt[player] and now - leaveMatchAt[player] < 0.75 then
