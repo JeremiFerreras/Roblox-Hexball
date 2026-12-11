@@ -19,6 +19,7 @@ SettingsModel.TeamPreferences = {
 	{ id = "both", label = "Me da igual" },
 }
 SettingsModel.DefaultTeamPreference = "both"
+SettingsModel.GameVersion = "0.420.0"
 SettingsModel.SliderStep = 0.05
 
 -- Redeemable codes (case-insensitive). Only a test code exists for now.
@@ -82,6 +83,8 @@ function SettingsModel.new()
 		teamPreference = SettingsModel.DefaultTeamPreference,
 		showPing = false, -- the ms readout in the top-right corner starts off
 		pingListeners = {},
+		showVersion = false, -- the version readout starts off
+		versionListeners = {},
 	}, SettingsModel)
 	self.values[SettingsModel.Master.id] = SettingsModel.DefaultVolume
 	for _, category in ipairs(SettingsModel.Categories) do
@@ -128,6 +131,28 @@ end
 function SettingsModel:subscribeShowPing(listener)
 	table.insert(self.pingListeners, listener)
 	listener(self.showPing)
+end
+
+function SettingsModel:getShowVersion()
+	return self.showVersion
+end
+
+-- Returns true when the choice changed. Only real booleans are accepted.
+function SettingsModel:setShowVersion(value)
+	if type(value) ~= "boolean" or self.showVersion == value then
+		return false
+	end
+	self.showVersion = value
+	for _, listener in ipairs(self.versionListeners) do
+		listener(value)
+	end
+	return true
+end
+
+-- listener(show). Called at once with the current choice so late subscribers sync up.
+function SettingsModel:subscribeShowVersion(listener)
+	table.insert(self.versionListeners, listener)
+	listener(self.showVersion)
 end
 
 -- Returns true when the value changed. Unknown ids are rejected.
