@@ -27,7 +27,12 @@ end
 -- Clip window -----------------------------------------------------------------------------------------------------
 do
 	local start, finish = Director.clipTicks({ fromTick = 900 }, 1040)
-	check("a short attack still gets a 4 s run-up", start == 1040 - Director.MIN_LEAD and finish == 1040 + Director.POST)
+	check("a short attack still gets a short run-up", start == 1040 - Director.MIN_LEAD and finish == 1040 + Director.POST)
+	check("the run-up of a short attack is at most 2.5 s", Director.MIN_LEAD <= 150)
+	check("replays are limited per match and spaced out",
+		Director.mayReplay({ count = 0 }, 1000) and not Director.mayReplay({ count = Director.MAX_PER_MATCH }, 99999)
+		and not Director.mayReplay({ count = 1, lastTick = 1000 }, 1000 + Director.MIN_GAP - 1)
+		and Director.mayReplay({ count = 1, lastTick = 1000 }, 1000 + Director.MIN_GAP))
 	start = Director.clipTicks({ fromTick = 100 }, 1040)
 	check("a long attack is cut to 8 s", start == 1040 - Director.MAX_LEAD)
 	start = Director.clipTicks({ fromTick = 700 }, 1040)
@@ -48,7 +53,7 @@ do
 		return frames[1].bx == before
 	end)())
 	check("not enough run-up is refused", recorder:extract(340, 400, 460) == nil)
-	check("a clip that misses the goal moment is refused", recorder:extract(560, 700, 900) == nil)
+	check("a clip that misses the goal moment is refused", recorder:extract(560, 800, 900) == nil)
 	check("the same tick twice is ignored", recorder:push(snapshot(700, 1, 1)) == false)
 	recorder:push(snapshot(5, 0, 0, 2))
 	check("a new match clears the recording", recorder.count == 1)

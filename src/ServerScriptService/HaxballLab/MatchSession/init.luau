@@ -1335,6 +1335,12 @@ function MatchSession.new(config)
 		if type(goalTick) ~= "number" then
 			return
 		end
+		session.replayHistory = session.replayHistory or { count = 0 }
+		if not ReplayDirector.mayReplay(session.replayHistory, goalTick) then
+			return
+		end
+		session.replayHistory.count += 1
+		session.replayHistory.lastTick = goalTick
 		local startTick, endTick = ReplayDirector.clipTicks(window, goalTick)
 		local hold = ReplayDirector.holdTicks(startTick, goalTick, endTick)
 		matchState.remainingTicks += hold
@@ -1356,6 +1362,7 @@ function MatchSession.new(config)
 	local function publishMatchAudio(result)
 		for _, ruleEvent in ipairs(result.ruleEvents or {}) do
 			if ruleEvent.kind == "matchStarted" then
+				session.replayHistory = { count = 0 }
 				matchPerformance:Reset(buildPerformanceRoster())
 				publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
 			end

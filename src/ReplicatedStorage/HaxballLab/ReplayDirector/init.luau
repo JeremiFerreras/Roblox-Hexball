@@ -10,9 +10,9 @@
 local Director = {}
 
 Director.TICK_RATE = 60
-Director.MIN_LEAD = 240     -- ticks of run-up the clip tries to keep (4 s)
+Director.MIN_LEAD = 150     -- ticks of run-up the clip tries to keep (2.5 s): enough for the ball not to appear from nowhere
 Director.MAX_LEAD = 480     -- ... and never exceeds (8 s)
-Director.MIN_USABLE = 150   -- a recording with less run-up than this is not worth showing (2.5 s)
+Director.MIN_USABLE = 120   -- a recording with less run-up than this is not worth showing (2 s)
 Director.POST = 75          -- ticks after the goal: the ball in the net and the first reaction
 Director.SLOW_MAX = 90      -- the slow part never lasts more than this many clip ticks
 Director.SLOW_SPEED = 0.4
@@ -20,6 +20,8 @@ Director.POST_SPEED = 0.7
 Director.KICK_JUMP = 1.5    -- ball speed change in one tick that counts as a kick (a hard kick adds about 5)
 Director.APPROACH_SLOW = 54 -- slow part when the goal came without a final kick (the ball just arrived)
 Director.CAPACITY = 960     -- recorded ticks (16 s)
+Director.MAX_PER_MATCH = 3  -- replays per match: a replay is a treat, not a routine
+Director.MIN_GAP = 2400     -- ticks between two replays (40 s)
 Director.EXTRA_HOLD = 30    -- the server keeps the match paused this long after the film ends
 
 -- Which ticks to show for a goal: { startTick, endTick }.
@@ -28,6 +30,14 @@ function Director.clipTicks(window, goalTick)
 	local start = math.min(from, goalTick - Director.MIN_LEAD)
 	start = math.max(start, goalTick - Director.MAX_LEAD)
 	return start, goalTick + Director.POST
+end
+
+-- Whether a replay may be shown now. history = { count = replays shown this match, lastTick = tick of the last one }.
+function Director.mayReplay(history, goalTick)
+	if history.count >= Director.MAX_PER_MATCH then
+		return false
+	end
+	return history.lastTick == nil or goalTick - history.lastTick >= Director.MIN_GAP
 end
 
 -- Longest the film can take, in ticks of real time. The server holds the match that long (plus a margin).
