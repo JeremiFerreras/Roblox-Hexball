@@ -205,6 +205,8 @@ local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("Playe
 -- Shop: cosmetics bought with money. Every client reads each player's equipped cosmetic from a
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
+local PlayStyles = require(lab:WaitForChild("PlayStyles"))
+local styleState = require(lab:WaitForChild("StyleState")).new()
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
 local equippedCosmetics = {}
 local cosmeticPlayerConnections = {}
@@ -246,6 +248,8 @@ local shopOptions = {
     player = player,
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
+    Styles = PlayStyles,
+    styleState = styleState,
     Art = CosmeticArt,
     -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
     loadPreviewDependencies = function()
@@ -268,6 +272,15 @@ task.spawn(function()
     local shopRemote = remotes:WaitForChild("Shop", 60)
     if shopPanel and shopRemote then
         shopPanel:setRemote(shopRemote)
+    end
+    if shopRemote then
+        -- Only this player is told which style is worn; ask once in case the first message came before we listened.
+        shopRemote.OnClientEvent:Connect(function(kind, id, ok, owned)
+            if kind == "styles" and ok == true and type(id) == "string" then
+                styleState:set(id, type(owned) == "string" and owned or "")
+            end
+        end)
+        shopRemote:FireServer("styles")
     end
 end)
 -- Touch controls must not steer the player while a finger is working the settings window.
@@ -1419,8 +1432,33 @@ local function openLeaveConfirmation()
     animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
 
+-- Small badge with the style you wear (only you ever see it; nothing here reads other players' styles).
+local styleBadge = Instance.new("TextLabel")
+styleBadge.Name = "OwnPlayStyle"
+styleBadge.AnchorPoint = Vector2.new(0, 0)
+styleBadge.Position = UDim2.fromOffset(18, leaveTopInset + 42)
+styleBadge.Size = UDim2.fromOffset(26, 22)
+styleBadge.BackgroundTransparency = 0.35
+styleBadge.BorderSizePixel = 0
+styleBadge.Font = Enum.Font.GothamBlack
+styleBadge.TextSize = 11
+styleBadge.TextColor3 = Color3.fromRGB(255, 255, 255)
+styleBadge.TextTransparency = 0.12
+styleBadge.Visible = false
+styleBadge.ZIndex = 5
+styleBadge.Parent = matchHud
+Instance.new("UICorner", styleBadge).CornerRadius = UDim.new(0, 7)
+local function refreshStyleBadge()
+    local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
+    styleBadge.Text = style.short
+    styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+    styleBadge.Visible = ownSlot ~= nil and matchHud.Enabled
+end
+styleState:onChanged(refreshStyleBadge)
+
 local function refreshLeaveVisibility()
     local visible = ownSlot ~= nil and matchHud.Enabled
+    refreshStyleBadge()
     if leaveButton.Visible ~= visible then leaveButton.Visible = visible end
     if not visible and (leaveConfirm.Visible or leaveRequestPending) then
         leaveRequestPending = false

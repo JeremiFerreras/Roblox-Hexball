@@ -36,6 +36,7 @@ Panel.Colors = Color
 
 local TABS = {
 	{ id = "cosmetics", label = "Cosméticos" },
+	{ id = "styles", label = "Estilos" },
 	{ id = "passes", label = "Pases" },
 }
 
@@ -400,6 +401,144 @@ function Panel:_buildPassesPage(body)
 		self.remote:FireServer("restore")
 	end)
 	self.pages.passes = { frame = page }
+end
+
+-- Play styles ("Estilos"): permanent passive traits, one worn at a time, bought once and swapped for free.
+-- The server decides everything; this page only shows the player's own state (StyleState).
+local STYLE_ROW_H, STYLE_GAP = 62, 6
+
+function Panel:_buildStylesPage(body)
+	local Styles = self.options.Styles
+	local page = create("Frame", body, {
+		Name = "Page_styles",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	round(page, 14)
+	stroke(page, Color.edge, 1.4)
+	self.pages.styles = { frame = page }
+	self.styleRows = {}
+	if not Styles then
+		return
+	end
+	local head = label(page, "StylesHint",
+		"Un estilo a la vez. Se compra una sola vez y cambiar es gratis. Solo tú ves cuál llevas.", 14, Color.muted,
+		Enum.Font.GothamBold)
+	head.Position = UDim2.fromOffset(20, 8)
+	head.Size = UDim2.new(1, -40, 0, 26)
+	local scroll = create("ScrollingFrame", page, {
+		Name = "StyleList",
+		Position = UDim2.fromOffset(12, 38),
+		Size = UDim2.new(1, -24, 1, -46),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		CanvasSize = UDim2.fromOffset(0, #Styles.List * (STYLE_ROW_H + STYLE_GAP)),
+	})
+	for index, style in ipairs(Styles.List) do
+		local row = create("Frame", scroll, {
+			Name = "Style_" .. style.id,
+			Position = UDim2.fromOffset(0, (index - 1) * (STYLE_ROW_H + STYLE_GAP)),
+			Size = UDim2.new(1, -8, 0, STYLE_ROW_H),
+			BackgroundColor3 = Color.creamLight,
+			BorderSizePixel = 0,
+		})
+		round(row, 10)
+		local rowStroke = stroke(row, Color.edge, 1.2)
+		local badge = create("TextLabel", row, {
+			Name = "Badge",
+			Position = UDim2.fromOffset(10, 11),
+			Size = UDim2.fromOffset(40, 40),
+			BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3]),
+			BorderSizePixel = 0,
+			Text = style.short,
+			TextColor3 = Color.white,
+			TextSize = 15,
+			Font = Enum.Font.GothamBlack,
+		})
+		round(badge, 10)
+		local name = label(row, "Name", style.name, 18, Color.ink, Enum.Font.GothamBlack)
+		name.Position = UDim2.fromOffset(62, 5)
+		name.Size = UDim2.fromOffset(190, 22)
+		local blurb = label(row, "Blurb", style.blurb, 12, Color.muted, Enum.Font.GothamMedium)
+		blurb.Position = UDim2.fromOffset(62, 28)
+		blurb.Size = UDim2.fromOffset(250, 28)
+		blurb.TextWrapped = true
+		blurb.TextYAlignment = Enum.TextYAlignment.Top
+		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "Sin ventajas ni desventajas",
+			13, Color.greenDark, Enum.Font.GothamBold)
+		pro.Position = UDim2.fromOffset(330, 8)
+		pro.Size = UDim2.fromOffset(330, 22)
+		pro.TextWrapped = true
+		local con = label(row, "Con", style.cons[1] and ("− " .. style.cons[1]) or "", 13, Color.redSoft,
+			Enum.Font.GothamBold)
+		con.Position = UDim2.fromOffset(330, 32)
+		con.Size = UDim2.fromOffset(330, 22)
+		con.TextWrapped = true
+		local action = create("TextButton", row, {
+			Name = "Action",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(150, 38),
+			BackgroundColor3 = Color.green,
+			BorderSizePixel = 0,
+			Text = "",
+			TextColor3 = Color.white,
+			TextSize = 16,
+			Font = Enum.Font.GothamBlack,
+			AutoButtonColor = false,
+		})
+		round(action, 10)
+		local actionStroke = stroke(action, Color.greenDark, 1.4)
+		action.Activated:Connect(function()
+			self:_activateStyle(style.id)
+		end)
+		self.styleRows[style.id] = { row = row, action = action, actionStroke = actionStroke, stroke = rowStroke,
+			style = style }
+	end
+	if self.options.styleState then
+		self.options.styleState:onChanged(function()
+			self:_refreshStyles()
+		end)
+	end
+	self:_refreshStyles()
+end
+
+function Panel:_refreshStyles()
+	local state = self.options.styleState
+	local Styles = self.options.Styles
+	if not state or not Styles or not self.styleRows then
+		return
+	end
+	local balance = self:_balance()
+	for id, entry in pairs(self.styleRows) do
+		local style = entry.style
+		local isOwned = Styles.isOwned(id, state.owned)
+		if state.equipped == id then
+			entry.action.Text = "Equipado"
+			entry.action.BackgroundColor3 = Color.creamDeep
+			entry.action.TextColor3 = Color.greenDark
+			entry.actionStroke.Color = Color.green
+			entry.action.BackgroundTransparency = 0
+			entry.stroke.Color = Color.green
+		elseif isOwned then
+			entry.action.Text = "Equipar"
+			entry.action.BackgroundColor3 = Color.blue
+			entry.action.TextColor3 = Color.white
+			entry.actionStroke.Color = Color3.fromRGB(40, 70, 130)
+			entry.action.BackgroundTransparency = 0
+			entry.stroke.Color = Color.edge
+		else
+			entry.action.Text = "$" .. money(self, style.price)
+			entry.action.BackgroundColor3 = Color.green
+			entry.action.TextColor3 = Color.white
+			entry.actionStroke.Color = Color.greenDark
+			entry.action.BackgroundTransparency = balance >= style.price and 0 or 0.45
+			entry.stroke.Color = Color.edge
+		end
+	end
 end
 
 -- Left list ----------------------------------------------------------------------------------------------------------------
@@ -797,6 +936,7 @@ function Panel:_build()
 		ClipsDescendants = true,
 	})
 	self:_buildCosmeticsPage(self.body)
+	self:_buildStylesPage(self.body)
 	self:_buildPassesPage(self.body)
 
 	self.toast = create("TextLabel", self.window, {
@@ -847,6 +987,7 @@ function Panel:_refreshRows()
 	-- State can change before the player ever opens the store. Keep the data hot without
 	-- constructing 1,300+ presentation instances for a window that may never be used.
 	if not self.built then return end
+	self:_refreshStyles()
 	local balance, owned, equipped = self:_balance(), self:_owned(), self:_equipped()
 	self.moneyLabel.Text = "$" .. money(self, balance)
 	for id, row in pairs(self.rows) do
@@ -1039,11 +1180,40 @@ function Panel:_buyWithRobux(id)
 	end
 end
 
+function Panel:_activateStyle(id)
+	local state = self.options.styleState
+	local Styles = self.options.Styles
+	local entry = self.styleRows and self.styleRows[id]
+	if not state or not Styles or not entry then
+		return
+	end
+	if not self.remote then
+		self:_say("La tienda no está disponible.", false)
+		return
+	end
+	if state.equipped == id or (self.pending and os.clock() - self.pending < 1.5) then
+		return
+	end
+	if Styles.isOwned(id, state.owned) then
+		self.pending = os.clock()
+		self.remote:FireServer("equipstyle", id)
+		return
+	end
+	local balance = self:_balance()
+	if balance < entry.style.price then
+		shake(entry.action)
+		self:_say("Te faltan $" .. money(self, entry.style.price - balance), false)
+		return
+	end
+	self.pending = os.clock()
+	self.remote:FireServer("buystyle", id)
+end
+
 local REASONS = {
 	unverified = "La compra todavía no se ha confirmado.",
 	["too-fast"] = "Espera un momento.",
 	funds = "No tienes suficiente dinero.",
-	owned = "Ya tienes este cosmético.",
+	owned = "Ya lo tienes.",
 	loading = "Tu perfil todavía se está cargando.",
 	notowned = "Primero necesitas comprarlo.",
 	unknown = "Ese artículo no existe.",
@@ -1072,6 +1242,12 @@ function Panel:_onReply(kind, id, ok, reason)
 			end)
 		end
 		self.popPending = true
+	elseif kind == "buystyle" and self.options.Styles then
+		local style = self.options.Styles.get(id)
+		self:_say("¡Comprado! Estilo " .. (style and style.name or "") .. " equipado", true)
+	elseif kind == "equipstyle" and self.options.Styles then
+		local style = self.options.Styles.get(id)
+		self:_say("Estilo: " .. (style and style.name or ""), true)
 	elseif kind == "equip" then
 		self:_say(item and ("Equipado: " .. item.name) or "Cosmético quitado", true)
 	end
