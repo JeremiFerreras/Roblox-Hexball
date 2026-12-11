@@ -35,6 +35,8 @@ function MatchSession.new(config)
 	local MatchAudioEvents = deps.MatchAudioEvents
 	local MatchPerformance = deps.MatchPerformance
 	local MatchBotAI = deps.MatchBotAI
+	-- Catalogue of pitch looks (GuiStadiumScene). Optional: without it every match is "normal".
+	local MapCatalog = deps.MapCatalog
 	local ShopCatalog = deps.ShopCatalog
 	local PlayStyles = deps.PlayStyles
 	local ReplayDirector = deps.ReplayDirector
@@ -67,6 +69,9 @@ function MatchSession.new(config)
 	local localMatch
 	local matchAudioEvents
 	local matchId = 0
+	-- One visual pitch is rolled per match; normal has a relative 10% weight bonus.
+	local currentMap = "normal"
+	local rollMap
 
 	-- Normal 4v4 sessions use PhysicsCore2D. Allocate the legacy state only when a debug
 	-- scenario explicitly selects the retired 2D solver.
@@ -215,6 +220,17 @@ function MatchSession.new(config)
 		end
 	end
 
+	-- Rolls the look of a NEW match and tells everyone who is watching it.
+	rollMap = function(eventTick)
+		local picked = "normal"
+		if MapCatalog and MapCatalog.pickMap then
+			picked = MapCatalog.pickMap(math.random())
+		end
+		currentMap = picked
+		publishStadiumEvent("mapTheme", { map = picked }, eventTick)
+		return picked
+	end
+
 	local function sendBreakawayAssist(player, active, carrierSlot)
 		publishStadiumEvent("breakawayAssist", {
 			active = active == true,
@@ -283,6 +299,7 @@ function MatchSession.new(config)
 			score = table.clone(state.score),
 			elapsedMatchTicks = localMatch and localMatch.elapsedTicks or 0,
 			performance = matchPerformance:Snapshot(),
+			map = currentMap,
 		}, state.tick, player)
 		local slot = playerUserSlots[player.UserId]
 		local applied = state.coreWorld and state.coreWorld.lastBreakawayAssistApplied
@@ -896,6 +913,7 @@ function MatchSession.new(config)
 				botController:AddBot(slot, slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", botId)
 			end
 		end
+		rollMap(state.tick)
 		return new
 	end
 
@@ -1370,6 +1388,8 @@ function MatchSession.new(config)
 				session.replaySkip = nil
 				matchPerformance:Reset(buildPerformanceRoster())
 				publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
+				-- A new match: a new pitch. This is cosmetic only.
+				rollMap(ruleEvent.tick)
 			end
 		end
 		for _, award in ipairs(matchPerformance:Observe(result, state)) do
@@ -2177,6 +2197,7 @@ function MatchSession.new(config)
 			state = state,
 			localMatch = localMatch,
 			theme = sessionTheme,
+			map = currentMap,
 		}
 	end
 

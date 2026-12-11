@@ -333,7 +333,28 @@ settingsPanel:onToggle(function(isOpen)
         touchControls.paused = isOpen
     end
 end)
+-- The server rolls one visual pitch per match and announces it with "mapTheme" and "matchSync".
+-- The scene is built later in this file, so keep the announced id until applyMapTheme is ready.
+local currentMapId = "normal"
+local applyMapTheme = nil
+local function noteMap(id)
+    if type(id) ~= "string" or id == currentMapId then
+        return
+    end
+    currentMapId = id
+    if applyMapTheme then
+        applyMapTheme()
+    end
+end
+
 processStadiumEvent = function(kind, payload)
+    if kind == "mapTheme" then
+        noteMap(payload and payload.map)
+        return
+    end
+    if kind == "matchSync" and payload then
+        noteMap(payload.map)
+    end
     if kind == "goalReplay" and type(payload) == "table" and type(payload.goalTick) == "number"
         and type(payload.startTick) == "number" and type(payload.endTick) == "number" then
         replay.pending = { info = payload, at = os.clock() }
@@ -1820,7 +1841,8 @@ local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 shopOptions.Renderer = GuiStadiumRenderer
 shopOptions.sceneApi = GuiStadiumScene
-shopOptions.scene = stadiumScene
+-- The shop's fallback scene is separate from the live match so it always stays visually classic.
+shopOptions.scene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 local function applyTeamTheme()
     currentTeamTheme = player:GetAttribute("SimpleSoccerRoomTheme") or lab:GetAttribute("TeamColorTheme") or "redBlue"
     GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
@@ -1834,6 +1856,16 @@ end
 applyTeamTheme()
 lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
 player:GetAttributeChangedSignal("SimpleSoccerRoomTheme"):Connect(applyTeamTheme)
+applyMapTheme = function()
+    GuiStadiumScene.applyMapTheme(stadiumScene, currentMapId)
+    if stadiumRenderer and stadiumRenderer.refreshMapTheme then
+        stadiumRenderer:refreshMapTheme()
+    end
+    if updateTeamThemeLabels then
+        updateTeamThemeLabels()
+    end
+end
+applyMapTheme() -- also paints a map announced before the scene existed
 local rendererFailed = false
 local function ensureStadiumRenderer()
     if stadiumRenderer and stadiumRenderer.gui then
@@ -2288,6 +2320,8 @@ end
 -- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
+	-- Menus and previews always show the classic pitch; the next match announces its own.
+	noteMap("normal")
 	replay.pending = nil
 	replay.finish()
 	replay.recorder:clear()

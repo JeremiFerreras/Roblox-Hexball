@@ -41,6 +41,8 @@ local PlayStyles = require(lab:WaitForChild("PlayStyles"))
 local Physics2D = require(script.Parent:WaitForChild("Physics2D"))
 local ClassicStadium2D = require(script.Parent:WaitForChild("ClassicStadium2D"))
 local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
+-- Pitch looks: the server only needs the catalogue to roll one per match (pure module, no Instances).
+local MapCatalog = require(lab:WaitForChild("GuiStadiumScene"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local MatchGoalQuality = require(script.Parent:WaitForChild("MatchGoalQuality"))
 -- GetDataStore itself throws in Studio when the place is unpublished / not opened with Edit
@@ -682,6 +684,7 @@ Players.CharacterAutoLoads = false
 -- manager and keep their own state, roster, bots, network queues and audio events.
 local sessionDeps = {
     StadiumProfile2D = StadiumProfile2D,
+    MapCatalog = MapCatalog,
     Physics2D = Physics2D,
     ClassicStadium2D = ClassicStadium2D,
     MatchRules2D = MatchRules2D,
