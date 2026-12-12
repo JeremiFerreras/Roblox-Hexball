@@ -113,7 +113,7 @@ function ScoreboardPanel.new(options)
 	self.level.Text = ""
 	self.level.Parent = connection
 	self.detail = Instance.new("TextLabel")
-	self.detail.Name = "Detail"
+	self.detail.Name = "ConnectionDetail"
 	self.detail.Position = UDim2.fromOffset(60, 30)
 	self.detail.Size = UDim2.new(1, -170, 0, 18)
 	self.detail.BackgroundTransparency = 1

@@ -358,6 +358,30 @@ local function applyKeyboardBindings()
     if kick and kickCode then pcall(function() kick.KeyCode = kickCode end) end
 end
 settingsModel:subscribeBindings(applyKeyboardBindings)
+
+-- Touch layout chosen in Configuración (sizes, opacity, parked positions) and the drag editor.
+if touchControls then
+    settingsModel:subscribeTouch(function()
+        local function position(target)
+            local x, y = settingsModel:getTouchPosition(target)
+            return x and { x = x, y = y } or nil
+        end
+        touchControls:setLayout({
+            stickScale = settingsModel:getTouch("stickScale"),
+            kickScale = settingsModel:getTouch("kickScale"),
+            opacity = settingsModel:getTouch("opacity"),
+        }, position("stick"), position("kick"))
+    end)
+    settingsModel:onTouchEdit(function()
+        if settingsPanel then settingsPanel:close() end
+        touchControls:beginEdit(function(target, x, y)
+            settingsModel:setTouchPosition(target, x, y)
+        end, function()
+            settingsModel:setTouchPosition("stick", nil, nil)
+            settingsModel:setTouchPosition("kick", nil, nil)
+        end, nil)
+    end)
+end
 settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)

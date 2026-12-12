@@ -92,6 +92,37 @@ function Scenario.run(sim)
 		sim:run(0.25)
 		sim:check("touch: releasing the button stops the kick", player.kickHeld == false)
 	end
+	-- Issue #3: the touch layout can be customised from Configuración.
+	sim:tap(phone, "SettingsGear")
+	sim:run(1)
+	local settings = sim:findGui(phone, "SimpleSoccerSettings")
+	local section = settings and settings:FindFirstChild("Section_Controles táctiles", true)
+	sim:check("touch settings: phones get a touch-controls section", section ~= nil)
+	-- The simulator does not scroll: hide the other sections so the touch one is in view.
+	local scroll = settings and settings:FindFirstChild("Sections", true)
+	if scroll then
+		for _, child in ipairs(scroll:GetChildren()) do
+			if child:IsA("GuiObject") and child ~= section then child.Visible = false end
+		end
+	end
+	sim:run(0.1)
+	local header = section and section:FindFirstChild("Header")
+	if header then sim:tap(phone, header) end
+	sim:run(0.6)
+	for _, name in ipairs({ "Slider_touch_stickScale", "Slider_touch_kickScale", "Slider_touch_opacity", "MoveTouchControls", "ResetTouchControls" }) do
+		sim:check("touch settings: " .. name .. " exists", settings ~= nil and settings:FindFirstChild(name, true) ~= nil)
+	end
+	sim:screenshot(phone, "08-ajustes-tactiles")
+	-- The phone is short enough that the footer covers this button in the simulator, which cannot scroll.
+	local moveButton = settings and settings:FindFirstChild("MoveTouchControls", true)
+	if moveButton then sim:fireOn(moveButton, "Activated") end
+	sim:run(0.6)
+	local overlay = sim:findGui(phone, "EditOverlay")
+	sim:check("touch settings: the drag editor opens", overlay ~= nil)
+	sim:screenshot(phone, "09-editor-tactil")
+	sim:tap(phone, "Done")
+	sim:run(0.4)
+	sim:check("touch settings: Listo closes the editor", sim:findGui(phone, "EditOverlay") == nil)
 	rival.bot = true
 	phone.bot = true
 	local before = sim.stats.kicks

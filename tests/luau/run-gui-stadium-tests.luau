@@ -186,6 +186,17 @@ do
 	-- Turning must not lag: the stick centre follows a finger that wanders past the ring, so reversing is a
 	-- short drag instead of crossing the whole distance the finger had travelled.
 	local sx, sy = TouchInput.followShift(40, 0, R)
+	-- Player-customised layout (issue #3).
+	check("touch layout: full opacity keeps the design transparency", TouchInput.fade(0.55, 1) == 0.55)
+	check("touch layout: lower opacity fades towards invisible", math.abs(TouchInput.fade(0.25, 0.5) - 0.625) < 1e-9 and TouchInput.fade(0.25, 0) == 1)
+	check("touch layout: opacity is clamped", TouchInput.fade(0.25, 5) == 0.25 and TouchInput.fade(0.25, -1) == 1)
+	local px, py = TouchInput.placed(0.5, 0.5, 800, 400, 50)
+	check("touch layout: a parked control keeps its screen fraction", px == 400 and py == 200)
+	px, py = TouchInput.placed(0.99, 0.01, 800, 400, 50)
+	check("touch layout: a parked control stays fully on screen", px == 750 and py == 50)
+	px, py = TouchInput.placed(0.5, 0.5, 60, 60, 50)
+	check("touch layout: a control bigger than the screen does not produce NaN", px == 50 and py == 50)
+	check("touch layout: touches near the parked stick grab it", TouchInput.hitsStickHome(150, 300, 140, 300, 60) and not TouchInput.hitsStickHome(400, 300, 140, 300, 60))
 	check("touch stick: a finger inside the ring does not move the centre", sx == 0 and sy == 0)
 	sx, sy = TouchInput.followShift(200, 0, R)
 	check("touch stick: past the ring the centre follows, leaving the finger on the ring", sx == 140 and sy == 0)

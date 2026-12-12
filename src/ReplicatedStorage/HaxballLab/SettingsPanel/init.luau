@@ -240,7 +240,9 @@ function SettingsPanel:gameButton(parent, position)
 	return button
 end
 
-local function makeSlider(self, parent, id, label, order)
+-- `custom` (optional) drives the slider from something other than a sound volume:
+-- { get() -> 0..1, set(0..1), subscribe(listener(current 0..1)), format(0..1) -> text }.
+local function makeSlider(self, parent, id, label, order, custom)
 	local row = create("Frame", parent, {
 		Name = "Slider_" .. id,
 		BackgroundTransparency = 1,
@@ -294,7 +296,12 @@ local function makeSlider(self, parent, id, label, order)
 
 	local dragging = false
 	local function apply(x)
-		self.model:set(id, Model.sliderValue(x, track.AbsolutePosition.X, track.AbsoluteSize.X))
+		local value01 = Model.sliderValue(x, track.AbsolutePosition.X, track.AbsoluteSize.X)
+		if custom then
+			custom.set(value01)
+		else
+			self.model:set(id, value01)
+		end
 	end
 	hit.InputBegan:Connect(function(input)
 		if isPointer(input) then
@@ -337,16 +344,29 @@ local function makeSlider(self, parent, id, label, order)
 			step = 0.05
 		end
 		if step ~= 0 then
-			self.model:set(id, math.clamp(self.model:get(id) + step, 0, 1))
+			local current = custom and custom.get() or self.model:get(id)
+			current = math.clamp(current + step, 0, 1)
+			if custom then
+				custom.set(current)
+			else
+				self.model:set(id, current)
+			end
 		end
 	end))
-	self.model:subscribe(function(changed, current)
-		if changed == id then
-			fill.Size = UDim2.fromScale(current, 1)
-			knob.Position = UDim2.fromScale(current, 0.5)
-			value.Text = Model.percentText(current)
-		end
-	end)
+	local function show(current)
+		fill.Size = UDim2.fromScale(current, 1)
+		knob.Position = UDim2.fromScale(current, 0.5)
+		value.Text = custom and custom.format(current) or Model.percentText(current)
+	end
+	if custom then
+		custom.subscribe(show)
+	else
+		self.model:subscribe(function(changed, current)
+			if changed == id then
+				show(current)
+			end
+		end)
+	end
 	return row
 end
 
@@ -802,6 +822,62 @@ function SettingsPanel:_buildControls(body)
 end
 SettingsPanel.ControlsBodyHeight = 30 + CONSOLE_HELP_HEIGHT + 2 * (24 + CONTROL_ROW) + (#Model.ControlActions.keyboard + #Model.ControlActions.gamepad) * CONTROL_ROW + 10
 
+-- Controles táctiles (phones and tablets only): size and opacity sliders, a drag editor for the positions.
+local TOUCH_SLIDERS = {
+	{ key = "stickScale", label = "Joystick" },
+	{ key = "kickScale", label = "Botón de tiro" },
+	{ key = "opacity", label = "Opacidad" },
+}
+
+function SettingsPanel:_buildTouch(body)
+	local model = self.model
+	for index, slider in ipairs(TOUCH_SLIDERS) do
+		local range = Model.TouchRanges[slider.key]
+		local function to01(value)
+			return (value - range[1]) / (range[2] - range[1])
+		end
+		makeSlider(self, body, "touch_" .. slider.key, slider.label, index, {
+			get = function()
+				return to01(model:getTouch(slider.key))
+			end,
+			set = function(value01)
+				model:setTouch(slider.key, range[1] + value01 * (range[2] - range[1]))
+			end,
+			subscribe = function(listener)
+				model:subscribeTouch(function()
+					listener(to01(model:getTouch(slider.key)))
+				end)
+			end,
+			format = function(value01)
+				return string.format("%d%%", math.floor((range[1] + value01 * (range[2] - range[1])) * 100 + 0.5))
+			end,
+		})
+	end
+	local function actionButton(name, label, order, callback)
+		local button = create("TextButton", body, {
+			Name = name,
+			Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+			LayoutOrder = order,
+			BackgroundColor3 = THEME.track,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+			TextColor3 = Palette.text,
+			Text = label,
+		})
+		round(button, 8)
+		button.Activated:Connect(callback)
+	end
+	actionButton("MoveTouchControls", "Mover joystick y botón de tiro", 10, function()
+		model:requestTouchEdit()
+	end)
+	actionButton("ResetTouchControls", "Restablecer controles táctiles", 11, function()
+		model:resetTouch()
+	end)
+end
+SettingsPanel.TouchBodyHeight = 3 * ROW_HEIGHT + 2 * CONTROL_ROW + 10
+
 function SettingsPanel:_buildCodes(footer)
 	create("Frame", footer, {
 		Name = "TopLine",
@@ -999,6 +1075,11 @@ function SettingsPanel:_build()
 		"Arco blanco que indica hacia dónde va tu disco", "Arco: SÍ", "Arco: NO", 4)
 	self.rumbleButton = self:_buildFlagToggle(self.scroll, "rumble", "RumbleToggle",
 		"Vibración del mando al patear", "Vibrar: SÍ", "Vibrar: NO", 5)
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		makeSection(self, "Controles táctiles", 7, SettingsPanel.TouchBodyHeight, function(body)
+			self:_buildTouch(body)
+		end)
+	end
 	makeSection(self, "Controles", 8, SettingsPanel.ControlsBodyHeight, function(body)
 		self:_buildControls(body)
 	end)
