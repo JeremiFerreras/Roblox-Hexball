@@ -9,7 +9,7 @@ function Scenario.run(sim)
 	sim:fireOn(human.serverPlayer, "Chatted", "/v4 b")
 	sim:run(0.4)
 
-	local core = sim.server.service("ServerScriptService"):WaitForChild("HaxballLab")
+	local core = sim.server.service("ServerScriptService"):WaitForChild("SimpleSoccerServerCore")
 	local BotAI = sim.server.require(core:WaitForChild("MatchBotAI"))
 
 	-- Observe the real guard without changing its result.

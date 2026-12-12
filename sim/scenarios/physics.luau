@@ -62,6 +62,12 @@ function Scenario.run(sim)
 		math.abs(player.vx) < 0.1, string.format("%.3f", player.vx))
 	sim:series("velocidad-jugador", { "segundos", "jugador" }, rows)
 
+	-- The loose ball can roll into a goal while the player runs and brakes. Whether it goes in depends on tiny timing
+	-- differences, so a standing kick has to wait until the match is playing again before placing anything.
+	sim:check("physics: the match is playing before the standing kick", sim:waitUntil(30, function()
+		return sim.match.match.phase == "playing"
+	end))
+
 	-- A standing kick.
 	place(player, -200, -100)
 	place(ball, -200 + player.radius + ball.radius + 1, -100)
