@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -177,6 +177,18 @@ function builders.list(root, _, color)
 		local y = 0.2 + (index - 1) * 0.3
 		box(root, "Bullet" .. index, 0.1, y, 0.16, 0.16, color, 0.5)
 		box(root, "Line" .. index, 0.6, y, 0.66, 0.14, color, 0.5)
+	end
+end
+
+-- Signal strength: three bars of growing height. `color` lights `accent` (default 3) of them, the rest are dim.
+function builders.wifi(root, _, color, accent)
+	local lit = math.clamp(tonumber(accent) or 3, 0, 3)
+	for index = 1, 3 do
+		local height = 0.34 + (index - 1) * 0.3
+		local bar = box(root, "Bar" .. index, 0.17 + (index - 1) * 0.33, 1 - height / 2, 0.24, height, color, 0.2)
+		if index > lit then
+			bar.BackgroundTransparency = 0.78
+		end
 	end
 end
 

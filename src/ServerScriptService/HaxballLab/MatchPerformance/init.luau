@@ -124,6 +124,7 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
             assists = 0,
             preAssists = 0,
             passes = 0,
+            shotsOnTarget = 0,
             interceptions = 0,
             defensiveActions = 0,
             keyPasses = 0,
@@ -226,6 +227,7 @@ function Performance:Snapshot()
             assists = record.assists,
             preAssists = record.preAssists,
             passes = record.passes,
+            shotsOnTarget = record.shotsOnTarget or 0,
             interceptions = record.interceptions,
             defensiveActions = record.defensiveActions,
             keyPasses = record.keyPasses,
@@ -306,6 +308,7 @@ function Performance:_award(slot, eventName, points, tick, cooldownKey, cooldown
         assists = record.assists,
         preAssists = record.preAssists,
         passes = record.passes,
+        shotsOnTarget = record.shotsOnTarget or 0,
         interceptions = record.interceptions,
         defensiveActions = record.defensiveActions,
         keyPasses = record.keyPasses,
@@ -705,6 +708,11 @@ function Performance:Observe(result, state)
                     shot.tick = tick
                     self.pendingShot = shot
                     self.lastShot = { slot = shooterSlot, userId = self.slotUsers[shooterSlot], team = shooter.team, tick = tick }
+                    -- Every on-target shot counts for the stats, even when the points cooldown skips its award.
+                    local shooterRecord = self.records[self.slotUsers[shooterSlot]]
+                    if shooterRecord then
+                        shooterRecord.shotsOnTarget = (shooterRecord.shotsOnTarget or 0) + 1
+                    end
                     local onTarget = self:_award(shooterSlot, "Tiro a puerta", Performance.Points.ShotOnTarget, tick,
                         "shotOnTarget", self.tickRate * 3)
                     if onTarget then table.insert(awards, onTarget) end

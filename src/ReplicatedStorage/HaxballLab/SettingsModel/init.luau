@@ -25,6 +25,7 @@ SettingsModel.SliderStep = 0.05
 -- On/off options besides ping and version (those two keep their own accessors). Each id has a default.
 SettingsModel.Flags = {
 	aimArc = true, -- white arc around your disc pointing the way it is heading
+	rumble = true, -- short gamepad vibration when you kick
 }
 
 -- Touch layout (phones/tablets). Scales and opacity are plain numbers; the stick and the kick button can also
@@ -38,6 +39,85 @@ SettingsModel.TouchDefaults = { stickScale = 1, kickScale = 1, opacity = 1 }
 SettingsModel.TouchStep = 0.05
 SettingsModel.TouchTargets = { "stick", "kick" }
 SettingsModel.SavedVersion = 1
+
+-- Control bindings -----------------------------------------------------------------------------------------
+-- Rebindable actions per device, in the order the settings window lists them. `default` is a KeyCode name.
+SettingsModel.ControlActions = {
+	keyboard = {
+		{ id = "moveUp", label = "Mover arriba", default = "W" },
+		{ id = "moveDown", label = "Mover abajo", default = "S" },
+		{ id = "moveLeft", label = "Mover a la izquierda", default = "A" },
+		{ id = "moveRight", label = "Mover a la derecha", default = "D" },
+		{ id = "kick", label = "Patear", default = "X" },
+		{ id = "scoreboard", label = "Ver estadísticas (mantener)", default = "Tab" },
+		{ id = "leave", label = "Salir del partido", default = "L" },
+		{ id = "shop", label = "Abrir tienda", default = "Z" },
+	},
+	gamepad = {
+		{ id = "kick", label = "Patear", default = "ButtonA" },
+		{ id = "kickAlt", label = "Patear (alternativo)", default = "ButtonX" },
+		{ id = "kickTrigger", label = "Patear (gatillo)", default = "ButtonR2" },
+		{ id = "scoreboard", label = "Ver estadísticas (mantener)", default = "ButtonL2" },
+		{ id = "settings", label = "Abrir ajustes", default = "ButtonY" },
+	},
+}
+SettingsModel.ControlDevices = { "keyboard", "gamepad" }
+
+-- Keys a player may assign. Left out on purpose: Escape and the chat/enter keys (Roblox owns them), and on a
+-- gamepad B (back in every menu), the D-pad and the sticks (movement and menu navigation).
+local ALLOWED_KEYS = { keyboard = {}, gamepad = {} }
+for code = string.byte("A"), string.byte("Z") do
+	ALLOWED_KEYS.keyboard[string.char(code)] = true
+end
+for _, name in ipairs({ "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Tab", "Space",
+	"LeftShift", "RightShift", "LeftControl", "RightControl", "Up", "Down", "Left", "Right" }) do
+	ALLOWED_KEYS.keyboard[name] = true
+end
+for _, name in ipairs({ "ButtonA", "ButtonX", "ButtonY", "ButtonL1", "ButtonR1", "ButtonL2", "ButtonR2", "ButtonL3",
+	"ButtonR3", "ButtonSelect", "ButtonStart" }) do
+	ALLOWED_KEYS.gamepad[name] = true
+end
+
+local KEY_LABELS = {
+	Zero = "0", One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
+	Tab = "TAB", Space = "ESPACIO", LeftShift = "SHIFT IZQ.", RightShift = "SHIFT DER.", LeftControl = "CTRL IZQ.",
+	RightControl = "CTRL DER.", Up = "↑", Down = "↓", Left = "←", Right = "→",
+	ButtonSelect = "SELECT", ButtonStart = "START", ButtonL3 = "L3", ButtonR3 = "R3",
+}
+-- Text for a key on a button or a hint: "X", "TAB", "R2"...
+function SettingsModel.keyLabel(keyName)
+	if KEY_LABELS[keyName] then
+		return KEY_LABELS[keyName]
+	end
+	if type(keyName) == "string" and string.sub(keyName, 1, 6) == "Button" then
+		return string.sub(keyName, 7)
+	end
+	return tostring(keyName)
+end
+
+function SettingsModel.isAllowedKey(device, keyName)
+	return ALLOWED_KEYS[device] ~= nil and ALLOWED_KEYS[device][keyName] == true
+end
+
+local function actionIndex(device, id)
+	for _, action in ipairs(SettingsModel.ControlActions[device] or {}) do
+		if action.id == id then
+			return action
+		end
+	end
+	return nil
+end
+
+local function defaultBindings()
+	local bindings = {}
+	for _, device in ipairs(SettingsModel.ControlDevices) do
+		bindings[device] = {}
+		for _, action in ipairs(SettingsModel.ControlActions[device]) do
+			bindings[device][action.id] = action.default
+		end
+	end
+	return bindings
+end
 
 -- Redeemable codes (case-insensitive). Only a test code exists for now.
 SettingsModel.Codes = {
@@ -108,6 +188,8 @@ function SettingsModel.new()
 		touchPositions = {},
 		touchListeners = {},
 		touchEditListeners = {},
+		bindings = defaultBindings(),
+		bindingListeners = {},
 		changeListeners = {},
 		applying = false,
 	}, SettingsModel)
@@ -366,6 +448,87 @@ function SettingsModel:requestTouchEdit()
 	end
 end
 
+-- Control bindings: methods ------------------------------------------------------------------------------
+
+function SettingsModel:getBinding(device, id)
+	local bindings = self.bindings[device]
+	return bindings and bindings[id]
+end
+
+function SettingsModel:_bindingsChanged()
+	for _, listener in ipairs(self.bindingListeners) do
+		listener()
+	end
+	self:_changed()
+end
+
+-- Gives `id` the key. When another action of the same device already uses it the two swap keys, so a device
+-- never has two actions on one key. Returns ok, then the id of the action that took this one's old key (or
+-- the reason: "unknown-action" | "not-allowed").
+function SettingsModel:setBinding(device, id, keyName)
+	local bindings = self.bindings[device]
+	if not bindings or not actionIndex(device, id) then
+		return false, "unknown-action"
+	end
+	if not SettingsModel.isAllowedKey(device, keyName) then
+		return false, "not-allowed"
+	end
+	local old = bindings[id]
+	if old == keyName then
+		return true, nil
+	end
+	local swapped = nil
+	for otherId, otherKey in pairs(bindings) do
+		if otherId ~= id and otherKey == keyName then
+			bindings[otherId] = old
+			swapped = otherId
+		end
+	end
+	bindings[id] = keyName
+	self:_bindingsChanged()
+	return true, swapped
+end
+
+-- Back to the defaults for one device. Returns true when something changed.
+function SettingsModel:resetBindings(device)
+	local bindings = self.bindings[device]
+	if not bindings then
+		return false
+	end
+	local changed = false
+	for _, action in ipairs(SettingsModel.ControlActions[device]) do
+		if bindings[action.id] ~= action.default then
+			bindings[action.id] = action.default
+			changed = true
+		end
+	end
+	if changed then
+		self:_bindingsChanged()
+	end
+	return changed
+end
+
+-- listener(). Called at once and after every change.
+function SettingsModel:subscribeBindings(listener)
+	table.insert(self.bindingListeners, listener)
+	listener()
+end
+
+-- One-line reminder of the controls with the current keys, for the on-screen hint.
+function SettingsModel:controlHint(gamepad)
+	local function label(device, id)
+		return SettingsModel.keyLabel(self:getBinding(device, id))
+	end
+	if gamepad then
+		return string.format("STICK IZQ. MOVER  ·  %s / %s / %s TIRAR  ·  %s AJUSTES  ·  %s MARCADOR",
+			label("gamepad", "kick"), label("gamepad", "kickAlt"), label("gamepad", "kickTrigger"),
+			label("gamepad", "settings"), label("gamepad", "scoreboard"))
+	end
+	return string.format("%s%s%s%s  mover   ·   %s  patear   ·   %s  marcador",
+		label("keyboard", "moveUp"), label("keyboard", "moveLeft"), label("keyboard", "moveDown"),
+		label("keyboard", "moveRight"), label("keyboard", "kick"), label("keyboard", "scoreboard"))
+end
+
 -- Saving ---------------------------------------------------------------------------------------------------
 
 local function cleanNumber(value, low, high)
@@ -436,6 +599,23 @@ function SettingsModel.sanitize(data)
 		end
 		clean.touch = touch
 	end
+	if type(data.bindings) == "table" then
+		local bindings = {}
+		for _, device in ipairs(SettingsModel.ControlDevices) do
+			local saved = data.bindings[device]
+			if type(saved) == "table" then
+				local kept = {}
+				for _, action in ipairs(SettingsModel.ControlActions[device]) do
+					local key = saved[action.id]
+					if type(key) == "string" and SettingsModel.isAllowedKey(device, key) then
+						kept[action.id] = key
+					end
+				end
+				bindings[device] = kept
+			end
+		end
+		clean.bindings = bindings
+	end
 	return clean
 end
 
@@ -459,6 +639,7 @@ function SettingsModel:serialize()
 		showVersion = self.showVersion,
 		flags = table.clone(self.flags),
 		touch = touch,
+		bindings = { keyboard = table.clone(self.bindings.keyboard), gamepad = table.clone(self.bindings.gamepad) },
 	}
 end
 
@@ -485,6 +666,37 @@ function SettingsModel:applySaved(data)
 		end
 		for id, value in pairs(clean.flags or {}) do
 			self:setFlag(id, value)
+		end
+		-- Saved bindings replace the defaults of a device only as a whole and only if no key is used twice; a
+		-- partial or inconsistent set (an action added in a later version, a hand-edited store) keeps the
+		-- defaults for the missing actions and drops the clashing ones.
+		for _, device in ipairs(SettingsModel.ControlDevices) do
+			local saved = clean.bindings and clean.bindings[device]
+			if saved then
+				local merged, used, changed = {}, {}, false
+				for _, action in ipairs(SettingsModel.ControlActions[device]) do
+					merged[action.id] = saved[action.id] or action.default
+				end
+				for _, action in ipairs(SettingsModel.ControlActions[device]) do
+					local key = merged[action.id]
+					if used[key] then
+						merged = nil
+						break
+					end
+					used[key] = true
+				end
+				if merged then
+					for id, key in pairs(merged) do
+						if self.bindings[device][id] ~= key then
+							self.bindings[device][id] = key
+							changed = true
+						end
+					end
+					if changed then
+						self:_bindingsChanged()
+					end
+				end
+			end
 		end
 		local touch = clean.touch or {}
 		for key in pairs(SettingsModel.TouchRanges) do

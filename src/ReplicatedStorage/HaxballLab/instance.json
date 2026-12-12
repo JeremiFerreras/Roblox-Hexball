@@ -159,10 +159,16 @@
     "ReplicatedStorage/HaxballLab/RoomPreviewView",
     "ReplicatedStorage/HaxballLab/RoomWaitingView",
     "ReplicatedStorage/HaxballLab/UiIcons",
-    "ReplicatedStorage/HaxballLab/GamepadInput"
+    "ReplicatedStorage/HaxballLab/GamepadInput",
+    "ReplicatedStorage/HaxballLab/ConnectionQuality",
+    "ReplicatedStorage/HaxballLab/MatchStatsTable",
+    "ReplicatedStorage/HaxballLab/ScoreboardPanel"
   ],
   "layout": [
     false,
+    true,
+    true,
+    true,
     true,
     true,
     true,

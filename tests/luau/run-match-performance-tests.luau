@@ -480,6 +480,22 @@ do
     check("a later on-target shot counts again", awardHas(later, "Tiro a puerta", 101, 8))
     local wide = observe(newPerformance(), 100, { kick(1) }, nil, state(100, 210, 0, 6, 4, pos))
     check("a shot that misses the goal earns nothing", total(wide, 101) == 0)
+    -- The stats count every on-target shot, also the one inside the 3 s window that earns no points.
+    local function shotsOf(performance, userId)
+        for _, record in ipairs(performance:Snapshot().players) do
+            if record.userId == userId then return record.shotsOnTarget end
+        end
+    end
+    check("shots on target are counted in the snapshot, farmed ones included", shotsOf(p, 101) == 3)
+    check("a shot that misses is not counted", shotsOf(newPerformance(), 101) == 0)
+    check("the award payload carries the running count", (function()
+        local fresh = newPerformance()
+        local first = observe(fresh, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))
+        for _, award in ipairs(first) do
+            if award.eventName == "Tiro a puerta" then return award.shotsOnTarget == 1 end
+        end
+        return false
+    end)())
 end
 do
     local p = newPerformance()

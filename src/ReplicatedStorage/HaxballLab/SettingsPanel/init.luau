@@ -643,6 +643,165 @@ function SettingsPanel:_buildSounds(body)
 end
 SettingsPanel.SoundsBodyHeight = ROW_HEIGHT + 14 + #Model.Categories * ROW_HEIGHT + 10
 
+-- Controles: one button per action; click it, then press the new key (Escape cancels). A key already used by
+-- another action of the same device swaps with it, so nothing is ever left without a key.
+local CONTROL_ROW = 36
+local ACTION_LABELS = {
+	moveUp = "Mover arriba", moveDown = "Mover abajo", moveLeft = "Mover izquierda", moveRight = "Mover derecha",
+	kick = "Patear", scoreboard = "Marcador (mantener)", leave = "Salir de la partida", shop = "Tienda",
+	kickAlt = "Patear (alternativa)", kickTrigger = "Patear (gatillo)", settings = "Ajustes",
+}
+local CONSOLE_HELP_HEIGHT = 74
+local DEVICE_TITLES = { keyboard = "TECLADO", gamepad = "MANDO" }
+
+function SettingsPanel:_stopCapture()
+	local capture = self.capture
+	if not capture then
+		return
+	end
+	self.capture = nil
+	self.model.capturing = false
+	if capture.connection then
+		capture.connection:Disconnect()
+	end
+	self:_paintControls()
+end
+
+function SettingsPanel:_paintControls()
+	for _, entry in ipairs(self.controlButtons or {}) do
+		local capturing = self.capture and self.capture.device == entry.device and self.capture.id == entry.id
+		entry.button.Text = capturing and "Pulsa una tecla..." or Model.keyLabel(self.model:getBinding(entry.device, entry.id))
+		entry.button.BackgroundColor3 = capturing and THEME.sectionHover or THEME.section
+		entry.stroke.Transparency = capturing and 0.05 or 0.72
+	end
+	if self.consoleHelp then
+		local function pad(id)
+			return Model.keyLabel(self.model:getBinding("gamepad", id))
+		end
+		self.consoleHelp.Text = string.format(
+			"Ayuda de mando (Xbox: A, X, LT, RT · PlayStation: Cruz, Cuadrado, L2, R2)\nStick izquierdo o cruceta: mover · %s, %s y %s: patear · %s (mantener): marcador · %s: ajustes · B: atrás.",
+			pad("kick"), pad("kickAlt"), pad("kickTrigger"), pad("scoreboard"), pad("settings"))
+	end
+	if self.controlNote then
+		self.controlNote.Text = self.controlMessage or "Toca un botón y pulsa la nueva tecla. Escape cancela."
+	end
+end
+
+function SettingsPanel:_startCapture(device, id)
+	self:_stopCapture()
+	self.controlMessage = nil
+	self.model.capturing = true
+	local connection = UserInputService.InputBegan:Connect(function(input)
+		local isGamepad = string.sub(input.UserInputType.Name, 1, 7) == "Gamepad"
+		if device == "keyboard" and input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		if device == "gamepad" and not isGamepad then
+			return
+		end
+		local name = input.KeyCode.Name
+		if name == "Escape" or name == "ButtonB" then
+			self:_stopCapture()
+			return
+		end
+		local ok, swapped = self.model:setBinding(device, id, name)
+		if ok then
+			self.controlMessage = swapped and string.format("«%s» tomó la tecla anterior.", ACTION_LABELS[swapped] or swapped) or nil
+			self:_stopCapture()
+		else
+			self.controlMessage = "Esa tecla está reservada. Prueba otra."
+			self:_paintControls()
+		end
+	end)
+	self.capture = { device = device, id = id, connection = connection }
+	self:_paintControls()
+end
+
+function SettingsPanel:_buildControls(body)
+	self.controlButtons = {}
+	local order = 0
+	local function nextOrder()
+		order += 1
+		return order
+	end
+	local note = text(body, "Note", "", 12, Palette.muted, Enum.Font.GothamMedium)
+	note.Size = UDim2.new(1, 0, 0, 30)
+	note.LayoutOrder = nextOrder()
+	note.TextWrapped = true
+	self.controlNote = note
+	for _, device in ipairs(Model.ControlDevices) do
+		local title = text(body, "Title_" .. device, DEVICE_TITLES[device], 12, Palette.muted, Enum.Font.GothamBlack)
+		title.Size = UDim2.new(1, 0, 0, 24)
+		title.LayoutOrder = nextOrder()
+		if device == "gamepad" then
+			-- Short console guide with the current buttons (Xbox / PlayStation names in brackets).
+			local help = text(body, "ConsoleHelp", "", 12, Palette.muted, Enum.Font.GothamMedium)
+			help.Size = UDim2.new(1, 0, 0, CONSOLE_HELP_HEIGHT)
+			help.LayoutOrder = nextOrder()
+			help.TextWrapped = true
+			help.TextYAlignment = Enum.TextYAlignment.Top
+			self.consoleHelp = help
+		end
+		for _, action in ipairs(Model.ControlActions[device]) do
+			local row = create("Frame", body, {
+				Name = "Control_" .. device .. "_" .. action.id,
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+				LayoutOrder = nextOrder(),
+			})
+			local prompt = text(row, "Prompt", ACTION_LABELS[action.id] or action.id, 14, Palette.text, Enum.Font.GothamBold)
+			prompt.Position = UDim2.fromOffset(2, 0)
+			prompt.Size = UDim2.new(1, -150, 1, 0)
+			local button = create("TextButton", row, {
+				Name = "KeyButton",
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, 0, 0.5, 0),
+				Size = UDim2.fromOffset(140, 30),
+				BackgroundColor3 = THEME.section,
+				BorderSizePixel = 0,
+				AutoButtonColor = false,
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				TextColor3 = Palette.text,
+				Text = "",
+			})
+			round(button, 8)
+			local stroke = create("UIStroke", button, { Color = Palette.line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+			button.Activated:Connect(function()
+				if self.capture and self.capture.device == device and self.capture.id == action.id then
+					self:_stopCapture()
+				else
+					self:_startCapture(device, action.id)
+				end
+			end)
+			table.insert(self.controlButtons, { device = device, id = action.id, button = button, stroke = stroke })
+		end
+		local reset = create("TextButton", body, {
+			Name = "Reset_" .. device,
+			Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+			LayoutOrder = nextOrder(),
+			BackgroundColor3 = THEME.track,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = Palette.text,
+			Text = "Restablecer " .. string.lower(DEVICE_TITLES[device]),
+		})
+		round(reset, 8)
+		reset.Activated:Connect(function()
+			self:_stopCapture()
+			self.controlMessage = "Controles restablecidos."
+			self.model:resetBindings(device)
+			self:_paintControls()
+		end)
+	end
+	self.model:subscribeBindings(function()
+		self:_paintControls()
+	end)
+end
+SettingsPanel.ControlsBodyHeight = 30 + CONSOLE_HELP_HEIGHT + 2 * (24 + CONTROL_ROW) + (#Model.ControlActions.keyboard + #Model.ControlActions.gamepad) * CONTROL_ROW + 10
+
 function SettingsPanel:_buildCodes(footer)
 	create("Frame", footer, {
 		Name = "TopLine",
@@ -838,6 +997,11 @@ function SettingsPanel:_build()
 	self:_buildVersionToggle(self.scroll)
 	self.aimArcButton = self:_buildFlagToggle(self.scroll, "aimArc", "AimArcToggle",
 		"Arco blanco que indica hacia dónde va tu disco", "Arco: SÍ", "Arco: NO", 4)
+	self.rumbleButton = self:_buildFlagToggle(self.scroll, "rumble", "RumbleToggle",
+		"Vibración del mando al patear", "Vibrar: SÍ", "Vibrar: NO", 5)
+	makeSection(self, "Controles", 8, SettingsPanel.ControlsBodyHeight, function(body)
+		self:_buildControls(body)
+	end)
 	makeSection(self, "Sonidos", 9, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
 	end, 0.68)
@@ -899,6 +1063,7 @@ function SettingsPanel:close()
 	if not self.isOpen then
 		return
 	end
+	self:_stopCapture()
 	self.isOpen = false
 	self.token += 1
 	local mine = self.token

@@ -199,7 +199,7 @@ function Panel:button(parent, options)
 			ZIndex = (options.ZIndex or 6) + 1,
 		})
 		round(chip, 7)
-		local key = label(chip, "Key", "Z", 15, Color.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+		local key = label(chip, "Key", self.keyLabel and self.keyLabel() or "Z", 15, Color.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
 		key.Size = UDim2.fromScale(1, 1)
 		key.ZIndex = (options.ZIndex or 6) + 2
 	end
@@ -1602,6 +1602,8 @@ end
 function Panel.new(options)
 	local self = setmetatable({
 		options = options,
+		keyName = options.keyName,
+		keyLabel = options.keyLabel,
 		player = options.player,
 		catalog = options.Catalog,
 		art = options.Art,
@@ -1628,7 +1630,9 @@ function Panel.new(options)
 	end
 	-- Z toggles the shop on keyboards, only where a shop button is on screen (never mid-match).
 	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or input.KeyCode ~= Enum.KeyCode.Z or UserInputService:GetFocusedTextBox() then
+		local keyName = self.keyName and self.keyName() or "Z"
+		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode.Name ~= keyName
+			or UserInputService:GetFocusedTextBox() then
 			return
 		end
 		if self.opened or self:isAvailable() then

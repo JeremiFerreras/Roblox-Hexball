@@ -157,5 +157,55 @@ do
 	check("without a DataStore it works for the session", offline:load(1).team == "both" and offline:flush(1) == false)
 end
 
+-- Control bindings -----------------------------------------------------------------------------------------
+do
+	local model = SettingsModel.new()
+	check("keyboard defaults", model:getBinding("keyboard", "kick") == "X" and model:getBinding("keyboard", "scoreboard") == "Tab" and model:getBinding("keyboard", "moveUp") == "W")
+	check("gamepad defaults keep A/X and add the triggers", model:getBinding("gamepad", "kick") == "ButtonA" and model:getBinding("gamepad", "kickAlt") == "ButtonX" and model:getBinding("gamepad", "kickTrigger") == "ButtonR2" and model:getBinding("gamepad", "scoreboard") == "ButtonL2")
+	local notified = 0
+	model:subscribeBindings(function() notified += 1 end)
+	local saves = 0
+	model:onChanged(function() saves += 1 end)
+	local ok, swapped = model:setBinding("keyboard", "kick", "Space")
+	check("a free key is simply assigned", ok and swapped == nil and model:getBinding("keyboard", "kick") == "Space" and notified == 2 and saves == 1)
+	ok, swapped = model:setBinding("keyboard", "shop", "W")
+	check("a key in use swaps with its owner", ok and swapped == "moveUp" and model:getBinding("keyboard", "shop") == "W" and model:getBinding("keyboard", "moveUp") == "Z")
+	local seen = {}
+	local unique = true
+	for _, action in ipairs(SettingsModel.ControlActions.keyboard) do
+		local key = model:getBinding("keyboard", action.id)
+		if seen[key] then unique = false end
+		seen[key] = true
+	end
+	check("no key is ever used by two actions", unique)
+	check("reserved keys are refused", select(2, model:setBinding("keyboard", "kick", "Escape")) == "not-allowed" and select(2, model:setBinding("gamepad", "kick", "ButtonB")) == "not-allowed" and select(2, model:setBinding("gamepad", "kick", "DPadUp")) == "not-allowed")
+	check("keyboard keys do not go to the gamepad and the other way round", model:setBinding("gamepad", "kick", "Space") == false and model:setBinding("keyboard", "kick", "ButtonA") == false)
+	check("unknown actions and devices are refused", select(2, model:setBinding("keyboard", "dance", "G")) == "unknown-action" and select(2, model:setBinding("touch", "kick", "G")) == "unknown-action")
+	check("assigning the same key again changes nothing", select(1, model:setBinding("keyboard", "kick", "Space")) == true and saves == 2)
+	check("a trigger can take a button", select(1, model:setBinding("gamepad", "scoreboard", "ButtonSelect")) and model:getBinding("gamepad", "scoreboard") == "ButtonSelect")
+	check("reset restores one device only", model:resetBindings("keyboard") and model:getBinding("keyboard", "kick") == "X" and model:getBinding("gamepad", "scoreboard") == "ButtonSelect")
+	check("resetting defaults again changes nothing", model:resetBindings("keyboard") == false)
+
+	model:setBinding("keyboard", "scoreboard", "G")
+	model:setBinding("gamepad", "kickTrigger", "ButtonL1")
+	local saved = SettingsModel.sanitize(model:serialize())
+	check("bindings survive serialize and sanitize", saved.bindings.keyboard.scoreboard == "G" and saved.bindings.gamepad.kickTrigger == "ButtonL1")
+	local fresh = SettingsModel.new()
+	local freshSaves = 0
+	fresh:onChanged(function() freshSaves += 1 end)
+	fresh:applySaved(model:serialize())
+	check("applying restores them without saving again", fresh:getBinding("keyboard", "scoreboard") == "G" and fresh:getBinding("gamepad", "kickTrigger") == "ButtonL1" and freshSaves == 0)
+
+	local clash = SettingsModel.new()
+	clash:applySaved({ bindings = { keyboard = { kick = "W", moveUp = "W" }, gamepad = { kick = "ButtonB", scoreboard = "ButtonR1" } } })
+	check("saved data that uses a key twice is ignored for that device", clash:getBinding("keyboard", "kick") == "X" and clash:getBinding("keyboard", "moveUp") == "W")
+	check("invalid saved keys fall back to the defaults, valid ones apply", clash:getBinding("gamepad", "kick") == "ButtonA" and clash:getBinding("gamepad", "scoreboard") == "ButtonR1")
+	local partial = SettingsModel.new()
+	partial:applySaved({ bindings = { keyboard = { scoreboard = "H" } } })
+	check("an old save without the new actions keeps their defaults", partial:getBinding("keyboard", "scoreboard") == "H" and partial:getBinding("keyboard", "kick") == "X")
+	check("garbage bindings are dropped by sanitize", SettingsModel.sanitize({ bindings = { keyboard = { kick = 5, shop = {} }, pad = { kick = "ButtonA" } } }).bindings.keyboard.kick == nil)
+	check("key labels read well", SettingsModel.keyLabel("Tab") == "TAB" and SettingsModel.keyLabel("ButtonR2") == "R2" and SettingsModel.keyLabel("Zero") == "0" and SettingsModel.keyLabel("X") == "X")
+end
+
 print(string.format("settings tests: %d passed, %d failed", passed, failed))
 if failed > 0 then error("settings tests failed") end

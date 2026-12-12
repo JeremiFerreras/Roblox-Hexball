@@ -189,6 +189,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- These are assigned as their modules are constructed below; keeping them forward-declared lets
 -- controller navigation follow the active menu/modal without coupling input to UI internals.
 local mainMenu, settingsPanel, shopPanel = nil, nil, nil
+local rumbleGamepad
 local nextGamepadSelectionAt = 0
 local function connectedGamepads()
     local ok, result = pcall(function()
@@ -332,6 +333,31 @@ local stadiumAudio = StadiumAudio.new({ diagnostics = showDiagnostics })
 local chantDirector = CrowdChantDirector.new(stadiumAudio)
 -- Settings: the model holds the volumes; the audio module applies them through SoundGroups.
 local settingsModel = SettingsModel.new()
+
+-- Keys the player chose in Configuración. Keyboard keys are written into the Input Action System bindings
+-- (Move: Up/Down/Left/Right, Kick: KeyCode); gamepad keys are matched by name where the buttons are read.
+local function isGamepadKickKey(keyName)
+    return keyName == settingsModel:getBinding("gamepad", "kick")
+        or keyName == settingsModel:getBinding("gamepad", "kickAlt")
+        or keyName == settingsModel:getBinding("gamepad", "kickTrigger")
+end
+local function applyKeyboardBindings()
+    local function keyCode(id)
+        local ok, code = pcall(function() return Enum.KeyCode[settingsModel:getBinding("keyboard", id)] end)
+        return ok and code or nil
+    end
+    local move = moveAction:FindFirstChild("KeyboardWASD")
+    if move then
+        for property, id in pairs({ Up = "moveUp", Down = "moveDown", Left = "moveLeft", Right = "moveRight" }) do
+            local code = keyCode(id)
+            if code then pcall(function() move[property] = code end) end
+        end
+    end
+    local kick = kickAction:FindFirstChild("KeyboardX")
+    local kickCode = keyCode("kick")
+    if kick and kickCode then pcall(function() kick.KeyCode = kickCode end) end
+end
+settingsModel:subscribeBindings(applyKeyboardBindings)
 settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)
@@ -443,6 +469,8 @@ local shopOptions = {
     player = player,
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
+    keyName = function() return not settingsModel.capturing and settingsModel:getBinding("keyboard", "shop") or "" end,
+    keyLabel = function() return SettingsModel.keyLabel(settingsModel:getBinding("keyboard", "shop")) end,
     Styles = PlayStyles,
     Icons = StyleIcons,
     styleState = styleState,
@@ -1222,13 +1250,15 @@ player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshLobbyW
 refreshLobbyWallet()
 
 -- Wrapped in a block (with its few shared names declared above it): the client script is close to Luau's limit of 200 locals.
-local mvpSubtitle, renderMvpBoard
+local mvpSubtitle, mvpResult, renderMvpBoard, updateScoreboard
 do
+    local MatchStatsTable = require(lab:WaitForChild("MatchStatsTable"))
+    local ScoreboardPanel = require(lab:WaitForChild("ScoreboardPanel"))
     local mvpPanel = Instance.new("Frame")
     mvpPanel.Name = "MatchMVPBoard"
     mvpPanel.AnchorPoint = Vector2.new(1, 0)
     mvpPanel.Position = UDim2.new(1, -18, 0, 76)
-    mvpPanel.Size = UDim2.fromOffset(274, 310)
+    mvpPanel.Size = UDim2.fromOffset(424, 330)
     mvpPanel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
     mvpPanel.BackgroundTransparency = 0.06
     mvpPanel.BorderSizePixel = 0
@@ -1243,7 +1273,7 @@ do
     mvpTitle.Size = UDim2.new(1, -26, 0, 23)
     mvpTitle.BackgroundTransparency = 1
     mvpTitle.Font = Enum.Font.GothamBlack
-    mvpTitle.Text = "MVP DEL PARTIDO"
+    mvpTitle.Text = "RESUMEN DEL PARTIDO"
     mvpTitle.TextSize = 15
     mvpTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
     mvpTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -1258,59 +1288,33 @@ do
     mvpSubtitle.TextColor3 = Color3.fromRGB(172, 190, 166)
     mvpSubtitle.TextXAlignment = Enum.TextXAlignment.Left
     mvpSubtitle.Parent = mvpPanel
-    local mvpRows = {}
-    for index = 1, 8 do
-        local row = Instance.new("Frame")
-        row.Name = "Rank_" .. tostring(index)
-        row.Position = UDim2.fromOffset(9, 52 + (index - 1) * 30)
-        row.Size = UDim2.new(1, -18, 0, 26)
-        row.BackgroundColor3 = index == 1 and Color3.fromRGB(47, 71, 49) or Color3.fromRGB(34, 52, 40)
-        row.BackgroundTransparency = index == 1 and 0.05 or 0.28
-        row.BorderSizePixel = 0
-        row.Visible = false
-        row.Parent = mvpPanel
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-        local rank = Instance.new("TextLabel")
-        rank.Position = UDim2.fromOffset(5, 0)
-        rank.Size = UDim2.fromOffset(22, 26)
-        rank.BackgroundTransparency = 1
-        rank.Font = Enum.Font.GothamBlack
-        rank.Text = tostring(index)
-        rank.TextSize = 12
-        rank.TextColor3 = index == 1 and Color3.fromRGB(160, 230, 150) or Color3.fromRGB(184, 198, 178)
-        rank.Parent = row
-        local name = Instance.new("TextLabel")
-        name.Position = UDim2.fromOffset(30, 0)
-        name.Size = UDim2.new(1, -132, 1, 0)
-        name.BackgroundTransparency = 1
-        name.Font = Enum.Font.GothamBold
-        name.Text = ""
-        name.TextSize = 12
-        name.TextColor3 = Color3.fromRGB(244, 247, 232)
-        name.TextXAlignment = Enum.TextXAlignment.Left
-        name.TextTruncate = Enum.TextTruncate.AtEnd
-        name.Parent = row
-        local team = Instance.new("TextLabel")
-        team.Position = UDim2.new(1, -101, 0, 0)
-        team.Size = UDim2.fromOffset(43, 26)
-        team.BackgroundTransparency = 1
-        team.Font = Enum.Font.GothamBold
-        team.Text = ""
-        team.TextSize = 9
-        team.Parent = row
-        local points = Instance.new("TextLabel")
-        points.AnchorPoint = Vector2.new(1, 0)
-        points.Position = UDim2.new(1, -7, 0, 0)
-        points.Size = UDim2.fromOffset(52, 26)
-        points.BackgroundTransparency = 1
-        points.Font = Enum.Font.GothamBlack
-        points.Text = ""
-        points.TextSize = 12
-        points.TextColor3 = Color3.fromRGB(119, 239, 148)
-        points.TextXAlignment = Enum.TextXAlignment.Right
-        points.Parent = row
-        mvpRows[index] = { frame = row, name = name, team = team, points = points }
-    end
+    local mvpStats = MatchStatsTable.new({
+        parent = mvpPanel,
+        width = 398,
+        position = UDim2.fromOffset(13, 52),
+        maxRows = 8,
+        columns = {
+            MatchStatsTable.Columns.goals,
+            MatchStatsTable.Columns.assists,
+            MatchStatsTable.Columns.passes,
+            MatchStatsTable.Columns.shots,
+            MatchStatsTable.Columns.points,
+        },
+    })
+    mvpPanel.Size = UDim2.fromOffset(424, 52 + mvpStats.height + 14)
+    -- Final score on the right of the title ("GANA ROJO 3 - 1" / "EMPATE 2 - 2").
+    mvpResult = Instance.new("TextLabel")
+    mvpResult.Name = "MatchResult"
+    mvpResult.AnchorPoint = Vector2.new(1, 0)
+    mvpResult.Position = UDim2.new(1, -13, 0, 8)
+    mvpResult.Size = UDim2.fromOffset(210, 23)
+    mvpResult.BackgroundTransparency = 1
+    mvpResult.Font = Enum.Font.GothamBlack
+    mvpResult.Text = ""
+    mvpResult.TextSize = 13
+    mvpResult.TextColor3 = Color3.fromRGB(160, 230, 150)
+    mvpResult.TextXAlignment = Enum.TextXAlignment.Right
+    mvpResult.Parent = mvpPanel
 
     local performancePlayers = {}
     local performanceRevision = 0
@@ -1327,27 +1331,21 @@ do
         end)
     end
     function renderMvpBoard()
+        local resultText = ""
+        local final = latest
+        if final and final.score then
+            local red, blue = final.score.red or 0, final.score.blue or 0
+            if final.winner then
+                resultText = string.format("GANA %s  %d - %d", string.upper(teamName(final.winner)), red, blue)
+            else
+                resultText = string.format("EMPATE  %d - %d", red, blue)
+            end
+        end
+        if mvpResult.Text ~= resultText then mvpResult.Text = resultText end
         if renderedMvpRevision == performanceRevision and renderedMvpTheme == currentTeamTheme then return end
         renderedMvpRevision = performanceRevision
         renderedMvpTheme = currentTeamTheme
-        for index, widgets in ipairs(mvpRows) do
-            local record = performancePlayers[index]
-            widgets.frame.Visible = record ~= nil
-            if record then
-                widgets.name.Text = record.displayName or record.name or "Jugador"
-                widgets.team.Text = teamName(record.team)
-                if currentTeamTheme == "blackWhite" then
-                    widgets.team.TextColor3 = record.team == "red"
-                        and Color3.fromRGB(199, 207, 195) or Color3.fromRGB(245, 247, 240)
-                else
-                    widgets.team.TextColor3 = record.team == "red"
-                        and Color3.fromRGB(221, 143, 132) or Color3.fromRGB(150, 183, 224)
-                end
-                widgets.points.Text = (record.points or 0) < 0
-                    and tostring(record.points)
-                    or ("+" .. tostring(record.points or 0))
-            end
-        end
+        mvpStats:render(performancePlayers, { theme = currentTeamTheme, youUserId = player.UserId })
     end
     local function applyPerformanceSnapshot(snapshot)
         table.clear(performancePlayers)
@@ -1389,6 +1387,7 @@ do
             record.assists = payload.assists or record.assists or 0
             record.preAssists = payload.preAssists or record.preAssists or 0
             record.passes = payload.passes or record.passes or 0
+            record.shotsOnTarget = payload.shotsOnTarget or record.shotsOnTarget or 0
             record.interceptions = payload.interceptions or record.interceptions or 0
             record.defensiveActions = payload.defensiveActions or record.defensiveActions or 0
             sortPerformancePlayers()
@@ -1405,6 +1404,34 @@ do
         handlePerformanceMessage(event.kind, event.payload)
     end
     table.clear(earlyPerformanceEvents)
+
+    -- Hold-to-open panel: connection quality + goals/assists/passes (the key is set in Configuración).
+    local cachedSummary, summaryAge = nil, math.huge
+    local scoreboard = ScoreboardPanel.new({
+        playerGui = playerGui,
+        userId = player.UserId,
+        bindings = function()
+            return {
+                keyboard = settingsModel:getBinding("keyboard", "scoreboard"),
+                gamepad = settingsModel:getBinding("gamepad", "scoreboard"),
+            }
+        end,
+        canShow = function() return ownSlot ~= nil and latest ~= nil and not settingsModel.capturing end,
+        players = function() return performancePlayers end,
+        theme = function() return currentTeamTheme end,
+        network = function()
+            local now = os.clock()
+            if now - summaryAge > 1 then
+                summaryAge = now
+                local ok, report = pcall(function() return networkMetrics:report() end)
+                cachedSummary = ok and report and report.samples and report.samples.rttMs or nil
+            end
+            return rtt > 0 and rtt * 1000 or nil, cachedSummary
+        end,
+    })
+    updateScoreboard = function(dt)
+        scoreboard:update(dt)
+    end
 end
 
 do
@@ -1778,7 +1805,8 @@ leaveAcceptButton.Activated:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or input.KeyCode ~= Enum.KeyCode.L then return end
+    if gameProcessed or settingsModel.capturing or input.UserInputType ~= Enum.UserInputType.Keyboard
+        or input.KeyCode.Name ~= settingsModel:getBinding("keyboard", "leave") then return end
     openLeaveConfirmation()
 end)
 
@@ -1813,7 +1841,7 @@ if not touchControls then
     hintText.Font = Enum.Font.GothamMedium
     hintText.TextSize = 14
     hintText.TextColor3 = Color3.fromRGB(220, 226, 207)
-    hintText.Text = activeGamepad and "STICK IZQ. MOVER  ·  A / X TIRAR  ·  Y AJUSTES" or "WASD  mover   ·   X  patear"
+    hintText.Text = settingsModel:controlHint(activeGamepad ~= nil)
     hintText.Parent = controlHint
     controlHintText = hintText
 end
@@ -2305,13 +2333,25 @@ end
 
 -- Wrapped in a block: the client script is close to Luau's limit of 200 local variables.
 do
+	-- Short vibration on a kick (Xbox and PlayStation pads where the platform allows it; silently skipped otherwise).
+	function rumbleGamepad()
+		if not activeGamepad or not settingsModel:getFlag("rumble") then return end
+		pcall(function()
+			local haptics = game:GetService("HapticService")
+			if not haptics:IsVibrationSupported(activeGamepad) then return end
+			if not haptics:IsMotorSupported(activeGamepad, Enum.VibrationMotor.Small) then return end
+			haptics:SetMotor(activeGamepad, Enum.VibrationMotor.Small, 0.45)
+			task.delay(0.09, function()
+				pcall(function() haptics:SetMotor(activeGamepad, Enum.VibrationMotor.Small, 0) end)
+			end)
+		end)
+	end
 	local function refreshControlHint()
 		if controlHintText then
-			controlHintText.Text = activeGamepad
-				and "STICK IZQ. MOVER  ·  A / X TIRAR  ·  Y AJUSTES"
-				or "WASD  mover   ·   X  patear"
+			controlHintText.Text = settingsModel:controlHint(activeGamepad ~= nil)
 		end
 	end
+	settingsModel:subscribeBindings(refreshControlHint)
 	local function setGamepadNavigation()
 		local connected = activeGamepad ~= nil
 		pcall(function()
@@ -2380,7 +2420,7 @@ do
 			end
 			return
 		end
-		if keyName == "ButtonY" and not gamepadUiActive() and not processed then
+		if keyName == settingsModel:getBinding("gamepad", "settings") and not gamepadUiActive() and not processed then
 			if settingsPanel then settingsPanel:open() end
 			return
 		end
@@ -2392,11 +2432,12 @@ do
 			gamepadDpad[keyName] = true
 			return
 		end
-		if GamepadInput.isKickButton(keyName) then
+		if isGamepadKickKey(keyName) then
 			local wasKicking = next(gamepadKickButtons) ~= nil
 			gamepadKickButtons[keyName] = true
 			if not wasKicking then
 				onKickEdge(true)
+				rumbleGamepad()
 			end
 		end
 	end)
@@ -2406,7 +2447,7 @@ do
 		end
 		local keyName = input.KeyCode.Name
 		gamepadDpad[keyName] = nil
-		if GamepadInput.isKickButton(keyName) then
+		if isGamepadKickKey(keyName) then
 			local wasKicking = next(gamepadKickButtons) ~= nil
 			gamepadKickButtons[keyName] = nil
 			if wasKicking and next(gamepadKickButtons) == nil then
@@ -2748,6 +2789,7 @@ roomClient.openPitch = function(roomId, name)
 end
 
 RunService.RenderStepped:Connect(function(dt)
+	if updateScoreboard then updateScoreboard(dt) end
 	local move = readMove()
 	local kick = readKick()
 	local now = os.clock()
