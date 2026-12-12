@@ -720,16 +720,16 @@ function Scene.resolveMap(mapId: string?): any
 	local theme = MapThemes[id]
 	local palette: any = theme.palette
 	if type(palette) == "function" then
-		palette = palette(DefaultPalette, mix)
+		palette = (palette :: ((any, any) -> any))(DefaultPalette, mix)
 	end
 	palette = palette or {}
 	local decor: any = theme.decor
 	if type(decor) == "function" then
-		decor = decor(DefaultPalette, mix, palette)
+		decor = (decor :: ((any, any, any) -> any))(DefaultPalette, mix, palette)
 	end
 	local ambient: any = theme.ambient
 	if type(ambient) == "function" then
-		ambient = ambient(DefaultPalette, mix, palette)
+		ambient = (ambient :: ((any, any, any) -> any))(DefaultPalette, mix, palette)
 	end
 	return { id = id, theme = theme, palette = palette, decor = decor or {}, ambient = ambient }
 end
