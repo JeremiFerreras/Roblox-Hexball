@@ -12,6 +12,7 @@
 local Core = require(script.Parent:WaitForChild("PhysicsCore2D"))
 local Profile = require(script.Parent:WaitForChild("StadiumReference2D"))
 local Geometry = require(script.Parent:WaitForChild("ClassicReference230"))
+local PlayStyles = require(script.Parent:WaitForChild("PlayStyles"))
 local Prediction = {}
 Prediction.__index = Prediction
 
@@ -38,6 +39,9 @@ local PLAYER_KEYS = { "x", "y", "vx", "vy", "kickHeld", "kickArmed", "kickCooldo
 -- world.discs[1 + playerBase + slot]; without options this is the 4v4 match.
 -- options.beforeStep(world) (optional) runs right before every predicted tick: the waiting room uses it for the
 -- treadmill, so the prediction pushes the disc exactly like the server does.
+-- options.styleOf() (optional) returns the play style id this client is wearing. It is read when the player takes the
+-- slot or a new match starts, which is when the server applies it, and not when the shop changes it later: the server
+-- keeps the old style until then. Other players' styles are secret, so they are predicted as Equilibrado.
 function Prediction.new(options)
 	local self = setmetatable({
 		world = nil,
@@ -69,6 +73,7 @@ function Prediction.new(options)
 	self.build = options and options.build or nil
 	self.playerBase = options and options.playerBase or #Geometry.posts
 	self.beforeStep = options and options.beforeStep or nil
+	self.styleOf = options and options.styleOf or nil
 	return self
 end
 function Prediction:_world()
@@ -178,7 +183,14 @@ function Prediction:restore(s, slot)
 		or self.epochRound ~= s.round
 		or self.epochSlot ~= slot
 	then
+		-- The server applies the style when the slot is taken or a match starts, never in the middle of a round.
+		if not self.world or self.epochMatch ~= s.matchId or self.epochSlot ~= slot then
+			self.worldStyle = self.styleOf and self.styleOf() or nil
+		end
 		self.world = self:_world()
+		if self.worldStyle ~= nil then
+			PlayStyles.apply(self.world.discs[1 + self.playerBase + slot], self.worldStyle)
+		end
 		self.history = {}
 		self.forecasts = {}
 		self.transitions = {}
