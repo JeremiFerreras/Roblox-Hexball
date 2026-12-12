@@ -267,6 +267,11 @@ function MainMenu:_buildHubHome()
 		pressed = HomeColors.playPressed,
 	}, HomeColors.text, 20)
 	self.playButton.AnchorPoint = Vector2.new(0, 0.5)
+	-- Keep quick play a true landscape button on every screen and UI scale.
+	self.playButtonAspect = create("UIAspectRatioConstraint", self.playButton, {
+		AspectRatio = 16 / 9,
+		DominantAxis = Enum.DominantAxis.Height,
+	})
 	self.playButton.Font = Enum.Font.GothamBold
 	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 	outline(self.playButton, HomeColors.playLine, 0.55, 1.5)
@@ -1224,8 +1229,8 @@ function MainMenu:_applyOrientation()
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
 	end
-	-- Quick play is 16:9 and the room-list button is square, both as tall as the dock.
-	local quickWidth = math.floor(dockHeight * 16 / 9 + 0.5)
+	-- Quick play is constrained to 16:9; the room-list button stays square.
+	local quickWidth = dockHeight * 16 / 9
 	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight, dockHeight)
 	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
 	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
