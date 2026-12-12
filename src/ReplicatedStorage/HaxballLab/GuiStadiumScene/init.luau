@@ -335,239 +335,282 @@ local MAP_PALETTE_KEYS = { "outerGrass", "grass", "stripeA", "stripeB", "line", 
 Scene.NormalMapWeight = 1.1
 Scene.MapOrder = { "normal", "playa", "desierto", "barrio", "otono", "nieve", "volcan" }
 
+local WHITE: RGB = { 255, 255, 255 }
+
+-- Blend of two colours: t = 0 gives a, t = 1 gives b. Every map colour is derived from the classic
+-- palette with this, so the maps stay in the style of the game.
+local function mix(a: RGB, b: RGB, t: number): RGB
+	return {
+		math.floor(a[1] + (b[1] - a[1]) * t + 0.5),
+		math.floor(a[2] + (b[2] - a[2]) * t + 0.5),
+		math.floor(a[3] + (b[3] - a[3]) * t + 0.5),
+	}
+end
+Scene.mix = mix
+
+-- Deterministic variety for repeated scenery: the same on every client and no random numbers.
+local function wave(index: number, frequency: number): number
+	return math.sin(index * frequency)
+end
+
+-- The scenery strips run past the 840-unit stadium because wide screens show more than that.
+local STRIP_FROM, STRIP_TO = -520, 520
+
+-- RULES (enforced by Scene.applyMapTheme and by the tests):
+--   * the pitch (grass, stripes, lines) is the classic green unless the map sets paintsPitch = true
+--   * a map recolours the OUTER ring (outerGrass) and draws scenery in the strips around the pitch
+--   * team colours, ball, nets and stripe pattern are never changed
+--   * scenery stays outside the pitch and clear of the goals (|y| >= 172 in the top / bottom strips)
+-- palette / decor / ambient are functions(base, mix, palette) so colours derive from the classic palette.
 local MapThemes: { [string]: any } = {
 	normal = { name = "Clásica", enabled = true },
 
-	-- Sand pitch, wave-like bands, foam lines; sea around with umbrellas in the outer strip.
+	-- Soft sand around the pitch, a muted sea with foam top and bottom, umbrellas in the team colours.
 	playa = {
 		name = "Playa",
 		enabled = true,
-		palette = {
-			outerGrass = { 46, 160, 176 }, grass = { 226, 201, 146 },
-			stripeA = { 236, 214, 160 }, stripeB = { 218, 192, 136 },
-			line = { 253, 251, 244 }, goal = { 92, 62, 38 }, ball = { 255, 255, 255 },
-		},
-		stripe = { angle = -20, spacing = 44, width = 22 },
-		teamOverrides = {
-			redBlue = { red = { 222, 88, 70 } },
-			blackWhite = { blue = { 250, 250, 246 } },
-		},
-		decor = {
-			-- foam along the top and bottom edges of the pitch
-			{ kind = "line", x1 = -372, y1 = 178, x2 = 372, y2 = 178, w = 5, color = { 255, 255, 255 }, alpha = 0.45 },
-			{ kind = "line", x1 = -372, y1 = -178, x2 = 372, y2 = -178, w = 5, color = { 255, 255, 255 }, alpha = 0.45 },
-			-- umbrellas (top strip and bottom strip)
-			{ kind = "circle", x = -260, y = 188, r = 11, fill = { 236, 96, 86 }, alpha = 0.95 },
-			{ kind = "circle", x = 40, y = 188, r = 11, fill = { 248, 200, 70 }, alpha = 0.95 },
-			{ kind = "circle", x = 290, y = 188, r = 11, fill = { 70, 170, 220 }, alpha = 0.95 },
-			{ kind = "circle", x = -120, y = -188, r = 11, fill = { 248, 200, 70 }, alpha = 0.95 },
-			{ kind = "circle", x = 180, y = -188, r = 11, fill = { 236, 96, 86 }, alpha = 0.95 },
-			{ kind = "circle", x = -260, y = 188, r = 2, fill = { 92, 62, 38 }, alpha = 1 },
-			{ kind = "circle", x = 40, y = 188, r = 2, fill = { 92, 62, 38 }, alpha = 1 },
-			{ kind = "circle", x = 290, y = 188, r = 2, fill = { 92, 62, 38 }, alpha = 1 },
-			{ kind = "circle", x = -120, y = -188, r = 2, fill = { 92, 62, 38 }, alpha = 1 },
-			{ kind = "circle", x = 180, y = -188, r = 2, fill = { 92, 62, 38 }, alpha = 1 },
-			-- shells and a starfish in the side strips
-			{ kind = "circle", x = -396, y = 120, r = 5, fill = { 246, 170, 150 }, alpha = 0.9 },
-			{ kind = "circle", x = 396, y = -110, r = 5, fill = { 246, 170, 150 }, alpha = 0.9 },
-			{ kind = "circle", x = 392, y = 140, r = 4, fill = { 255, 238, 214 }, alpha = 0.9 },
-			{ kind = "circle", x = -392, y = -150, r = 4, fill = { 255, 238, 214 }, alpha = 0.9 },
-		},
-		ambient = nil,
-		ambientSound = nil, -- reserved: waves / seagulls
+		palette = function(base: any, blend: any): any
+			return { outerGrass = blend(base.outerGrass, { 222, 206, 160 }, 0.85) }
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local sand = palette.outerGrass
+			local sea = blend(base.outerGrass, { 104, 172, 178 }, 0.9)
+			local wet = blend(sand, sea, 0.35)
+			local foam = { 244, 250, 246 }
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				table.insert(specs, { kind = "rect", x = 0, y = side * 262, w = 1600, h = 132, fill = sea, alpha = 1 })
+				table.insert(specs, { kind = "rect", x = 0, y = side * 192, w = 1600, h = 8, fill = wet, alpha = 0.7 })
+				table.insert(specs, { kind = "line", x1 = -800, y1 = side * 196, x2 = 800, y2 = side * 196,
+					w = 3.2, color = foam, alpha = 0.55 })
+				table.insert(specs, { kind = "line", x1 = -800, y1 = side * 209, x2 = 800, y2 = side * 209,
+					w = 2, color = foam, alpha = 0.26 })
+			end
+			-- umbrellas on the sand strip: the game's red / blue / white, softened towards the sand
+			local colors = { blend(base.red, sand, 0.2), blend(base.blue, sand, 0.2), blend(WHITE, sand, 0.3) }
+			local umbrellas = { { -290, 1 }, { -60, 1 }, { 170, 1 }, { 300, 1 }, { -200, -1 }, { 20, -1 }, { 250, -1 } }
+			for index, spot in ipairs(umbrellas) do
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2] * 181, r = 7,
+					fill = colors[(index - 1) % 3 + 1], alpha = 0.95 })
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2] * 181, r = 1.4,
+					fill = blend(base.goal, sand, 0.4), alpha = 0.7 })
+			end
+			-- shells in the side strips, clear of the goals
+			for _, spot in ipairs({ { -393, 118 }, { 393, -112 }, { 391, 142 }, { -391, -146 } }) do
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2], r = 3,
+					fill = blend(base.post, sand, 0.25), alpha = 0.9 })
+			end
+			return specs
+		end,
 	},
 
-	-- Orange dunes at dusk, cream lines, terracotta outside, cacti and rocks, drifting dust.
+	-- Dusty sand-orange ground, dune shadows with a pale crest, cacti in the pitch's own green, faint dust.
 	desierto = {
 		name = "Desierto al atardecer",
 		enabled = true,
-		palette = {
-			outerGrass = { 122, 58, 46 }, grass = { 206, 143, 88 },
-			stripeA = { 216, 156, 100 }, stripeB = { 198, 134, 80 },
-			line = { 252, 238, 206 }, goal = { 62, 34, 24 }, ball = { 255, 250, 238 },
-		},
-		stripe = { angle = -35, spacing = 56, width = 28 },
-		teamOverrides = {
-			redBlue = { red = { 196, 40, 58 } },
-		},
-		decor = {
-			-- darker, dusky edges left and right
-			{ kind = "rect", x = -396, y = 0, w = 48, h = 400, fill = { 70, 26, 36 }, alpha = 0.28 },
-			{ kind = "rect", x = 396, y = 0, w = 48, h = 400, fill = { 70, 26, 36 }, alpha = 0.28 },
-			-- cactus top-left: trunk and two arms
-			{ kind = "rect", x = -396, y = 180, w = 9, h = 28, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			{ kind = "rect", x = -403, y = 183, w = 8, h = 5, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			{ kind = "rect", x = -389, y = 177, w = 8, h = 5, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			-- cactus bottom-right
-			{ kind = "rect", x = 396, y = -180, w = 9, h = 28, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			{ kind = "rect", x = 389, y = -177, w = 8, h = 5, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			{ kind = "rect", x = 403, y = -183, w = 8, h = 5, fill = { 74, 122, 70 }, alpha = 1, round = true },
-			-- rocks
-			{ kind = "circle", x = -330, y = 188, r = 8, fill = { 120, 90, 74 }, alpha = 1 },
-			{ kind = "circle", x = 250, y = -190, r = 7, fill = { 120, 90, 74 }, alpha = 1 },
-			{ kind = "circle", x = 330, y = 190, r = 5, fill = { 140, 106, 86 }, alpha = 1 },
-			-- tumbleweed (ring)
-			{ kind = "circle", x = -30, y = -188, r = 9, stroke = { 160, 120, 76 }, strokeW = 1.6, alpha = 0.9 },
-		},
-		ambient = {
-			shape = "circle", count = 10, colors = { { 255, 226, 170 } }, size = { 2, 4 },
-			speedX = { 8, 16 }, speedY = { -2, 3 }, sway = 3, alpha = 0.5,
-		},
-		ambientSound = nil, -- reserved: soft wind
+		palette = function(base: any, blend: any): any
+			return { outerGrass = blend(base.outerGrass, { 204, 160, 112 }, 0.8) }
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			local shade = blend(ground, { 140, 96, 72 }, 0.45)
+			local crest = blend(ground, { 244, 226, 186 }, 0.5)
+			local green = blend(base.grass, { 70, 104, 70 }, 0.5)
+			local rock = blend(ground, { 120, 96, 84 }, 0.6)
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				table.insert(specs, { kind = "rect", x = 0, y = side * 262, w = 1600, h = 132, fill = shade, alpha = 0.55 })
+				table.insert(specs, { kind = "line", x1 = -800, y1 = side * 196, x2 = 800, y2 = side * 196,
+					w = 3, color = crest, alpha = 0.6 })
+			end
+			-- cacti: trunk and two arms
+			for _, cactus in ipairs({ { -300, 1 }, { 210, 1 }, { -90, -1 }, { 330, -1 } }) do
+				local x, side = cactus[1], cactus[2]
+				table.insert(specs, { kind = "rect", x = x, y = side * 186, w = 8, h = 26, fill = green, alpha = 1, round = true })
+				table.insert(specs, { kind = "rect", x = x - 6, y = side * 184, w = 7, h = 5, fill = green, alpha = 1, round = true })
+				table.insert(specs, { kind = "rect", x = x + 6, y = side * 190, w = 7, h = 5, fill = green, alpha = 1, round = true })
+			end
+			-- rocks and a tumbleweed
+			for _, spot in ipairs({ { -330, 1, 7 }, { 250, -1, 6 }, { 330, 1, 4.5 }, { -150, -1, 4 } }) do
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2] * 181, r = spot[3], fill = rock, alpha = 1 })
+			end
+			table.insert(specs, { kind = "circle", x = -30, y = -183, r = 7, stroke = blend(ground, { 120, 90, 60 }, 0.5),
+				strokeW = 1.4, alpha = 0.9 })
+			return specs
+		end,
+		ambient = function(base: any, blend: any, palette: any): any
+			return {
+				shape = "circle", count = 8, colors = { blend(palette.outerGrass, { 255, 236, 190 }, 0.6) },
+				size = { 2, 3 }, speedX = { 8, 14 }, speedY = { -1, 2 }, sway = 3, alpha = 0.28,
+			}
+		end,
 	},
 
-	-- Mid-grey asphalt with thin vertical joints, chalk lines, hopscotch, puddles, fence, lamps, graffiti.
+	-- Concrete around the pitch, a wall with a fence on top and bottom, graffiti in the game's own colours, lamps.
 	barrio = {
 		name = "Cancha de barrio",
 		enabled = true,
-		palette = {
-			outerGrass = { 52, 54, 60 }, grass = { 112, 116, 122 },
-			stripeA = { 96, 100, 106 }, stripeB = { 112, 116, 122 },
-			line = { 240, 240, 232 }, goal = { 26, 28, 32 }, ball = { 255, 255, 250 },
-		},
-		stripe = { angle = 90, spacing = 37, width = 2.4 }, -- one joint every 74 units
-		teamOverrides = nil,
-		decor = {
-			-- hopscotch (chalk) in the lower-left corner
-			{ kind = "rect", x = -250, y = -120, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -250, y = -98, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -261, y = -76, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -239, y = -76, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -250, y = -54, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -261, y = -32, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			{ kind = "rect", x = -239, y = -32, w = 20, h = 20, stroke = { 240, 240, 232 }, strokeW = 1.4, alpha = 0.5 },
-			-- puddles
-			{ kind = "circle", x = 210, y = 70, r = 17, fill = { 140, 168, 196 }, alpha = 0.28 },
-			{ kind = "circle", x = -120, y = 112, r = 13, fill = { 140, 168, 196 }, alpha = 0.26 },
-			-- fence rails and posts, top and bottom
-			{ kind = "line", x1 = -370, y1 = 190, x2 = 370, y2 = 190, w = 1.6, color = { 150, 154, 160 }, alpha = 0.8 },
-			{ kind = "line", x1 = -370, y1 = -190, x2 = 370, y2 = -190, w = 1.6, color = { 150, 154, 160 }, alpha = 0.8 },
-			-- street lamps in the corners (glow + bulb)
-			{ kind = "circle", x = -392, y = 186, r = 18, fill = { 255, 224, 120 }, alpha = 0.14 },
-			{ kind = "circle", x = 392, y = 186, r = 18, fill = { 255, 224, 120 }, alpha = 0.14 },
-			{ kind = "circle", x = -392, y = -186, r = 18, fill = { 255, 224, 120 }, alpha = 0.14 },
-			{ kind = "circle", x = 392, y = -186, r = 18, fill = { 255, 224, 120 }, alpha = 0.14 },
-			{ kind = "circle", x = -392, y = 186, r = 5, fill = { 255, 232, 150 }, alpha = 0.95 },
-			{ kind = "circle", x = 392, y = 186, r = 5, fill = { 255, 232, 150 }, alpha = 0.95 },
-			{ kind = "circle", x = -392, y = -186, r = 5, fill = { 255, 232, 150 }, alpha = 0.95 },
-			{ kind = "circle", x = 392, y = -186, r = 5, fill = { 255, 232, 150 }, alpha = 0.95 },
-			-- graffiti blocks on the side walls (above and below the goals)
-			{ kind = "rect", x = -410, y = 115, w = 16, h = 70, fill = { 214, 86, 120 }, alpha = 0.5 },
-			{ kind = "rect", x = -410, y = -115, w = 16, h = 70, fill = { 96, 196, 206 }, alpha = 0.5 },
-			{ kind = "rect", x = 410, y = 115, w = 16, h = 70, fill = { 96, 196, 206 }, alpha = 0.5 },
-			{ kind = "rect", x = 410, y = -115, w = 16, h = 70, fill = { 244, 196, 70 }, alpha = 0.5 },
-		},
-		ambient = nil,
+		palette = function(base: any, blend: any): any
+			return { outerGrass = blend(base.outerGrass, { 150, 154, 156 }, 0.8) }
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			local wall = blend(ground, { 88, 92, 96 }, 0.55)
+			local metal = blend(ground, { 70, 78, 74 }, 0.6)
+			local tags = { blend(base.post, ground, 0.2), blend(base.blue, WHITE, 0.45), blend({ 232, 204, 120 }, ground, 0.15) }
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				table.insert(specs, { kind = "rect", x = 0, y = side * 262, w = 1600, h = 132, fill = wall, alpha = 1 })
+				table.insert(specs, { kind = "line", x1 = -800, y1 = side * 189, x2 = 800, y2 = side * 189,
+					w = 1.6, color = metal, alpha = 0.9 })
+				for x = STRIP_FROM, STRIP_TO, 40 do
+					table.insert(specs, { kind = "line", x1 = x, y1 = side * 180, x2 = x, y2 = side * 189,
+						w = 1.4, color = metal, alpha = 0.8 })
+				end
+				-- graffiti on the wall
+				local xs = side == 1 and { -300, -120, 90, 270, 420 } or { -240, -30, 170, 360, -420 }
+				for index, x in ipairs(xs) do
+					table.insert(specs, { kind = "rect", x = x, y = side * (207 + 4 * wave(index, 2.1)), w = 44, h = 15,
+						fill = tags[(index - 1) % 3 + 1], alpha = 0.8, round = true })
+					table.insert(specs, { kind = "rect", x = x + 34, y = side * 214, w = 16, h = 7,
+						fill = tags[index % 3 + 1], alpha = 0.7, round = true })
+				end
+				-- street lamps on the fence: warm glow and bulb
+				for _, x in ipairs({ -330, 0, 330 }) do
+					table.insert(specs, { kind = "circle", x = x, y = side * 190, r = 12, fill = { 255, 238, 180 }, alpha = 0.16 })
+					table.insert(specs, { kind = "circle", x = x, y = side * 190, r = 3, fill = { 255, 240, 190 }, alpha = 0.9 })
+				end
+			end
+			-- graffiti on the side walls, above and below the goals
+			for index, spot in ipairs({ { -410, 118 }, { -410, -118 }, { 410, 118 }, { 410, -118 } }) do
+				table.insert(specs, { kind = "rect", x = spot[1], y = spot[2], w = 14, h = 56, fill = tags[index % 3 + 1], alpha = 0.45 })
+			end
+			return specs
+		end,
 	},
 
-	-- Golden-olive grass, earth around, scattered leaves, tree canopies in the corners, falling leaves.
+	-- Olive-brown earth, a tree line in autumn colours along both strips, leaf litter, falling leaves.
 	otono = {
 		name = "Otoño",
 		enabled = true,
-		palette = {
-			outerGrass = { 92, 62, 38 }, grass = { 136, 134, 70 },
-			stripeA = { 146, 142, 76 }, stripeB = { 126, 124, 64 },
-			line = { 246, 236, 204 }, goal = { 56, 36, 22 }, ball = { 255, 252, 240 },
-		},
-		stripe = nil, -- the classic mowing pattern
-		teamOverrides = {
-			redBlue = { red = { 208, 60, 48 } },
-		},
-		decor = {
-			-- tree canopies in the four corners (outer strip)
-			{ kind = "circle", x = -404, y = 186, r = 26, fill = { 220, 120, 40 }, alpha = 0.55, stroke = { 120, 66, 30 }, strokeW = 1.6 },
-			{ kind = "circle", x = 404, y = 186, r = 26, fill = { 232, 176, 52 }, alpha = 0.55, stroke = { 120, 80, 30 }, strokeW = 1.6 },
-			{ kind = "circle", x = -404, y = -186, r = 26, fill = { 192, 62, 40 }, alpha = 0.55, stroke = { 100, 40, 28 }, strokeW = 1.6 },
-			{ kind = "circle", x = 404, y = -186, r = 26, fill = { 220, 120, 40 }, alpha = 0.55, stroke = { 120, 66, 30 }, strokeW = 1.6 },
-			-- scattered leaves near the edges (low opacity, away from the centre)
-			{ kind = "circle", x = -330, y = 150, r = 4, fill = { 222, 122, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = -305, y = 160, r = 3, fill = { 192, 62, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = -200, y = 158, r = 4, fill = { 232, 184, 52 }, alpha = 0.6 },
-			{ kind = "circle", x = -110, y = 150, r = 3, fill = { 222, 122, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = 90, y = 160, r = 4, fill = { 192, 62, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = 210, y = 152, r = 3, fill = { 232, 184, 52 }, alpha = 0.6 },
-			{ kind = "circle", x = 320, y = 158, r = 4, fill = { 222, 122, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = -340, y = -150, r = 4, fill = { 232, 184, 52 }, alpha = 0.6 },
-			{ kind = "circle", x = -250, y = -158, r = 3, fill = { 192, 62, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = -90, y = -152, r = 4, fill = { 222, 122, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = 130, y = -160, r = 3, fill = { 232, 184, 52 }, alpha = 0.6 },
-			{ kind = "circle", x = 260, y = -150, r = 4, fill = { 192, 62, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = 335, y = -158, r = 3, fill = { 222, 122, 40 }, alpha = 0.6 },
-			{ kind = "circle", x = -350, y = 40, r = 3, fill = { 222, 122, 40 }, alpha = 0.55 },
-			{ kind = "circle", x = 352, y = -30, r = 3, fill = { 232, 184, 52 }, alpha = 0.55 },
-		},
-		ambient = {
-			shape = "rect", count = 14,
-			colors = { { 222, 122, 40 }, { 192, 62, 40 }, { 232, 184, 52 } }, size = { 5, 8 },
-			speedX = { -6, 8 }, speedY = { -18, -10 }, sway = 14, spin = { -120, 120 }, alpha = 0.85,
-		},
-		ambientSound = nil, -- reserved: rustling leaves
+		palette = function(base: any, blend: any): any
+			return { outerGrass = blend(base.outerGrass, { 150, 118, 74 }, 0.75) }
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			local leaves = {
+				blend({ 214, 140, 66 }, ground, 0.15),
+				blend({ 206, 172, 80 }, ground, 0.15),
+				blend({ 186, 100, 70 }, ground, 0.2),
+			}
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				local index = 0
+				for x = STRIP_FROM, STRIP_TO, 30 do
+					index += 1
+					table.insert(specs, { kind = "circle", x = x + 6 * wave(index, 2.7), y = side * (207 + 5 * wave(index, 1.3)),
+						r = 15 + 5 * wave(index, 1.9), fill = leaves[(index - 1) % 3 + 1], alpha = 0.78 })
+				end
+				-- leaf litter along the edge of the ground strip
+				for litter = 1, 14 do
+					table.insert(specs, { kind = "circle", x = -400 + litter * 58 + 10 * wave(litter, 2.3),
+						y = side * (180 + 5 * wave(litter, 3.1)), r = 2.5, fill = leaves[(litter - 1) % 3 + 1], alpha = 0.6 })
+				end
+			end
+			return specs
+		end,
+		ambient = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			return {
+				shape = "rect", count = 9,
+				colors = { blend({ 214, 140, 66 }, ground, 0.15), blend({ 206, 172, 80 }, ground, 0.15),
+					blend({ 186, 100, 70 }, ground, 0.2) },
+				size = { 4, 6 }, speedX = { -6, 8 }, speedY = { -16, -9 }, sway = 12, spin = { -120, 120 }, alpha = 0.7,
+			}
+		end,
 	},
 
-	-- DISABLED (complex): medium ice so the white team stays readable, orange ball, snow banks and pines, snowfall.
+	-- DISABLED (complex). The ONLY map that touches the pitch: the classic grass blended 50% with snow
+	-- (still green, just frosted), white lines, snowy ground with banks and pines, snowfall.
 	nieve = {
 		name = "Nieve",
 		enabled = false,
-		palette = {
-			outerGrass = { 120, 150, 176 }, grass = { 176, 204, 226 },
-			stripeA = { 186, 212, 232 }, stripeB = { 168, 196, 220 },
-			line = { 72, 116, 160 }, goal = { 22, 34, 54 }, ball = { 255, 150, 38 },
-		},
-		stripe = nil,
-		teamOverrides = {
-			blackWhite = { blue = { 255, 255, 255 } },
-		},
-		decor = {
-			{ kind = "circle", x = -300, y = 190, r = 18, fill = { 246, 250, 255 }, alpha = 0.9 },
-			{ kind = "circle", x = -250, y = 192, r = 14, fill = { 246, 250, 255 }, alpha = 0.9 },
-			{ kind = "circle", x = 60, y = 190, r = 20, fill = { 246, 250, 255 }, alpha = 0.9 },
-			{ kind = "circle", x = 280, y = 192, r = 15, fill = { 246, 250, 255 }, alpha = 0.9 },
-			{ kind = "circle", x = -120, y = -190, r = 19, fill = { 246, 250, 255 }, alpha = 0.9 },
-			{ kind = "circle", x = 200, y = -192, r = 15, fill = { 246, 250, 255 }, alpha = 0.9 },
-			-- pines in the corners (dark canopy with a lighter heart)
-			{ kind = "circle", x = -404, y = 186, r = 20, fill = { 40, 84, 70 }, alpha = 0.9 },
-			{ kind = "circle", x = -404, y = 186, r = 10, fill = { 70, 120, 100 }, alpha = 0.9 },
-			{ kind = "circle", x = 404, y = -186, r = 20, fill = { 40, 84, 70 }, alpha = 0.9 },
-			{ kind = "circle", x = 404, y = -186, r = 10, fill = { 70, 120, 100 }, alpha = 0.9 },
-			-- ice cracks
-			{ kind = "line", x1 = -180, y1 = 40, x2 = -140, y2 = 10, w = 1.2, color = { 240, 248, 255 }, alpha = 0.5 },
-			{ kind = "line", x1 = 140, y1 = -60, x2 = 190, y2 = -90, w = 1.2, color = { 240, 248, 255 }, alpha = 0.5 },
-		},
-		ambient = {
-			shape = "circle", count = 26, colors = { { 255, 255, 255 } }, size = { 2, 4 },
-			speedX = { -4, 4 }, speedY = { -14, -8 }, sway = 6, alpha = 0.75,
-		},
-		ambientSound = nil, -- reserved: cold wind
+		paintsPitch = true,
+		palette = function(base: any, blend: any): any
+			local snow = { 238, 244, 248 }
+			return {
+				outerGrass = blend(base.outerGrass, snow, 0.85),
+				grass = blend(base.grass, snow, 0.5),
+				stripeA = blend(base.stripeA, snow, 0.5),
+				stripeB = blend(base.stripeB, snow, 0.5),
+				line = { 250, 253, 250 },
+			}
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			local bank = blend({ 246, 250, 252 }, ground, 0.2)
+			local pine = blend(base.grass, { 50, 86, 70 }, 0.7)
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				local index = 0
+				for x = STRIP_FROM, STRIP_TO, 34 do
+					index += 1
+					table.insert(specs, { kind = "circle", x = x + 5 * wave(index, 2.9), y = side * (205 + 6 * wave(index, 1.7)),
+						r = 15 + 5 * wave(index, 2.3), fill = bank, alpha = 0.95 })
+				end
+			end
+			-- pines with a little snow on top
+			for _, spot in ipairs({ { -340, 1 }, { -120, 1 }, { 150, 1 }, { 330, 1 }, { -260, -1 }, { -30, -1 }, { 220, -1 } }) do
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2] * 196, r = 11, fill = pine, alpha = 0.9 })
+				table.insert(specs, { kind = "circle", x = spot[1], y = spot[2] * 196, r = 5, fill = blend(pine, WHITE, 0.5), alpha = 0.9 })
+			end
+			return specs
+		end,
+		ambient = function(base: any, blend: any, palette: any): any
+			return {
+				shape = "circle", count = 20, colors = { { 255, 255, 255 } }, size = { 2, 3.5 },
+				speedX = { -4, 4 }, speedY = { -13, -8 }, sway = 6, alpha = 0.7,
+			}
+		end,
 	},
 
-	-- DISABLED (complex): ash ground with lava cracks (the stripes), amber lines, ember-orange outlines.
+	-- DISABLED (complex). Classic green pitch; dark ash ground with a row of black rocks, lava cracks and embers.
 	volcan = {
 		name = "Volcán",
 		enabled = false,
-		palette = {
-			outerGrass = { 28, 16, 16 }, grass = { 84, 76, 78 },
-			stripeA = { 250, 120, 40 }, stripeB = { 84, 76, 78 }, -- stripeB = ground: only the cracks show
-			line = { 246, 196, 120 }, goal = { 255, 110, 40 }, ball = { 255, 246, 226 },
-		},
-		stripe = { angle = -35, spacing = 45, width = 3.2 },
-		teamOverrides = {
-			redBlue = { red = { 226, 70, 92 } },
-		},
-		decor = {
-			{ kind = "circle", x = -404, y = 186, r = 22, fill = { 40, 32, 34 }, alpha = 1, stroke = { 250, 120, 40 }, strokeW = 2 },
-			{ kind = "circle", x = 404, y = -186, r = 22, fill = { 40, 32, 34 }, alpha = 1, stroke = { 250, 120, 40 }, strokeW = 2 },
-			{ kind = "circle", x = 404, y = 186, r = 16, fill = { 40, 32, 34 }, alpha = 1 },
-			{ kind = "circle", x = -404, y = -186, r = 16, fill = { 40, 32, 34 }, alpha = 1 },
-			-- lava pools in the outer strips
-			{ kind = "circle", x = -260, y = 190, r = 12, fill = { 255, 120, 40 }, alpha = 0.7 },
-			{ kind = "circle", x = 220, y = -190, r = 14, fill = { 255, 120, 40 }, alpha = 0.7 },
-			{ kind = "circle", x = 60, y = 192, r = 9, fill = { 255, 150, 60 }, alpha = 0.7 },
-		},
-		ambient = {
-			shape = "circle", count = 18, colors = { { 255, 150, 50 }, { 255, 210, 90 } }, size = { 2, 4 },
-			speedX = { -6, 6 }, speedY = { 14, 26 }, sway = 8, alpha = 0.8,
-		},
-		ambientSound = nil, -- reserved: rumble
+		palette = function(base: any, blend: any): any
+			return { outerGrass = blend(base.outerGrass, { 62, 54, 56 }, 0.85) }
+		end,
+		decor = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			local rock = blend(ground, { 40, 34, 36 }, 0.5)
+			local lava = blend({ 232, 132, 70 }, ground, 0.1)
+			local specs: { any } = {}
+			for _, side in ipairs({ 1, -1 }) do
+				local index = 0
+				for x = STRIP_FROM, STRIP_TO, 30 do
+					index += 1
+					table.insert(specs, { kind = "circle", x = x + 5 * wave(index, 2.2), y = side * (206 + 5 * wave(index, 1.5)),
+						r = 11 + 5 * wave(index, 2.1), fill = rock, alpha = 0.95 })
+					if index % 3 == 0 then
+						table.insert(specs, { kind = "line", x1 = x, y1 = side * 198, x2 = x + 16, y2 = side * 204,
+							w = 2.2, color = lava, alpha = 0.55 })
+					end
+					if index % 4 == 0 then
+						table.insert(specs, { kind = "circle", x = x, y = side * (200 + 4 * wave(index, 1.1)), r = 9, fill = lava, alpha = 0.16 })
+						table.insert(specs, { kind = "circle", x = x, y = side * (200 + 4 * wave(index, 1.1)), r = 4, fill = lava, alpha = 0.8 })
+					end
+				end
+			end
+			return specs
+		end,
+		ambient = function(base: any, blend: any, palette: any): any
+			local ground = palette.outerGrass
+			return {
+				shape = "circle", count = 10, colors = { blend({ 232, 140, 70 }, ground, 0.1), blend({ 244, 196, 100 }, ground, 0.1) },
+				size = { 2, 3 }, speedX = { -5, 5 }, speedY = { 12, 22 }, sway = 7, alpha = 0.6,
+			}
+		end,
 	},
 }
 Scene.MapThemes = MapThemes
@@ -670,36 +713,63 @@ local function clonePalette(palette: any): any
 	return copy
 end
 
--- Apply a map to a scene: palette, stripe pattern, decor, particles and team-colour corrections.
+-- Evaluates a map: its palette overrides, scenery and particles (they may be functions of the classic
+-- palette, so the colours always derive from it). Unknown ids resolve to "normal".
+function Scene.resolveMap(mapId: string?): any
+	local id = Scene.isMap(mapId) and (mapId :: string) or "normal"
+	local theme = MapThemes[id]
+	local palette = theme.palette
+	if type(palette) == "function" then
+		palette = palette(DefaultPalette, mix)
+	end
+	palette = palette or {}
+	local decor = theme.decor
+	if type(decor) == "function" then
+		decor = decor(DefaultPalette, mix, palette)
+	end
+	local ambient = theme.ambient
+	if type(ambient) == "function" then
+		ambient = ambient(DefaultPalette, mix, palette)
+	end
+	return { id = id, theme = theme, palette = palette, decor = decor or {}, ambient = ambient }
+end
+
+-- Palette keys that belong to the playing surface. Only a map with paintsPitch = true may change them.
+local PITCH_KEYS: { [string]: boolean } = { grass = true, stripeA = true, stripeB = true, line = true }
+
+-- Apply a map to a scene: the colour of the outer ring, the scenery and the particles. The pitch (grass,
+-- stripes, lines), team colours, ball and nets stay classic unless the map paints the pitch (snow).
 -- Unknown ids fall back to "normal". The first time, the scene gets its own copy of the palette
 -- (Scene.Palette is shared with menus and previews, which must keep the classic look).
 function Scene.applyMapTheme(scene: SceneData, mapId: string?)
 	assert(scene and scene.palette, "scene palette is required")
-	local id = Scene.isMap(mapId) and (mapId :: string) or "normal"
-	local theme = MapThemes[id]
+	local resolved = Scene.resolveMap(mapId)
+	local theme = resolved.theme
 	if scene.palette == Scene.Palette then
 		scene.palette = clonePalette(Scene.Palette)
 	end
 	local palette: any = scene.palette
-	local overrides = theme.palette or {}
 	for _, paletteKey in ipairs(MAP_PALETTE_KEYS) do
-		local rgb = overrides[paletteKey] or DefaultPalette[paletteKey]
+		local override = resolved.palette[paletteKey]
+		local allowed = paletteKey == "outerGrass" or (theme.paintsPitch == true and PITCH_KEYS[paletteKey] == true)
+		local rgb = (allowed and override) or DefaultPalette[paletteKey]
 		palette[paletteKey] = { rgb[1], rgb[2], rgb[3] }
 	end
 
-	local spec = theme.stripe or DEFAULT_STRIPE
+	-- The mowing pattern is classic too; only a map that paints the pitch may ask for another one.
+	local spec = (theme.paintsPitch == true and theme.stripe) or DEFAULT_STRIPE
 	scene.stripes = makeStripes(scene.grass, spec.angle, spec.spacing, spec.width)
 	scene.stripeVersion = (scene.stripeVersion or 0) + 1
 
 	scene.map = {
-		id = id,
+		id = resolved.id,
 		name = theme.name,
-		decor = theme.decor or {},
-		ambient = theme.ambient,
+		decor = resolved.decor,
+		ambient = resolved.ambient,
 		ambientSound = theme.ambientSound,
 		teamOverrides = theme.teamOverrides,
 	}
-	-- Team colours (and this map's corrections) are re-applied on top.
+	-- Team colours are re-applied on top.
 	return Scene.applyTeamTheme(scene, scene.teamTheme or "redBlue")
 end
 
