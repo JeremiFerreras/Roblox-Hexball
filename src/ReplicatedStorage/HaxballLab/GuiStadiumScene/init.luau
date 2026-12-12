@@ -621,6 +621,12 @@ for _, paletteKey in ipairs(MAP_PALETTE_KEYS) do
 	local rgb = (Scene.Palette :: any)[paletteKey]
 	DefaultPalette[paletteKey] = { rgb[1], rgb[2], rgb[3] }
 end
+-- Scenery may use the classic team colours as blend inputs, but the map palette keys
+-- deliberately exclude them so no map can replace the actual team colours.
+for _, paletteKey in ipairs({ "red", "blue" }) do
+	local rgb = (Scene.Palette :: any)[paletteKey]
+	DefaultPalette[paletteKey] = { rgb[1], rgb[2], rgb[3] }
+end
 Scene.DefaultPalette = DefaultPalette
 
 local function makeStripes(grass: Rect, angleDegrees: number, spacing: number, width: number): { Stripe }
