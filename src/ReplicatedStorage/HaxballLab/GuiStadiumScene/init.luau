@@ -468,7 +468,7 @@ local MapThemes: { [string]: any } = {
 						w = 1.4, color = metal, alpha = 0.8 })
 				end
 				-- graffiti on the wall
-				local xs = side == 1 and { -300, -120, 90, 270, 420 } or { -240, -30, 170, 360, -420 }
+				local xs: { number } = side == 1 and { -300, -120, 90, 270, 420 } or { -240, -30, 170, 360, -420 }
 				for index, x in ipairs(xs) do
 					table.insert(specs, { kind = "rect", x = x, y = side * (207 + 4 * wave(index, 2.1)), w = 44, h = 15,
 						fill = tags[(index - 1) % 3 + 1], alpha = 0.8, round = true })
@@ -718,16 +718,16 @@ end
 function Scene.resolveMap(mapId: string?): any
 	local id = Scene.isMap(mapId) and (mapId :: string) or "normal"
 	local theme = MapThemes[id]
-	local palette = theme.palette
+	local palette: any = theme.palette
 	if type(palette) == "function" then
 		palette = palette(DefaultPalette, mix)
 	end
 	palette = palette or {}
-	local decor = theme.decor
+	local decor: any = theme.decor
 	if type(decor) == "function" then
 		decor = decor(DefaultPalette, mix, palette)
 	end
-	local ambient = theme.ambient
+	local ambient: any = theme.ambient
 	if type(ambient) == "function" then
 		ambient = ambient(DefaultPalette, mix, palette)
 	end
