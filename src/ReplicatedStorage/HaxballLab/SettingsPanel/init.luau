@@ -680,7 +680,12 @@ function SettingsPanel:_stopCapture()
 		return
 	end
 	self.capture = nil
-	self.model.capturing = false
+	-- One step later, so the very key press that was just assigned cannot also trigger its new action.
+	task.defer(function()
+		if not self.capture then
+			self.model.capturing = false
+		end
+	end)
 	if capture.connection then
 		capture.connection:Disconnect()
 	end
@@ -1072,7 +1077,7 @@ function SettingsPanel:_build()
 	self:_buildPingToggle(self.scroll)
 	self:_buildVersionToggle(self.scroll)
 	self.aimArcButton = self:_buildFlagToggle(self.scroll, "aimArc", "AimArcToggle",
-		"Arco blanco que indica hacia dónde va tu disco", "Arco: SÍ", "Arco: NO", 4)
+		"Arco blanco hacia donde saldría tu tiro (cerca del balón)", "Arco: SÍ", "Arco: NO", 4)
 	self.rumbleButton = self:_buildFlagToggle(self.scroll, "rumble", "RumbleToggle",
 		"Vibración del mando al patear", "Vibrar: SÍ", "Vibrar: NO", 5)
 	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then

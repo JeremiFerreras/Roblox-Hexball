@@ -57,12 +57,15 @@ function Scenario.run(sim)
 	sim:run(0.2)
 	sim:check("controls: clicking waits for a key", button ~= nil and button.Text == "Pulsa una tecla...")
 	key("G", true)
+	key("G", false)
 	sim:run(0.2)
+	sim:check("scoreboard: the key that was just assigned does not open the panel by itself", board.Enabled == false)
 	sim:check("controls: the next key is assigned", button ~= nil and button.Text == "G", button and button.Text or "")
 	local shopRow = reveal("Control_keyboard_kick")
 	local kickButton = shopRow and shopRow:FindFirstChild("KeyButton")
 	if kickButton then sim:tap(a, kickButton) end
 	key("G", true)
+	key("G", false)
 	sim:run(0.2)
 	sim:check("controls: a key already in use swaps with its owner",
 		kickButton ~= nil and kickButton.Text == "G" and button.Text == "X", kickButton and (kickButton.Text .. "/" .. button.Text) or "")
@@ -77,6 +80,24 @@ function Scenario.run(sim)
 	sim:check("controls: the new key opens the panel", board.Enabled == true)
 	key("X", false)
 	sim:run(0.2)
+
+	-- Aim arc: absent while the ball is far, present once the bots bring the ball near the local disc.
+	local function arcVisible()
+		local line = sim:findGui(a, "AimArc1")
+		return line ~= nil and line.Visible == true
+	end
+	sim:run(1)
+	sim:check("scoreboard: it is closed again once the key is released", board.Enabled == false)
+	local seen = false
+	for _ = 1, 120 do
+		sim:run(0.5)
+		if arcVisible() then
+			seen = true
+			sim:screenshot(a, "03-arco")
+			break
+		end
+	end
+	sim:check("aim arc: it shows up when the ball gets within kick reach", seen)
 end
 
 return Scenario

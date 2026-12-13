@@ -429,7 +429,7 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         local assistMarkB = makeLine(ui, frame, "RecoveryMarkB", ui.color(188, 199, 163), 25)
         assistMarkA.BackgroundTransparency = 0.42
         assistMarkB.BackgroundTransparency = 0.42
-        -- White arc on the side the disc is heading (only ever shown for the local player).
+        -- White arc on the side of the ball when it is within kick reach (only ever shown for the local player).
         local arcLines = {}
         for index = 1, ARC_SEGMENTS do
             arcLines[index] = makeLine(ui, frame, "AimArc" .. index, ui.color(255, 255, 255), 25)
@@ -888,38 +888,25 @@ function Renderer:setZoom(zoom)
     self.zoomFactor = type(zoom) == "number" and zoom == zoom and math.clamp(zoom, 0.5, 3) or nil
 end
 
--- Heading of a disc from its recent movement: a unit vector in world axes, or nil before it has ever moved.
--- It eases towards the new direction (so a jittery pad does not make the arc shake), holds the last heading
--- while the disc stands still, and forgets it after a teleport (kickoff, respawn). Pure; `token` only carries
--- the memory (lastX, lastY, headingX, headingY).
-local HEADING_MIN_STEP = 0.15
-local HEADING_TELEPORT = 60
-local HEADING_EASE = 0.4
-function Renderer.updateHeading(token, x, y)
-    local lastX, lastY = token.lastX, token.lastY
-    token.lastX, token.lastY = x, y
-    if lastX == nil then
-        return token.headingX, token.headingY
-    end
-    local dx, dy = x - lastX, y - lastY
+-- Where a kick would send the ball: the line from your disc to the ball (that is what the physics uses; see
+-- applyInputAndKick). Returns a unit vector in world axes and "ready" when the ball is inside the kick range
+-- or "near" when it is about to be, or nil when it is too far for the arc to mean anything. Pure.
+-- The range matches PhysicsCore2D's kickRangeExtra (4); "near" lights the arc a little before the touch.
+local KICK_READY_GAP = 4
+local KICK_NEAR_GAP = 14
+function Renderer.kickAim(actorX, actorY, actorRadius, ballX, ballY, ballRadius)
+    local dx, dy = ballX - actorX, ballY - actorY
     local distance = math.sqrt(dx * dx + dy * dy)
-    if distance > HEADING_TELEPORT then
-        token.headingX, token.headingY = nil, nil
-        return nil, nil
+    if distance ~= distance or distance < 1e-6 then
+        return nil
     end
-    if distance >= HEADING_MIN_STEP then
-        local ux, uy = dx / distance, dy / distance
-        local hx, hy = token.headingX, token.headingY
-        if hx ~= nil then
-            local nx, ny = hx + (ux - hx) * HEADING_EASE, hy + (uy - hy) * HEADING_EASE
-            local length = math.sqrt(nx * nx + ny * ny)
-            if length > 1e-3 then
-                ux, uy = nx / length, ny / length
-            end
-        end
-        token.headingX, token.headingY = ux, uy
+    local gap = distance - (actorRadius or 15) - (ballRadius or 10)
+    if gap < KICK_READY_GAP then
+        return dx / distance, dy / distance, "ready"
+    elseif gap < KICK_NEAR_GAP then
+        return dx / distance, dy / distance, "near"
     end
-    return token.headingX, token.headingY
+    return nil
 end
 
 function Renderer:render(frame, focus)
@@ -984,8 +971,7 @@ function Renderer:render(frame, focus)
             for _, line in ipairs(token.arcLines) do
                 line.Visible = false
             end
-            token.lastX, token.headingX, token.headingY = nil, nil, nil
-        end
+                    end
         if visible then
             local px, py = self.sceneApi.toViewport(actor.x, actor.y, layout, camera)
             local diameter = math.max(8, (actor.radius or 15) * 2 * layout.scale)
@@ -1061,10 +1047,14 @@ function Renderer:render(frame, focus)
             else
                 markA.Visible, markB.Visible = false, false
             end
-            -- Aim arc: where the local disc is heading, as a thin white arc just outside it.
+            -- Aim arc: only when the ball is within reach, pointing where a kick would send it (disc to ball).
             local arcLines = token.arcLines
-            local hx, hy = Renderer.updateHeading(token, actor.x, actor.y)
-            if actor.isYou == true and self.aimArc ~= false and hx ~= nil then
+            local hx, hy, aimState
+            local aimBall = frame.ball
+            if actor.isYou == true and self.aimArc ~= false and aimBall ~= nil and aimBall.visible ~= false then
+                hx, hy, aimState = Renderer.kickAim(actor.x, actor.y, actor.radius, aimBall.x, aimBall.y, aimBall.radius)
+            end
+            if hx ~= nil then
                 local tipX, tipY = self.sceneApi.toViewport(actor.x + hx * 20, actor.y + hy * 20, layout, camera)
                 local sx, sy = tipX - px, tipY - py
                 local length = math.sqrt(sx * sx + sy * sy)
@@ -1074,6 +1064,12 @@ function Renderer:render(frame, focus)
                     local radius = diameter * 0.5 + math.max(3, diameter * 0.18)
                     local thickness = math.max(2, diameter * 0.085)
                     local previousX, previousY
+                    local transparency = aimState == "ready" and 0.1 or 0.6
+                    for index = 1, ARC_SEGMENTS do
+                        if arcLines[index].BackgroundTransparency ~= transparency then
+                            arcLines[index].BackgroundTransparency = transparency
+                        end
+                    end
                     for index = 0, ARC_SEGMENTS do
                         local angle = centre - ARC_HALF_ANGLE + (2 * ARC_HALF_ANGLE) * (index / ARC_SEGMENTS)
                         local pointX, pointY = cx + math.cos(angle) * radius, cy + math.sin(angle) * radius
