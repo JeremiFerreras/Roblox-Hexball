@@ -2856,10 +2856,15 @@ pred.draw = function(now, dt, move, kick, poses)
 		gate:reset()
 		return nil
 	end
+	-- Two different leads. The input lead is the true round trip: the server applies the input sent at client
+	-- time t to the tick est(t) + RTT, so the forecast must replay inputs on exactly that clock or it
+	-- drifts from the server whenever the ping is high. The display lead is how far ahead the disc is drawn,
+	-- and it is capped (pred.maxLead): further ahead means a bigger gap to everything on the shared timeline.
 	local override = lab:GetAttribute("PredictionLeadSeconds")
-	local lead = math.clamp(type(override) == "number" and override or (netInput:rttSeconds() or 0), 0, pred.maxLead)
+	local inputLead = math.clamp(type(override) == "number" and override or (netInput:rttSeconds() or 0), 0, 0.4)
+	local lead = math.min(inputLead, pred.maxLead)
 	local estimatedTick = presentation:estimatedTick(now)
-	model:setTiming(estimatedTick and presentation.offset or nil, lead)
+	model:setTiming(estimatedTick and presentation.offset or nil, inputLead)
 	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
 	if not actor then
 		gate:reset()
@@ -2889,8 +2894,15 @@ pred.draw = function(now, dt, move, kick, poses)
 	end
 	ballEntry.x, ballEntry.y, ballEntry.radius = poses.ball.x, poses.ball.y, latest.ball.radius or 10
 
+	-- The forecast error is only measured when a state arrives. If the stream stalls the last measurement says
+	-- nothing about the present, and the forecast would keep running ahead of a frozen world (up to half a
+	-- second), so a state older than 0.2 s counts as an unusable forecast: the disc returns to the shared timeline.
+	local errorUnits = model.correction
+	if now - lastAuthorityAt > 0.2 then
+		errorUnits = math.huge
+	end
 	local x, y, weight =
-		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, model.correction, dt)
+		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, errorUnits, dt)
 	pred.weight = weight
 	return x, y
 end
