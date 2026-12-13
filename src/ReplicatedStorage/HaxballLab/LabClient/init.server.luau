@@ -449,6 +449,20 @@ local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
 local PlayStyles = require(lab:WaitForChild("PlayStyles"))
 local styleState = require(lab:WaitForChild("StyleState")).new()
 local StyleIcons = require(lab:WaitForChild("StyleIcons"))
+-- Prediction of the player's own disc. Everything else (ball, other discs) stays on the shared interpolated
+-- timeline, and PredictionGate decides each frame how much of the prediction may be drawn. One table because
+-- this script is close to Luau's limit of 200 local variables. PredictionEnabled = false turns it all off.
+local pred = {
+	options = {
+		styleOf = function()
+			return styleState.known and styleState.equipped or nil
+		end,
+	},
+	gate = require(lab:WaitForChild("PredictionGate")).new(),
+	others = {},
+	maxLead = 0.15,
+}
+pred.model = NetPrediction.new(pred.options)
 -- Goal replay state lives in one table: this script is close to Luau's limit of 200 local variables.
 local replay = { director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
 replay.recorder = replay.director.newRecorder()
@@ -1947,6 +1961,16 @@ local function acceptSnapshot(s)
 			table.clear(delayedInputQueue)
 			resetInputs(s.matchId, s.round, s.players[slot].ack or 0)
 		end
+		if unique or ownSlot ~= slot then
+			pred.model:restore(s, slot)
+			if pred.model.correctionSample then
+				networkMetrics:add("playerCorrection", pred.model.correction)
+				networkMetrics:add("ballCorrection", pred.model.ballCorrection)
+				if pred.model.correction > 0.01 then
+					networkMetrics:count("playerCorrections")
+				end
+			end
+		end
 	elseif netInput.matchId then
 		table.clear(delayedInputQueue)
 		resetInputs(nil, nil, 0)
@@ -2352,7 +2376,10 @@ local function onKickEdge(kick)
 		return
 	end
 	local move = readMove()
-	sendCoreInput(move, kick, os.clock())
+	local command = sendCoreInput(move, kick, os.clock())
+	if command then
+		pred.model:recordKickEdge(command.mask)
+	end
 end
 
 -- Wrapped in a block: the client script is close to Luau's limit of 200 local variables.
@@ -2710,6 +2737,8 @@ roomClient.resetStream = function()
 	lastSentX, lastSentY, lastSentKick = nil, nil, nil
 	resetInputs(nil, nil, 0)
 	presentation = SnapshotBuffer.new()
+	pred.model = NetPrediction.new(pred.options)
+	pred.gate:reset()
 	cameraFocus = nil
 end
 
@@ -2810,6 +2839,60 @@ roomClient.openPitch = function(roomId, name)
 		end
 		roomClient.bar:show(name)
 	end)
+end
+
+-- Where to draw the player's own disc this frame, or nil to draw it on the shared timeline like everyone else.
+-- The forecast runs ahead of the server by about the round trip (capped by pred.maxLead); the ball and the other
+-- discs are drawn from `poses` (buffered, interpolated). PredictionGate keeps the two timelines from ever being
+-- shown overlapping or in disagreement, so the ball and the opponents never come from the forecast.
+pred.draw = function(now, dt, move, kick, poses)
+	local model, gate = pred.model, pred.gate
+	local own, ownDisc = poses.players[ownSlot], latest.players[ownSlot]
+	if
+		lab:GetAttribute("PredictionEnabled") == false
+		or not (latest.coreMode and own and ownDisc)
+		or latest.matchPhase ~= "playing"
+	then
+		gate:reset()
+		return nil
+	end
+	local override = lab:GetAttribute("PredictionLeadSeconds")
+	local lead = math.clamp(type(override) == "number" and override or (netInput:rttSeconds() or 0), 0, pred.maxLead)
+	local estimatedTick = presentation:estimatedTick(now)
+	model:setTiming(estimatedTick and presentation.offset or nil, lead)
+	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
+	if not actor then
+		gate:reset()
+		return nil
+	end
+	local drawn = model:visual(actor, ball, dt)
+
+	-- What the shared timeline shows around the disc: the ball and every other occupied disc.
+	local others, count = pred.others, 0
+	for slot, disc in ipairs(latest.players) do
+		local pose = poses.players[slot]
+		if slot ~= ownSlot and disc.ownerUserId ~= nil and pose then
+			count += 1
+			local entry = others[count]
+			if not entry then
+				entry = { x = 0, y = 0, radius = 15 }
+				others[count] = entry
+			end
+			entry.x, entry.y, entry.radius = pose.x, pose.y, disc.radius or 15
+		end
+	end
+	count += 1
+	local ballEntry = others[count]
+	if not ballEntry then
+		ballEntry = { x = 0, y = 0, radius = 10 }
+		others[count] = ballEntry
+	end
+	ballEntry.x, ballEntry.y, ballEntry.radius = poses.ball.x, poses.ball.y, latest.ball.radius or 10
+
+	local x, y, weight =
+		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, model.correction, dt)
+	pred.weight = weight
+	return x, y
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -2945,8 +3028,12 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
+	local ownX, ownY
 	if replayPoses then
 		poses = replayPoses
+		pred.gate:reset()
+	elseif ownSlot then
+		ownX, ownY = pred.draw(now, dt, move, kick, poses)
 	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
@@ -2970,7 +3057,7 @@ RunService.RenderStepped:Connect(function(dt)
 			lab:GetAttribute("ServerStepMsMax") or 0, lab:GetAttribute("ServerBeatMsMax") or 0)
 		frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 		diagnostics.prediction.Text = string.format(
-			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | saltos %d | input delay %d ms",
+			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | saltos %d | input delay %d ms\nprediction %.0f%% drawn | error p95 %s units",
 			(netInput:rttSeconds() or rtt) * 1000,
 			snapshotAge * 1000,
 			report.samples.ackMs.p95 and string.format("%.0f", report.samples.ackMs.p95) or "--",
@@ -2980,7 +3067,9 @@ RunService.RenderStepped:Connect(function(dt)
 			status and status.delayMs or 0,
 			status and status.underflows or 0,
 			status and status.clockSteps or 0,
-			syntheticInputDelayMs
+			syntheticInputDelayMs,
+			(pred.weight or 0) * 100,
+			report.samples.playerCorrection.p95 and string.format("%.2f", report.samples.playerCorrection.p95) or "--"
 		) .. frameLine
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
@@ -2995,6 +3084,9 @@ RunService.RenderStepped:Connect(function(dt)
 			if occupied then
 				local remotePose = poses.players[slot] or disc
 				local px, py = remotePose.x, remotePose.y
+				if ownX and slot == ownSlot then
+					px, py = ownX, ownY
+				end
 				local actor = playerActorRecords[slot]
 				if not actor then
 					actor = {}
