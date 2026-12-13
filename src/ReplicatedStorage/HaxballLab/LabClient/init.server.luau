@@ -1962,14 +1962,10 @@ local function acceptSnapshot(s)
 			resetInputs(s.matchId, s.round, s.players[slot].ack or 0)
 		end
 		if unique or ownSlot ~= slot then
-			pred.model:restore(s, slot)
-			if pred.model.correctionSample then
-				networkMetrics:add("playerCorrection", pred.model.correction)
-				networkMetrics:add("ballCorrection", pred.model.ballCorrection)
-				if pred.model.correction > 0.01 then
-					networkMetrics:count("playerCorrections")
-				end
-			end
+			-- A restore rebuilds the forecast from this state, so restoring from every state of a burst
+			-- (the network delivers two or three per frame) only to throw the first ones away is wasted
+			-- CPU. Keep the newest and restore once, before the next forecast is drawn.
+			pred.pendingState, pred.pendingSlot = s, slot
 		end
 	elseif netInput.matchId then
 		table.clear(delayedInputQueue)
@@ -2738,6 +2734,7 @@ roomClient.resetStream = function()
 	resetInputs(nil, nil, 0)
 	presentation = SnapshotBuffer.new()
 	pred.model = NetPrediction.new(pred.options)
+	pred.pendingState, pred.pendingSlot = nil, nil
 	pred.gate:reset()
 	cameraFocus = nil
 end
@@ -2845,7 +2842,25 @@ end
 -- The forecast runs ahead of the server by about the round trip (capped by pred.maxLead); the ball and the other
 -- discs are drawn from `poses` (buffered, interpolated). PredictionGate keeps the two timelines from ever being
 -- shown overlapping or in disagreement, so the ball and the opponents never come from the forecast.
+pred.flush = function()
+	local s, slot = pred.pendingState, pred.pendingSlot
+	if not s then
+		return
+	end
+	pred.pendingState, pred.pendingSlot = nil, nil
+	local model = pred.model
+	model:restore(s, slot)
+	if model.correctionSample then
+		networkMetrics:add("playerCorrection", model.correction)
+		networkMetrics:add("ballCorrection", model.ballCorrection)
+		if model.correction > 0.01 then
+			networkMetrics:count("playerCorrections")
+		end
+	end
+end
+
 pred.draw = function(now, dt, move, kick, poses)
+	pred.flush()
 	local model, gate = pred.model, pred.gate
 	local own, ownDisc = poses.players[ownSlot], latest.players[ownSlot]
 	if
