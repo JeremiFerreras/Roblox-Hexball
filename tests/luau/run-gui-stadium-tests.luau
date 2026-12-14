@@ -753,8 +753,10 @@ boundedStart.ball.x, boundedStart.ball.vx = 0, -3
 local boundedEnd = presentationState(2)
 boundedEnd.ball.x, boundedEnd.ball.vx = 2, 3
 local bounded = sampleBufferedMidpoint(boundedPresentation, boundedStart, boundedEnd)
+-- A reversal is drawn as the two straight legs it really was (out to the turn, back), which can pass the
+-- endpoints by at most the excursion bound (a quarter of speed * duration = 1.5 here); never a spline loop.
 check("collision-direction changes cannot create large spline overshoot",
-    bounded ~= nil and bounded.ball.x >= 0 and bounded.ball.x <= 2)
+    bounded ~= nil and bounded.ball.x >= -1.5 and bounded.ball.x <= 3.5)
 
 local kickoffPresentation = SnapshotBuffer.new()
 local kickoffStart = presentationState(0, "kickoff")

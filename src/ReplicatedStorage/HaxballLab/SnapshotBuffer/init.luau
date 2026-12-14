@@ -24,6 +24,8 @@ local SHIFT_PACKETS = 12
 local SHIFT_MIN_TICKS = 2.5
 local SHIFT_SPREAD_TICKS = 3
 local EPSILON = 1e-6
+-- Below this speed (units per tick) an opposite sign of velocity is noise, not a bounce or a kick.
+local TURN_MIN_SPEED = 0.75
 
 local function pose(d)
     d = d or {}
@@ -225,6 +227,27 @@ end
 
 -- Cubic Hermite interpolation with velocity tangents measured in logical units per game tick.
 -- Tangents are limited per axis to avoid large visual overshoot around collisions.
+-- A velocity that reverses between two states means a bounce or a kick happened in between. A spline would round
+-- the corner off (the ball is drawn short of the wall, or curves back early); the real path is two straight legs:
+-- out at v0 to the turning point, back at v1. The turn tick follows from both endpoints, with no wall position
+-- needed. Returns nil whenever the figures do not describe a clean turn, and the caller keeps the spline.
+local function turnAxis(p0, p1, v0, v1, alpha, duration)
+    local s0, s1 = math.abs(v0), math.abs(v1)
+    if s0 < TURN_MIN_SPEED or s1 < TURN_MIN_SPEED or v0 * v1 >= 0 then
+        return nil
+    end
+    local sign = v0 > 0 and 1 or -1
+    local turnAt = ((p1 - p0) * sign + s1 * duration) / (s0 + s1)
+    if turnAt ~= turnAt or turnAt < 0 or turnAt > duration then
+        return nil
+    end
+    local t = alpha * duration
+    if t <= turnAt then
+        return p0 + sign * s0 * t
+    end
+    return p1 + sign * s1 * (duration - t)
+end
+
 local function hermiteAxis(p0, p1, v0, v1, alpha, duration)
     local delta = p1 - p0
     local tangent0 = v0 * duration
@@ -265,6 +288,11 @@ local function hermiteAxis(p0, p1, v0, v1, alpha, duration)
     local excursion = math.max(math.abs(v0), math.abs(v1)) * duration * 0.25
     local low = math.min(p0, p1) - excursion
     local high = math.max(p0, p1) + excursion
+    local turned = turnAxis(p0, p1, v0, v1, alpha, duration)
+    if turned then
+        -- Same bound as the spline: a clean turn may overshoot the endpoints by the excursion, no more.
+        return math.clamp(turned, low, high)
+    end
     return math.clamp(value, low, high)
 end
 
