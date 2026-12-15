@@ -44,6 +44,7 @@ def main():
         run("analyze " + path.split("/")[-2], ["luau-analyze", path], failed)
     run("sealed showcase physics", [sys.executable, "tools/showcase_seal.py"], failed)
     run("source checks", [sys.executable, "tools/source_checks.py"], failed)
+    run("simulator Python regressions", [sys.executable, "-m", "unittest", "discover", "-s", "sim/tests"], failed)
     suites = sorted((ROOT / "tests/luau").glob("run-*.luau"))
     for suite in suites:
         run(suite.name, ["luau", suite.relative_to(ROOT).as_posix()], failed)
