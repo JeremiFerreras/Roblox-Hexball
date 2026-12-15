@@ -1204,14 +1204,14 @@ do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
-    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(236, guiInset.Y + top))
+    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(238, guiInset.Y + top))
     -- On a narrow (portrait) screen the scoreboard and timer fill the middle, so the gear goes to the right corner.
     local function placeGear()
         local width = matchHud.AbsoluteSize.X
         if width > 0 and width < 520 then
             gear.Position = UDim2.new(1, -52, 0, guiInset.Y + top)
         else
-            gear.Position = UDim2.fromOffset(236, guiInset.Y + top)
+            gear.Position = UDim2.fromOffset(238, guiInset.Y + top)
         end
     end
     matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGear)
@@ -1615,7 +1615,7 @@ end
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
 leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset)
-leaveButton.Size = UDim2.fromOffset(38, 34)
+leaveButton.Size = UDim2.fromOffset(44, 44)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
 leaveButton.BorderSizePixel = 0
@@ -1626,7 +1626,7 @@ leaveButton.Visible = false
 leaveButton.ZIndex = 30
 leaveButton.Parent = matchHud
 UiFeedback.bind(leaveButton, "tap")
-Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(0, 9)
+Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(1, 0)
 local leaveButtonStroke = Instance.new("UIStroke")
 leaveButtonStroke.Color = Color3.fromRGB(157, 181, 139)
 leaveButtonStroke.Transparency = 0.62
@@ -1635,8 +1635,8 @@ leaveButtonStroke.Parent = leaveButton
 
 local leaveKeycap = Instance.new("TextLabel")
 leaveKeycap.Name = "KeyHint"
-leaveKeycap.Position = UDim2.fromOffset(6, 6)
-leaveKeycap.Size = UDim2.fromOffset(22, 22)
+leaveKeycap.Position = UDim2.fromOffset(11, 4)
+leaveKeycap.Size = UDim2.fromOffset(22, 20)
 leaveKeycap.BackgroundColor3 = Color3.fromRGB(238, 232, 210)
 leaveKeycap.BorderSizePixel = 0
 leaveKeycap.Font = Enum.Font.GothamBlack
@@ -1649,12 +1649,13 @@ Instance.new("UICorner", leaveKeycap).CornerRadius = UDim.new(0, 6)
 
 local leaveButtonLabel = Instance.new("TextLabel")
 leaveButtonLabel.Name = "Label"
-leaveButtonLabel.Position = UDim2.fromOffset(34, 0)
-leaveButtonLabel.Size = UDim2.fromOffset(48, 34)
+leaveButtonLabel.Position = UDim2.new(0, 0, 0, 27)
+leaveButtonLabel.Size = UDim2.new(1, 0, 0, 12)
 leaveButtonLabel.BackgroundTransparency = 1
 leaveButtonLabel.Font = Enum.Font.GothamBold
 leaveButtonLabel.Text = "SALIR"
-leaveButtonLabel.TextSize = 10
+leaveButtonLabel.TextSize = 8
+leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
 leaveButtonLabel.TextColor3 = Color3.fromRGB(222, 231, 214)
 leaveButtonLabel.TextTransparency = 1
 leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -1787,8 +1788,8 @@ end
 local styleBadge = Instance.new("TextLabel")
 styleBadge.Name = "OwnPlayStyle"
 styleBadge.AnchorPoint = Vector2.new(0, 0)
-styleBadge.Position = UDim2.fromOffset(leaveRowX() + 6, leaveTopInset + 42)
-styleBadge.Size = UDim2.fromOffset(28, 28)
+styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
+styleBadge.Size = UDim2.fromOffset(44, 44)
 styleBadge.BackgroundTransparency = 0.35
 styleBadge.BorderSizePixel = 0
 styleBadge.Font = Enum.Font.GothamBlack
@@ -1798,7 +1799,8 @@ styleBadge.TextTransparency = 0.12
 styleBadge.Visible = false
 styleBadge.ZIndex = 5
 styleBadge.Parent = matchHud
-Instance.new("UICorner", styleBadge).CornerRadius = UDim.new(0, 7)
+local styleBadgeCorner = Instance.new("UICorner", styleBadge)
+styleBadgeCorner.CornerRadius = UDim.new(1, 0)
 local function refreshStyleBadge()
     local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
     styleBadge.Text = ""
@@ -1832,23 +1834,66 @@ local function clearLeaveControl()
     leaveAcceptButton.Text = "SALIR"
 end
 
-matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+local function layoutMatchHudControls()
+    local width = matchHud.AbsoluteSize.X
+    local narrow = width > 0 and width < 520
     local x = leaveRowX()
+
+    -- Desktop: three equal 44px controls with 10px gutters, all on one baseline.
+    -- Narrow screens retain the previous split layout: leave/style left, gear right.
+    if narrow then
+        leaveButton.Size = UDim2.fromOffset(38, 34)
+        leaveKeycap.Position = UDim2.fromOffset(6, 6)
+        leaveKeycap.Size = UDim2.fromOffset(22, 22)
+        leaveButtonLabel.Position = UDim2.fromOffset(34, 0)
+        leaveButtonLabel.Size = UDim2.fromOffset(48, 34)
+        leaveButtonLabel.TextSize = 10
+        leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
+        leaveButtonLabel.TextTransparency = 1
+        leaveButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 9)
+        styleBadge.Size = UDim2.fromOffset(28, 28)
+        styleBadge.Position = UDim2.fromOffset(x + 6, leaveTopInset + 42)
+        styleBadgeCorner.CornerRadius = UDim.new(0, 7)
+    else
+        leaveButton.Size = UDim2.fromOffset(44, 44)
+        leaveKeycap.Position = UDim2.fromOffset(11, 4)
+        leaveKeycap.Size = UDim2.fromOffset(22, 20)
+        leaveButtonLabel.Position = UDim2.new(0, 0, 0, 27)
+        leaveButtonLabel.Size = UDim2.new(1, 0, 0, 12)
+        leaveButtonLabel.TextSize = 8
+        leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
+        leaveButtonLabel.TextTransparency = 0.12
+        leaveButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+        styleBadge.Size = UDim2.fromOffset(44, 44)
+        styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
+        styleBadgeCorner.CornerRadius = UDim.new(1, 0)
+    end
+
     leaveButton.Position = UDim2.fromOffset(x, leaveTopInset)
     if leaveConfirm.Visible then
         leaveConfirm.Position = UDim2.fromOffset(x, leaveTopInset + 40)
     end
-    -- The badge is a sibling of the button, so keep it attached on live resizes too.
-    styleBadge.Position = UDim2.fromOffset(x + 6, leaveTopInset + 42)
-end)
+end
+layoutMatchHudControls()
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutMatchHudControls)
 leaveButton.Activated:Connect(openLeaveConfirmation)
 leaveButton.MouseEnter:Connect(function()
-    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
-    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    if matchHud.AbsoluteSize.X > 0 and matchHud.AbsoluteSize.X < 520 then
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    else
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(46, 46) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    end
 end)
 leaveButton.MouseLeave:Connect(function()
-    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
-    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    if matchHud.AbsoluteSize.X > 0 and matchHud.AbsoluteSize.X < 520 then
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    else
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(44, 44) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0.12 }, Enum.EasingStyle.Quint)
+    end
 end)
 leaveCancelButton.Activated:Connect(function()
     if not leaveRequestPending then hideLeaveConfirmation(false) end
