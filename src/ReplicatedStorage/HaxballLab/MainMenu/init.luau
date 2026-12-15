@@ -364,9 +364,8 @@ function MainMenu:_buildHubHome()
 	self:_layoutHubHeader(false)
 end
 
--- Wallet, shop and settings share one clean top-right row on wide screens. Their heights and gaps
--- match; the widths step down evenly so the cluster reads as a deliberate toolbar, not a triangle.
--- Portrait keeps the established two-row layout below Roblox's top bar.
+-- Wallet, shop and settings sit together at the top right with fixed sizes, so their words fit and never
+-- spill over each other. An upright phone moves them below Roblox's top bar, the wallet on its own line.
 function MainMenu:_layoutHubHeader(portrait)
 	local function pin(item, right, top, width, height)
 		if item then
@@ -375,17 +374,13 @@ function MainMenu:_layoutHubHeader(portrait)
 			item.Size = UDim2.fromOffset(width, height)
 		end
 	end
+	local top = portrait and 66 or 22
+	pin(self.settingsButton, 24, top, 170, 42)
+	pin(self.shopButton, 206, top, 126, 42)
 	if portrait then
-		local top = 66
-		pin(self.settingsButton, 24, top, 170, 42)
-		pin(self.shopButton, 206, top, 126, 42)
 		pin(self.lobbyMoney, 24, top + 48, 110, 28)
 	else
-		local top = 22
-		-- Settings 140 px, Shop 126 px, Wallet 112 px; 12 px gutters and one shared baseline.
-		pin(self.settingsButton, 24, top, 140, 42)
-		pin(self.shopButton, 176, top, 126, 42)
-		pin(self.lobbyMoney, 314, top, 112, 42)
+		pin(self.lobbyMoney, 344, top + 6, 100, 30)
 	end
 end
 
