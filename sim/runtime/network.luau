@@ -138,9 +138,12 @@ function Network:copy(value, receiver, label, seen)
 	return out
 end
 
-local function arrival(self, link, direction, reliable)
+function Network:arrival(link, direction, reliable)
 	local now = self.sim.scheduler.now
-	local at = now + link.delay + link.jitter * self.random:NextNumber()
+	-- Jitter is symmetric around the configured one-way latency.
+	-- Clamp only the final delay so it can never arrive before the send time.
+	local offset = (self.random:NextNumber() * 2 - 1) * link.jitter
+	local at = now + math.max(0, link.delay + offset)
 	if reliable then
 		if self.random:NextNumber() < link.loss then
 			at = at + 2 * link.delay + 0.05 -- retransmission
@@ -205,7 +208,7 @@ function Network:send(client, direction, remote, args)
 	for i = 1, args.n do
 		copied[i] = self:copy(args[i], receiver, name)
 	end
-	self:push(arrival(self, link, direction, reliable), function()
+	self:push(self:arrival(link, direction, reliable), function()
 		if client.closed then
 			return
 		end
@@ -248,7 +251,7 @@ function Network:replicateAttribute(path, name, value)
 	-- addresses and would hand out the seeded jitter differently on every run of the same commit.
 	for _, client in ipairs(self.order) do
 		local link = self.links[client]
-		local at = arrival(self, link, "down", true)
+		local at = self:arrival(link, "down", true)
 		self:push(at, function()
 			local target = not client.closed and client.paths[path]
 			if target then
