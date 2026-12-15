@@ -1,9 +1,8 @@
--- Prediction of the player's own disc under pressure: eight people with pings from 20 to 300 ms, seven different
+-- Whole-world prediction under pressure: eight people with pings from 20 to 300 ms, seven different
 -- play styles (the server applies them; each client only knows its own), and one client that is told the WRONG
--- style on purpose. The harness measures, per client, how far the forecast is from what the server then does,
--- what is actually drawn, whether the drawn disc ever overlaps something the shared timeline does not, how much
--- the offset moves from frame to frame, and what the forecast costs in CPU.
-local Scenario = { title = "Predicción: 8 jugadores, pings de 20 a 300 ms, estilos distintos y un estilo mal conocido" }
+-- style on purpose. The harness measures local prediction safety and verifies that every client gets finite poses
+-- for all seven remote discs from the same predicted physics timeline.
+local Scenario = { title = "Predicción del mundo completo: 8 jugadores, pings de 20 a 300 ms y estilos distintos" }
 
 local PLAYERS = {
 	-- name, one-way delay ms, jitter ms, loss, server style, style the client believes (nil = the real one)
@@ -88,6 +87,17 @@ function Scenario.run(sim)
 	lab:SetAttribute("PredictionEnabled", true)
 	sim:run(10)
 	sim:check("prediction: and turning it back on resumes it", #clients[1].pred.frames > before)
+	local allRemotePredicted, remoteDetails = true, {}
+	for index, client in ipairs(clients) do
+		local pred = client.pred or {}
+		local complete = (pred.remoteFrames or 0) > 0 and (pred.remoteSlots or 0) >= 7
+			and (pred.invalidRemoteFrames or 0) == 0
+		allRemotePredicted = allRemotePredicted and complete
+		remoteDetails[#remoteDetails + 1] = string.format("%s:%d/%d", client.name,
+			pred.remoteSlots or 0, pred.remoteFrames or 0)
+	end
+	sim:check("prediction: every client forecasts seven finite remote disc poses",
+		allRemotePredicted, table.concat(remoteDetails, ", "))
 	sim:check("physics: the match advances", sim.stats.kicks > 0)
 end
 
