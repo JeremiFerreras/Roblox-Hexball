@@ -10,6 +10,7 @@
 -- and SimpleSoccerCosmetic from the local player.
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
@@ -52,6 +53,9 @@ local function create(className, parent, properties)
 	end
 	if (object:IsA("GuiButton") or object:IsA("TextBox")) and (not properties or properties.Selectable == nil) then
 		object.Selectable = true
+	end
+	if object:IsA("GuiButton") then
+		UiFeedback.bind(object, "tap")
 	end
 	object.Parent = parent
 	return object
@@ -167,6 +171,7 @@ function Panel:button(parent, options)
 		ZIndex = options.ZIndex or 6,
 	})
 	round(button, 12)
+	UiFeedback.bind(button, "open")
 	stroke(button, Color.green, 2.2)
 	local scale = create("UIScale", button, { Scale = 1 })
 	local text = label(button, "Label", "Tienda", 17, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
