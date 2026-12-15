@@ -12,6 +12,31 @@ local sim = Harness.new({ sources = {}, tree = {} }, { seed = 17 })
 local system, world = sim.system, sim.server
 local workspace = world.service("Workspace")
 
+-- Properties whose Roblox default is nil still have strict runtime types.
+local camera = system.create(world, "Camera", "TypedCamera")
+local okCameraString = pcall(function() workspace.CurrentCamera = "not a Camera" end)
+check("nil-default references reject non-instance values", not okCameraString)
+workspace.CurrentCamera = camera
+check("nil-default references accept the required instance class", workspace.CurrentCamera == camera)
+local wrongCameraClass = system.create(world, "Folder", "NotCamera")
+local okWrongCamera = pcall(function() workspace.CurrentCamera = wrongCameraClass end)
+check("nil-default references reject the wrong instance class", not okWrongCamera)
+
+local cameraCFrame = pcall(function() camera.CFrame = "not a CFrame" end)
+check("nil-default datatype properties reject strings", not cameraCFrame)
+local bindable = system.create(world, "BindableFunction", "TypedBindable")
+local badCallback = pcall(function() bindable.OnInvoke = "not a function" end)
+check("nil-default callback properties reject non-functions", not badCallback)
+bindable.OnInvoke = function() return true end
+check("nil-default callback properties accept functions", bindable:Invoke() == true)
+
+local action = system.create(world, "InputAction", "TypedAction")
+local wrongActionType = pcall(function() action.Type = sim.enum.KeyCode.W end)
+check("nil-default enum properties reject the wrong enum type", not wrongActionType)
+local binding = system.create(world, "InputBinding", "TypedBinding")
+local wrongKeyCode = pcall(function() binding.KeyCode = sim.enum.ScreenOrientation.Portrait end)
+check("input binding enum properties validate the enum family", not wrongKeyCode)
+
 -- Reparenting a subtree must emit ancestry events for every moved descendant and
 -- keep the path index in sync (network Instance serialization relies on that index).
 local oldRoot = system.create(world, "Folder", "OldRoot")
