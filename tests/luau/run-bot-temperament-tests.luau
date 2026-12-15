@@ -154,7 +154,7 @@ end
 do
 	local function firstFlickDelay(expressiveness)
 		local ai = newAI(true)
-		ai:AddBot(1, "red", 4)
+		ai:AddBot(1, "red", 1000)
 		local bot = ai.bots[1]
 		bot.temperament = table.clone(bot.temperament)
 		bot.temperament.expressiveness = expressiveness
