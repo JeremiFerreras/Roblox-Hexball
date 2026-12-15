@@ -163,10 +163,12 @@
     "ReplicatedStorage/HaxballLab/ConnectionQuality",
     "ReplicatedStorage/HaxballLab/MatchStatsTable",
     "ReplicatedStorage/HaxballLab/ScoreboardPanel",
-    "ReplicatedStorage/HaxballLab/PredictionGate"
+    "ReplicatedStorage/HaxballLab/PredictionGate",
+    "ReplicatedStorage/HaxballLab/UiFeedback"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
