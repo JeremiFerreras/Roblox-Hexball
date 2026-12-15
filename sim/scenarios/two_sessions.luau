@@ -127,6 +127,8 @@ function Scenario.run(sim)
 	sim:check("registry: closeSession hook removes it once", manager:Get("hook-room") == nil
 		and manager:Count() == 1)
 	sim:run(1)
+	sim:check("simulator: prediction history stays isolated by match id", sim.truthCollisions == 0,
+		tostring(sim.truthCollisions) .. " ambiguous history ticks")
 end
 
 return Scenario
