@@ -1658,7 +1658,6 @@ leaveButtonLabel.TextSize = 8
 leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
 leaveButtonLabel.TextColor3 = Color3.fromRGB(222, 231, 214)
 leaveButtonLabel.TextTransparency = 1
-leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
 leaveButtonLabel.ZIndex = 31
 leaveButtonLabel.Parent = leaveButton
 
