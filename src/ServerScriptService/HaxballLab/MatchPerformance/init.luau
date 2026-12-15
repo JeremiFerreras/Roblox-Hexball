@@ -78,6 +78,12 @@ Performance.Contest = {
     DribbleWindowTicks = 150,
     DribbleCooldownTicks = 180,
     DribbleTouchTicks = 60,
+    -- Moving: faster than this per tick counts as being on the move (idling and nudging do not).
+    MovingSpeedPerTick = 0.3,
+    -- Positioning: standing this far towards the rival goal (world units from the centre) counts as the attack.
+    AttackZoneX = 120,
+    -- Long shots: an on-target shot taken from further than this from the goal line (the detector's reach is 250).
+    LongShotDistance = 150,
 }
 
 local function magnitude(x, y)
@@ -167,6 +173,12 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
             dribblesLost = 0,
             duelsWon = 0,
             duelsLost = 0,
+            movingTicks = 0,
+            possessionTicks = 0, -- ticks the player's team had the ball
+            attackTicks = 0,     -- ... of which the player stood in the attacking zone
+            longShotsOnTarget = 0,
+            longGoals = 0,
+            shotPowerSum = 0,    -- ball speed right after each on-target shot
             playedFullMatch = playedFullMatch == true,
         }
         self.records[userId] = record
@@ -383,6 +395,8 @@ local function isOnTargetShot(profile, ball, shooter)
         shooterSlot = shooter.id,
         shooterTeam = shooter.team,
         targetSide = side,
+        distance = distance,
+        speed = speed,
         projectedY = projectedY,
         tick = 0,
         blocked = false,
@@ -515,6 +529,10 @@ function Performance:_recordGoal(event, tick, awards)
         if scorerTeam == team then
             local award = self:_award(scorerSlot, "Gol", Performance.Points.Goal, tick)
             if award then table.insert(awards, award) end
+            if shot and shot.long and shot.slot == scorerSlot and shot.team == team then
+                local scorerRecord = self.records[self.slotUsers[scorerSlot]]
+                if scorerRecord then scorerRecord.longGoals = (scorerRecord.longGoals or 0) + 1 end
+            end
         elseif scorerTeam ~= nil then
             local ownGoal = self:_award(scorerSlot, "Autogol", Performance.Points.OwnGoal, tick)
             if ownGoal then table.insert(awards, ownGoal) end
@@ -692,6 +710,16 @@ function Performance:_trackMovement(players, tick)
                 if gap >= 1 and gap <= contest.MaxSampleGapTicks and moved / gap <= contest.MaxSpeedPerTick then
                     record.activeTicks += gap
                     record.distance += moved
+                    if moved / gap >= contest.MovingSpeedPerTick then
+                        record.movingTicks += gap
+                    end
+                    if self.lastPossessionTeam ~= nil and self.lastPossessionTeam == record.team then
+                        record.possessionTicks += gap
+                        local direction = record.team == "red" and 1 or -1
+                        if player.x * direction >= contest.AttackZoneX then
+                            record.attackTicks += gap
+                        end
+                    end
                 end
             end
             self.anchors[slot] = { x = player.x, y = player.y, tick = tick }
@@ -849,6 +877,13 @@ function Performance:RatingInputs()
                 dribblesLost = record.dribblesLost or 0,
                 duelsWon = record.duelsWon or 0,
                 duelsLost = record.duelsLost or 0,
+                movingSeconds = (record.movingTicks or 0) / self.tickRate,
+                possessionSeconds = (record.possessionTicks or 0) / self.tickRate,
+                attackSeconds = (record.attackTicks or 0) / self.tickRate,
+                longShotsOnTarget = record.longShotsOnTarget or 0,
+                longGoals = record.longGoals or 0,
+                shotPowerSum = record.shotPowerSum or 0,
+                shotPowerCount = record.shotsOnTarget or 0,
             },
         })
     end
@@ -940,11 +975,17 @@ function Performance:Observe(result, state)
                 if shot then
                     shot.tick = tick
                     self.pendingShot = shot
-                    self.lastShot = { slot = shooterSlot, userId = self.slotUsers[shooterSlot], team = shooter.team, tick = tick }
+                    local long = shot.distance > Performance.Contest.LongShotDistance
+                    self.lastShot = { slot = shooterSlot, userId = self.slotUsers[shooterSlot], team = shooter.team, tick = tick,
+                        long = long }
                     -- Every on-target shot counts for the stats, even when the points cooldown skips its award.
                     local shooterRecord = self.records[self.slotUsers[shooterSlot]]
                     if shooterRecord then
                         shooterRecord.shotsOnTarget = (shooterRecord.shotsOnTarget or 0) + 1
+                        shooterRecord.shotPowerSum = (shooterRecord.shotPowerSum or 0) + shot.speed
+                        if long then
+                            shooterRecord.longShotsOnTarget = (shooterRecord.longShotsOnTarget or 0) + 1
+                        end
                     end
                     local onTarget = self:_award(shooterSlot, "Tiro a puerta", Performance.Points.ShotOnTarget, tick,
                         "shotOnTarget", self.tickRate * 3)

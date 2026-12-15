@@ -541,6 +541,34 @@ do
     observe(paused, 3, {}, nil, stateAt(3, { 0, 0 }, { [1] = { -299, 0 } }))
     check("a pause breaks the movement chain", inputsOf(paused, 101).activeSeconds == 0)
 
+    -- Sub-stat inputs: how fast, how far, and where the player was while his team had the ball.
+    local shots = newPerformance()
+    local pos = { [1] = { 200, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }
+    observe(shots, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))      -- 160 from the goal line: long
+    observe(shots, 400, { kick(1) }, nil, state(400, 330, 0, 8, 0, pos))      -- 40 from it: close
+    local shotInputs = inputsOf(shots, 101)
+    check("every on-target shot adds its ball speed", shotInputs.shotPowerCount == 2 and math.abs(shotInputs.shotPowerSum - 14) < 1e-9)
+    check("only the shot from far counts as a long shot", shotInputs.longShotsOnTarget == 1)
+    local scored = newPerformance()
+    observe(scored, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))
+    observe(scored, 130, {}, { { kind = "goalScored", team = "red", tick = 130, lastTouch = { playerId = 1, team = "red" } } }, state(130, 370, 0, 6, 0, pos))
+    check("a goal from a long shot is a long goal", inputsOf(scored, 101).longGoals == 1)
+    local closeGoal = newPerformance()
+    observe(closeGoal, 100, { kick(1) }, nil, state(100, 330, 0, 8, 0, pos))
+    observe(closeGoal, 130, {}, { { kind = "goalScored", team = "red", tick = 130, lastTouch = { playerId = 1, team = "red" } } }, state(130, 370, 0, 8, 0, pos))
+    check("a close goal is not a long goal", inputsOf(closeGoal, 101).longGoals == 0)
+
+    local attack = newPerformance()
+    observe(attack, 1, { kick(1) }, nil, stateAt(1, { 0, 0 }, { [1] = { 150, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }))
+    for tick = 2, 61 do
+        observe(attack, tick, {}, nil, stateAt(tick, { 0, 0 }, { [1] = { 150 + tick * 0.5, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }))
+    end
+    local up, back, rival = inputsOf(attack, 101), inputsOf(attack, 102), inputsOf(attack, 105)
+    check("a player in the attacking zone while his team has the ball is credited", up.possessionSeconds > 0.9 and up.attackSeconds == up.possessionSeconds)
+    check("a teammate further back shares the possession time but not the attack", back.possessionSeconds == up.possessionSeconds and back.attackSeconds == 0)
+    check("the rival has no possession time", rival.possessionSeconds == 0)
+    check("moving time counts only real movement", up.movingSeconds > 0.9 and back.movingSeconds == 0)
+
     -- Bots do not accumulate rating inputs
     local withBot = Performance.new(Profile)
     withBot:Reset({

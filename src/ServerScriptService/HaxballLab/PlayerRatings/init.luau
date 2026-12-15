@@ -1,16 +1,17 @@
 -- Per-player stat ratings, from 40 to 99, that move a little after every match.
 --
--- Six stats: mobility, shooting, passing, dribbling, defense and physical. Each one is built from sub-stats
--- (goals and shots on target for shooting, duels won and lost for physical...), which are the per-match
--- numbers MatchPerformance:RatingInputs() reports. There is NO single overall rating here: a stat is a stat.
+-- Six stats (movilidad, disparo, pase, regate, defensa, físico), each one the average of its sub-stats (two to
+-- four per stat, see PlayerRatings.Subs). The sub-stats are what is really rated and saved; a stat is just their
+-- average, so it can never rise more than its best sub-stat. There is NO single overall rating here.
 --
 -- Rules (pure functions, no Roblox services, so the whole thing is unit-tested):
---   * Every stat starts at 40 and can never leave 40..99.
---   * A match can raise a stat by 6 at most, and only a perfect match in that stat gets the 6. Close to 99 the
---     same performance is worth less (diminishing returns), so 99 is very hard to reach.
---   * A bad match lowers a stat by 5 at most: losing is a bit gentler than winning, never frustrating.
---   * A stat with no evidence in the match (a defender who never shot) does not move: no actions, no change.
---     Mobility is always measured, so standing still always costs.
+--   * Every sub-stat starts at 40 and can never leave 40..99.
+--   * A match can raise a sub-stat by 6 at most (so a stat too), and only a perfect match in it gets the 6.
+--     Close to 99 the same performance is worth less (diminishing returns), so 99 takes a long career.
+--   * A bad match lowers a sub-stat by 5 at most: losing is a bit gentler than winning, never frustrating.
+--   * A sub-stat with no evidence in the match (a defender who never shot) does not move: no actions, no change.
+--     The two mobility sub-stats are always measured, so standing still always costs.
+--   * Play styles help the stats they are made for: a bonus on the gain of those sub-stats (never past +6).
 --   * Short stints count less, and a stint under MinActiveSeconds does not count at all.
 -- Every threshold lives in PlayerRatings.Tuning: they are first values, meant to be tuned with real matches.
 local PlayerRatings = {}
@@ -19,7 +20,7 @@ PlayerRatings.Min = 40
 PlayerRatings.Max = 99
 PlayerRatings.MaxGain = 6
 PlayerRatings.MaxDrop = 5
-PlayerRatings.Version = 1
+PlayerRatings.Version = 2
 
 PlayerRatings.Stats = { "mobility", "shooting", "passing", "dribbling", "defense", "physical" }
 PlayerRatings.Labels = {
@@ -31,22 +32,87 @@ PlayerRatings.Labels = {
 	physical = "Físico",
 }
 
+-- Sub-stats of each stat, in display order.
+PlayerRatings.Subs = {
+	mobility = { "pace", "stamina" },
+	shooting = { "finishing", "longShots", "power", "positioning" },
+	passing = { "accuracy", "creation" },
+	dribbling = { "efficiency", "carrying" },
+	defense = { "anticipation", "recovery" },
+	physical = { "duels", "intervention" },
+}
+PlayerRatings.SubLabels = {
+	pace = "Ritmo", stamina = "Constancia",
+	finishing = "Definición", longShots = "Tiros lejanos", power = "Potencia de disparo", positioning = "Posicionamiento",
+	accuracy = "Precisión", creation = "Creación",
+	efficiency = "Eficacia", carrying = "Conducción",
+	anticipation = "Anticipación", recovery = "Recuperación",
+	duels = "Duelos ganados", intervention = "Intervención",
+}
+PlayerRatings.SubExplanations = {
+	pace = "Distancia recorrida frente a lo que correrías a máxima velocidad.",
+	stamina = "Cuánto del tiempo en cancha estás realmente en movimiento.",
+	finishing = "Goles y tiros a puerta por minuto.",
+	longShots = "Tiros a puerta y goles desde lejos.",
+	power = "Velocidad de tus tiros a puerta.",
+	positioning = "Cuánto apareces en zona de remate cuando tu equipo tiene el balón.",
+	accuracy = "Pases completados frente a balones perdidos.",
+	creation = "Pases clave, asistencias y preasistencias por minuto.",
+	efficiency = "Regates ganados frente a regates perdidos.",
+	carrying = "Avances con balón y rivales superados por minuto.",
+	anticipation = "Intercepciones (y autogoles en contra) por minuto.",
+	recovery = "Acciones defensivas y balones recuperados por minuto.",
+	duels = "Duelos físicos ganados frente a perdidos.",
+	intervention = "Con qué frecuencia te metes en duelos junto al balón.",
+}
+
+-- Which stat each sub-stat belongs to.
+local statOfSub = {}
+for stat, subs in pairs(PlayerRatings.Subs) do
+	for _, sub in ipairs(subs) do
+		statOfSub[sub] = stat
+	end
+end
+PlayerRatings.StatOfSub = statOfSub
+
 PlayerRatings.Tuning = {
 	-- Seconds on the pitch below which the match does not count, and the stint that counts fully.
 	MinActiveSeconds = 45,
 	FullActiveSeconds = 150,
 	-- Diminishing returns: the gain is multiplied by (1 - t) ^ HeadroomExponent, with t = how far the rating is
-	-- from 40 towards 99, but never by less than HeadroomFloor. About 25 perfect matches take a stat to 99.
-	HeadroomExponent = 0.7,
-	HeadroomFloor = 0.06,
-	-- Mobility: distance covered as a share of what a full-speed run would cover in the same time.
-	Mobility = { neutral = 0.22, perfect = 0.45 },
-	-- Action stats: weighted net actions per active minute; `perfect` is the rate that earns the full +6.
-	Shooting = { perfect = 1.6, goals = 3, shotsOnTarget = 1 },
-	Passing = { perfect = 2.0, passes = 1, keyPasses = 1, assists = 3, preAssists = 1.5, losses = -1.5 },
-	Dribbling = { perfect = 1.5, dribblesWon = 2, progressiveCarries = 1, dribblesLost = -1.5 },
-	Defense = { perfect = 2.0, interceptions = 1.5, defensiveActions = 1.5, recoveries = 1, ownGoals = -4 },
-	Physical = { perfect = 1.5, duelsWon = 1.5, duelsLost = -1 },
+	-- from 40 towards 99, but never by less than HeadroomFloor. Measured by simulation (see the tests), for a
+	-- sub-stat that keeps earning 80% of a perfect match: about 18 matches to reach 80, 37 for 90, 60 for 95 and
+	-- 90-100 for 99. Perfect matches every time would still need ~65. It is a ranking goal for a top player,
+	-- not a myth.
+	HeadroomExponent = 1.5,
+	HeadroomFloor = 0.04,
+	-- Ratio sub-stats: `neutral` changes nothing, `perfect` earns the full +6; `min` = attempts needed to count.
+	Pace = { neutral = 0.22, perfect = 0.45 },
+	Stamina = { neutral = 0.5, perfect = 0.85 },
+	Positioning = { neutral = 0.15, perfect = 0.4, minPossessionSeconds = 20 },
+	Power = { neutral = 5.5, perfect = 8.5 },
+	Accuracy = { neutral = 0.7, perfect = 0.92, min = 3 },
+	Efficiency = { neutral = 0.5, perfect = 0.85, min = 2 },
+	Duels = { neutral = 0.5, perfect = 0.8, min = 3 },
+	-- Rate sub-stats: weighted net actions per active minute; `perfect` is the rate that earns the full +6.
+	Finishing = { perfect = 1.6, goals = 3, shotsOnTarget = 1 },
+	LongShots = { perfect = 0.7, longGoals = 3, longShotsOnTarget = 1 },
+	Creation = { perfect = 1.4, keyPasses = 1, assists = 3, preAssists = 1.5 },
+	Carrying = { perfect = 1.6, progressiveCarries = 1, dribblesWon = 2 },
+	Anticipation = { perfect = 1.0, interceptions = 1.5, ownGoals = -4 },
+	Recovery = { perfect = 1.8, defensiveActions = 1.5, recoveries = 1 },
+	Intervention = { perfect = 1.2, duelsWon = 1, duelsLost = 1 },
+}
+
+-- Gain multiplier of a style on the stat or sub-stat it is made for (a sub-stat entry wins over its stat's).
+-- The gain still never passes +6; the drops are not softened. Ids are PlayStyles ids.
+PlayerRatings.StyleBonus = {
+	firme = { physical = 1.35 },
+	defensor = { defense = 1.2, physical = 1.15 },
+	recuperador = { recovery = 1.35, mobility = 1.1 },
+	distribuidor = { passing = 1.3 },
+	conductor = { dribbling = 1.3, mobility = 1.1 },
+	rematador = { shooting = 1.3 },
 }
 
 local function clamp(value, low, high)
@@ -64,48 +130,81 @@ local function number(value)
 	return value
 end
 
+local function allSubs()
+	local list = {}
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		for _, sub in ipairs(PlayerRatings.Subs[stat]) do
+			table.insert(list, sub)
+		end
+	end
+	return list
+end
+PlayerRatings.SubList = allSubs()
+
+-- A stat is the average of its sub-stats.
+function PlayerRatings.statsOf(subs)
+	local stats = {}
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		local total, count = 0, 0
+		for _, sub in ipairs(PlayerRatings.Subs[stat]) do
+			total += subs[sub] or PlayerRatings.Min
+			count += 1
+		end
+		stats[stat] = round1(total / count)
+	end
+	return stats
+end
+
 -- A fresh set of ratings.
 function PlayerRatings.new()
-	local stats = {}
-	for _, id in ipairs(PlayerRatings.Stats) do
-		stats[id] = PlayerRatings.Min
+	local subs = {}
+	for _, sub in ipairs(PlayerRatings.SubList) do
+		subs[sub] = PlayerRatings.Min
 	end
-	return { version = PlayerRatings.Version, matches = 0, stats = stats }
+	return { version = PlayerRatings.Version, matches = 0, subs = subs, stats = PlayerRatings.statsOf(subs) }
 end
 
 -- Whatever was stored (or sent) becomes a valid set of ratings, or nil when it is not a table at all.
+-- Version 1 saves only had the six stats: each of their sub-stats starts at the saved stat.
 function PlayerRatings.sanitize(data)
 	if type(data) ~= "table" then
 		return nil
 	end
 	local clean = PlayerRatings.new()
-	local stats = type(data.stats) == "table" and data.stats or {}
-	for _, id in ipairs(PlayerRatings.Stats) do
-		local value = stats[id]
-		if type(value) == "number" and value == value then
-			clean.stats[id] = round1(clamp(value, PlayerRatings.Min, PlayerRatings.Max))
+	local savedSubs = type(data.subs) == "table" and data.subs or {}
+	local savedStats = type(data.stats) == "table" and data.stats or {}
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		for _, sub in ipairs(PlayerRatings.Subs[stat]) do
+			local value = savedSubs[sub]
+			if type(value) ~= "number" then
+				value = savedStats[stat]
+			end
+			if type(value) == "number" and value == value then
+				clean.subs[sub] = round1(clamp(value, PlayerRatings.Min, PlayerRatings.Max))
+			end
 		end
 	end
-	local matches = number(data.matches)
-	clean.matches = math.floor(clamp(matches, 0, 1000000))
+	clean.stats = PlayerRatings.statsOf(clean.subs)
+	clean.matches = math.floor(clamp(number(data.matches), 0, 1000000))
 	return clean
 end
 
--- How well the match went in each stat, from -1 (as bad as it gets) to 1 (perfect). nil = not measured.
+-- Position inside neutral..perfect as a score: 0 at neutral, 1 at perfect, down to -1 as it falls to 0.
+local function share(value, range)
+	if value >= range.neutral then
+		return clamp((value - range.neutral) / (range.perfect - range.neutral), 0, 1)
+	end
+	return -clamp((range.neutral - value) / range.neutral, 0, 1)
+end
+
+-- How well the match went in each sub-stat, from -1 (as bad as it gets) to 1 (perfect). nil = not measured.
 function PlayerRatings.performance(inputs)
 	local tuning = PlayerRatings.Tuning
 	local minutes = math.max(number(inputs.activeSeconds) / 60, 1 / 60)
 	local result = {}
 
-	local ratio = clamp(number(inputs.activityRatio), 0, 1)
-	local mobility = tuning.Mobility
-	if ratio >= mobility.neutral then
-		result.mobility = clamp((ratio - mobility.neutral) / (mobility.perfect - mobility.neutral), 0, 1)
-	else
-		result.mobility = -clamp((mobility.neutral - ratio) / mobility.neutral, 0, 1)
-	end
-
-	local function actions(id, group)
+	-- Rate: weighted net actions per active minute against the `perfect` rate. No actions at all = no evidence.
+	local function rate(id, group, gainOnly)
 		local net, seen = 0, false
 		for name, weight in pairs(group) do
 			if name ~= "perfect" then
@@ -117,16 +216,42 @@ function PlayerRatings.performance(inputs)
 			end
 		end
 		if not seen then
-			result[id] = 0
 			return
 		end
-		result[id] = clamp(net / minutes / group.perfect, -1, 1)
+		local score = clamp(net / minutes / group.perfect, -1, 1)
+		result[id] = gainOnly and math.max(score, 0) or score
 	end
-	actions("shooting", tuning.Shooting)
-	actions("passing", tuning.Passing)
-	actions("dribbling", tuning.Dribbling)
-	actions("defense", tuning.Defense)
-	actions("physical", tuning.Physical)
+	-- Ratio of good over all attempts, once there are enough attempts to mean something.
+	local function ratio(id, good, bad, range)
+		local total = number(inputs[good]) + number(inputs[bad])
+		if total >= range.min then
+			result[id] = share(number(inputs[good]) / total, range)
+		end
+	end
+
+	-- Mobility is always measured.
+	result.pace = share(clamp(number(inputs.activityRatio), 0, 1), tuning.Pace)
+	local activeSeconds = math.max(number(inputs.activeSeconds), 1)
+	result.stamina = share(clamp(number(inputs.movingSeconds) / activeSeconds, 0, 1), tuning.Stamina)
+
+	rate("finishing", tuning.Finishing)
+	rate("longShots", tuning.LongShots, true)
+	if number(inputs.shotPowerCount) > 0 then
+		result.power = share(number(inputs.shotPowerSum) / number(inputs.shotPowerCount), tuning.Power)
+	end
+	local possession = number(inputs.possessionSeconds)
+	if possession >= tuning.Positioning.minPossessionSeconds then
+		-- Being up front never costs: a defender does not lose shooting for defending.
+		result.positioning = math.max(share(clamp(number(inputs.attackSeconds) / possession, 0, 1), tuning.Positioning), 0)
+	end
+	ratio("accuracy", "passes", "losses", tuning.Accuracy)
+	rate("creation", tuning.Creation, true)
+	ratio("efficiency", "dribblesWon", "dribblesLost", tuning.Efficiency)
+	rate("carrying", tuning.Carrying, true)
+	rate("anticipation", tuning.Anticipation)
+	rate("recovery", tuning.Recovery, true)
+	ratio("duels", "duelsWon", "duelsLost", tuning.Duels)
+	rate("intervention", tuning.Intervention, true)
 	return result
 end
 
@@ -137,15 +262,27 @@ function PlayerRatings.headroom(rating)
 	return math.max(tuning.HeadroomFloor, (1 - t) ^ tuning.HeadroomExponent)
 end
 
--- Applies one match. Returns the new ratings, the change per stat and whether the match counted.
--- `ratings` is not modified. `inputs` comes from MatchPerformance:RatingInputs() (activeSeconds, activityRatio,
--- goals, shotsOnTarget, passes, keyPasses, assists, preAssists, losses, interceptions, defensiveActions,
--- recoveries, ownGoals, progressiveCarries, dribblesWon, dribblesLost, duelsWon, duelsLost).
-function PlayerRatings.apply(ratings, inputs)
+-- Gain multiplier of a play style on a sub-stat.
+function PlayerRatings.styleBonus(styleId, sub)
+	local bonuses = type(styleId) == "string" and PlayerRatings.StyleBonus[styleId]
+	if not bonuses then
+		return 1
+	end
+	return bonuses[sub] or bonuses[statOfSub[sub]] or 1
+end
+
+-- Applies one match. Returns the new ratings, the change per stat and per sub-stat ({ stats, subs }) and whether
+-- the match counted. `ratings` is not modified. `inputs` comes from MatchPerformance:RatingInputs();
+-- `styleId` is the PlayStyles id the player wore (nil = none).
+function PlayerRatings.apply(ratings, inputs, styleId)
 	local current = PlayerRatings.sanitize(ratings) or PlayerRatings.new()
-	local deltas = {}
-	for _, id in ipairs(PlayerRatings.Stats) do
-		deltas[id] = 0
+	local before = current.stats
+	local deltas = { stats = {}, subs = {} }
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		deltas.stats[stat] = 0
+	end
+	for _, sub in ipairs(PlayerRatings.SubList) do
+		deltas.subs[sub] = 0
 	end
 	local tuning = PlayerRatings.Tuning
 	local activeSeconds = type(inputs) == "table" and number(inputs.activeSeconds) or 0
@@ -155,18 +292,25 @@ function PlayerRatings.apply(ratings, inputs)
 
 	local weight = clamp(activeSeconds / tuning.FullActiveSeconds, 0, 1)
 	local performance = PlayerRatings.performance(inputs)
-	for _, id in ipairs(PlayerRatings.Stats) do
-		local score = performance[id] or 0
+	for _, sub in ipairs(PlayerRatings.SubList) do
+		local score = performance[sub] or 0
 		local change
 		if score >= 0 then
-			change = score * PlayerRatings.MaxGain * PlayerRatings.headroom(current.stats[id])
+			change = math.min(
+				PlayerRatings.MaxGain,
+				score * PlayerRatings.MaxGain * PlayerRatings.headroom(current.subs[sub]) * PlayerRatings.styleBonus(styleId, sub)
+			)
 		else
 			change = score * PlayerRatings.MaxDrop
 		end
-		local before = current.stats[id]
-		local after = round1(clamp(before + change * weight, PlayerRatings.Min, PlayerRatings.Max))
-		current.stats[id] = after
-		deltas[id] = round1(after - before)
+		local old = current.subs[sub]
+		local new = round1(clamp(old + change * weight, PlayerRatings.Min, PlayerRatings.Max))
+		current.subs[sub] = new
+		deltas.subs[sub] = round1(new - old)
+	end
+	current.stats = PlayerRatings.statsOf(current.subs)
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		deltas.stats[stat] = round1(current.stats[stat] - before[stat])
 	end
 	current.matches += 1
 	return current, deltas, true

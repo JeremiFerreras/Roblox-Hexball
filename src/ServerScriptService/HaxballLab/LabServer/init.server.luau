@@ -751,6 +751,10 @@ local function buildSession(id, overrides)
             awardWallet = awardWallet,
             -- Match finished: rate every human (their own thread, the read can yield).
             applyRatings = function(entries)
+                for _, entry in ipairs(entries) do
+                    local profile = not entry.isBot and walletProfiles[entry.userId] or nil
+                    entry.style = profile and profile.styleEquipped or nil
+                end
                 task.spawn(function()
                     ratingsKeeper:applyMatch(entries)
                     -- Players who already left have nothing more to wait for: save and forget them.

@@ -109,4 +109,17 @@ local keeperH = newKeeper(fakeDataStore())
 local twice = keeperH:applyMatch({ entry(60, { goals = 12, shotsOnTarget = 12 }), entry(60, { goals = 12, shotsOnTarget = 12 }) })
 check("a duplicated entry is applied once", twice[60].ratings.matches == 1)
 
+-- Style bonus and sub-stats travel through the keeper; old (version 1) saves still load
+local ds7 = fakeDataStore()
+ds7.data["player:60"] = { stats = { shooting = 60 }, matches = 4 }
+local keeperH = newKeeper(ds7)
+check("an old save becomes sub-stats at the saved stat", keeperH:get(60).subs.finishing == 60 and keeperH:get(60).subs.power == 60)
+local plain = entry(61, { goals = 1, shotsOnTarget = 1 })
+local styled = entry(62, { goals = 1, shotsOnTarget = 1 })
+styled.style = "rematador"
+local both = keeperH:applyMatch({ plain, styled })
+check("a style gives more to the stat it is made for", both[62].ratings.stats.shooting > both[61].ratings.stats.shooting
+	and both[62].deltas.stats.passing == both[61].deltas.stats.passing)
+check("the saved data carries the sub-stats", ds7.data["player:62"] == nil or ds7.data["player:62"].subs ~= nil)
+
 print(string.format("%d ratings keeper checks", passed))

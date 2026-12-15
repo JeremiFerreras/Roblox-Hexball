@@ -25,7 +25,8 @@ function RatingsKeeper:get(userId)
 	return self.store:load(userId) or self.ratings.new()
 end
 
--- Applies a finished match. `entries` is MatchPerformance:RatingInputs(): bots and anything that is not a real
+-- Applies a finished match. `entries` is MatchPerformance:RatingInputs() (each may carry `style`, the PlayStyles id
+-- the player wore, which boosts the stats that style is made for): bots and anything that is not a real
 -- player id are skipped. Returns { [userId] = { ratings, deltas, counted } }. Yields (one read per new player),
 -- so callers run it in its own thread.
 function RatingsKeeper:applyMatch(entries)
@@ -34,7 +35,7 @@ function RatingsKeeper:applyMatch(entries)
 		local userId = entry.userId
 		if not entry.isBot and type(userId) == "number" and userId > 0 and results[userId] == nil then
 			local ok, failure = pcall(function()
-				local updated, deltas, counted = self.ratings.apply(self:get(userId), entry.inputs)
+				local updated, deltas, counted = self.ratings.apply(self:get(userId), entry.inputs, entry.style)
 				if counted then
 					self.store:record(userId, updated)
 				end
