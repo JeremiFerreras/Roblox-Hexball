@@ -89,7 +89,7 @@ def build(src):
             key = rel + "/" + SOURCE_FILES[cls]
             sources[key] = code
             entry.append("source=" + lua_string(key))
-        keep = {k: v for k, v in props.items() if k in ("RunContext", "Disabled", "Enabled", "Priority")}
+        keep = {k: v for k, v in props.items() if k in ("RunContext", "Disabled", "Enabled", "Priority", "Type")}
         entry.append("props={" + ",".join("%s=%s" % (k, lua_value(v)) for k, v in sorted(keep.items())) + "}")
         entry.append("children={" + ",".join(node(child) for child in data.get("children", [])) + "}")
         return "{" + ",".join(entry) + "}"
