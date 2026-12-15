@@ -191,7 +191,7 @@ function Harness:hook(world, name, module)
 				end
 				local last = pred.last
 				local entry = {
-					tick = last and last.tick, round = last and last.round, slot = last and last.slot,
+					tick = last and last.tick, round = last and last.round, matchId = last and last.matchId, slot = last and last.slot,
 					forecastX = last and last.x, forecastY = last and last.y,
 					x = x, y = y, sx = sx, sy = sy, weight = weight,
 					falseOverlap = drawnGap < -1e-6 and sharedGap >= 0,
@@ -216,7 +216,7 @@ function Harness:hook(world, name, module)
 			end
 			if actor and prediction.tickOffset ~= nil then
 				local state = world.state
-				pred.last = { tick = targetTick, round = state and state.round, slot = prediction.slot,
+				pred.last = { tick = targetTick, round = state and state.round, matchId = state and state.matchId, slot = prediction.slot,
 					x = actor.x, y = actor.y }
 			else
 				pred.last = nil
@@ -319,7 +319,7 @@ function Harness:observeStep(match, result)
 	if frozen then
 		self:check("rules: the ball is frozen during pauses", ball.vx == 0 and ball.vy == 0)
 	end
-	local historyKey = match.round .. ":" .. state.tick
+	local historyKey = state.matchId .. ":" .. state.round .. ":" .. state.tick
 	local entries = self.history[historyKey]
 	if not entries then
 		entries = {}
@@ -369,8 +369,8 @@ function Harness:observeDrawing(world, buffer, now, poses, status)
 		smooth.delay[#smooth.delay + 1] = (buffer:estimatedTick(now) - cursor) / 60 * 1000
 		-- Distance between the drawn ball and the server's ball at that same instant.
 		local low = math.floor(cursor)
-		local before = self.history[buffer.round .. ":" .. low]
-		local after = self.history[buffer.round .. ":" .. (low + 1)]
+		local before = self.history[buffer.matchId .. ":" .. buffer.round .. ":" .. low]
+		local after = self.history[buffer.matchId .. ":" .. buffer.round .. ":" .. (low + 1)]
 		if before and after then
 			local alpha, best = cursor - low, math.huge
 			for _, a in ipairs(before) do
@@ -391,7 +391,7 @@ end
 local WIRE_POSITION_EPSILON = 1e-4
 function Harness:compareState(world, state)
 	-- Several sessions can reach the same round/tick: the decoded state must equal one of them.
-	local entries = self.history[state.round .. ":" .. state.tick]
+	local entries = self.history[state.matchId .. ":" .. state.round .. ":" .. state.tick]
 	if entries then
 		world.compared = world.compared + 1
 		local matched, detail = false, ""
@@ -983,9 +983,10 @@ end
 function Harness:reportPrediction(client, name)
 	local pred = client.pred
 	local truth = self.truth
-	local function truthAt(round, tick, slot)
+	local function truthAt(matchId, round, tick, slot)
 		local low = math.floor(tick)
-		local a, b = truth[round .. ":" .. low], truth[round .. ":" .. (low + 1)]
+		local a = truth[matchId .. ":" .. round .. ":" .. low]
+		local b = truth[matchId .. ":" .. round .. ":" .. (low + 1)]
 		local pa, pb = a and a[slot], b and b[slot]
 		if not pa then
 			return nil
@@ -1000,27 +1001,22 @@ function Harness:reportPrediction(client, name)
 	-- forecast cannot foresee (and the drawn disc never follows: the phase change resets the gate). Frames whose
 	-- target tick is within WINDOW ticks of a pause, a goal or a round change are not counted as forecast error.
 	local WINDOW = 20
-	local function quiet(round, tick)
+	local function quiet(matchId, round, tick)
 		local last = math.floor(tick)
-		local now = truth[round .. ":" .. last]
+		local now = truth[matchId .. ":" .. round .. ":" .. last]
 		if not now or now.phase ~= "playing" then
 			return false
 		end
 		for k = last - WINDOW, last do
-			local entry = truth[round .. ":" .. k]
+			local entry = truth[matchId .. ":" .. round .. ":" .. k]
 			if entry and (entry.phase ~= "playing" or entry.score ~= now.score) then
 				return false
 			end
 		end
-		return truth[round .. ":" .. (last - WINDOW)] ~= nil
+		return truth[matchId .. ":" .. round .. ":" .. (last - WINDOW)] ~= nil
 	end
-	-- Truth is keyed by round:tick. When several matches ran, the same key belongs to different matches and the
-	-- comparison would be against the wrong run, so it is skipped (the game's own correction metric still applies).
-	local measurable = self.truthCollisions == 0
-	if not measurable then
-		self:metric("prediction", name .. " forecast vs server not measured (round:tick repeats across matches)",
-			self.truthCollisions, "ticks")
-	end
+	-- Match-aware history keeps concurrent sessions measurable even when their round/tick values coincide.
+	local measurable = true
 	local forecastError, drawnError, ahead, jumps = {}, {}, {}, {}
 	local falseOverlaps, sharedOverlaps, trusted, ignored, pops = 0, 0, 0, 0, 0
 	local previous
@@ -1036,9 +1032,9 @@ function Harness:reportPrediction(client, name)
 		elseif f.weight <= 0.1 then
 			ignored += 1
 		end
-		if measurable and f.tick and f.slot and f.round then
-			local tx, ty = truthAt(f.round, f.tick, f.slot)
-			if tx and quiet(f.round, f.tick) then
+		if measurable and f.tick and f.slot and f.round and f.matchId then
+			local tx, ty = truthAt(f.matchId, f.round, f.tick, f.slot)
+			if tx and ty and quiet(f.matchId, f.round, f.tick) then
 				forecastError[#forecastError + 1] = math.sqrt((f.forecastX - tx) ^ 2 + (f.forecastY - ty) ^ 2)
 				drawnError[#drawnError + 1] = math.sqrt((f.x - tx) ^ 2 + (f.y - ty) ^ 2)
 			end
