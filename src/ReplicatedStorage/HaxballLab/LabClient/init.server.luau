@@ -2869,6 +2869,7 @@ pred.draw = function(now, dt, move, kick, poses)
 		or latest.matchPhase ~= "playing"
 	then
 		gate:reset()
+		pred.weight = 0 -- nothing is drawn ahead: the diagnostics must not keep showing the last blend
 		return nil
 	end
 	-- Two different leads. The input lead is the true round trip: the server applies the input sent at client
@@ -2883,6 +2884,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
 	if not actor then
 		gate:reset()
+		pred.weight = 0
 		return nil
 	end
 	local drawn = model:visual(actor, ball, dt)
