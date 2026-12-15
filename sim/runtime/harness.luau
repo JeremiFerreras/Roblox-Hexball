@@ -205,6 +205,19 @@ function Harness:hook(world, name, module)
 				pred.costs[#pred.costs + 1] = (os.clock() - started) * 1e6
 				pred.ticks[#pred.ticks + 1] = prediction.world and (prediction.world.tick - before) or 0
 			end
+			if actor and remotePoses then
+				local remoteCount, invalid = 0, false
+				for slot, pose in pairs(remotePoses) do
+					if slot ~= prediction.slot then
+						remoteCount += 1
+						invalid = invalid or type(pose.x) ~= "number" or type(pose.y) ~= "number"
+							or pose.x ~= pose.x or pose.y ~= pose.y
+					end
+				end
+				pred.remoteFrames = (pred.remoteFrames or 0) + 1
+				pred.remoteSlots = math.max(pred.remoteSlots or 0, remoteCount)
+				pred.invalidRemoteFrames = (pred.invalidRemoteFrames or 0) + (invalid and 1 or 0)
+			end
 			if actor and prediction.tickOffset ~= nil then
 				local state = world.state
 				pred.last = { tick = targetTick, round = state and state.round, slot = prediction.slot,
