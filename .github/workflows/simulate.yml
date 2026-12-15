@@ -74,13 +74,13 @@ jobs:
           set -euo pipefail
           find "$RUNNER_TEMP/luau" -maxdepth 1 -type f -printf '%f\n' | sort
           compiler="$RUNNER_TEMP/luau/luau-compile"
-          if [ -x "$compiler" ]; then
-            "$compiler" src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau >/dev/null
-            "$compiler" src/ReplicatedStorage/HaxballLab/MatchHudStatus/init.luau >/dev/null
-            echo "PASS: client and HUD module compile with Luau"
-          else
-            echo "::notice::luau-compile is not included in this runner bundle; Roblox client compile check skipped"
+          if [ ! -x "$compiler" ]; then
+            echo "::error::luau-compile is missing from the downloaded Luau bundle"
+            exit 1
           fi
+          "$compiler" src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau >/dev/null
+          "$compiler" src/ReplicatedStorage/HaxballLab/MatchHudStatus/init.luau >/dev/null
+          echo "PASS: client and HUD module compile with Luau"
 
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx

@@ -1535,7 +1535,7 @@ local redScoreLabel = makeHudLabel("RedScore", teamName("red") .. "  0", UDim2.f
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
 local blueScoreLabel = makeHudLabel("BlueScore", "0  " .. teamName("blue"), UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(245, 247, 240) or Color3.fromRGB(143, 172, 210), 19)
 -- Thin team-colour bars at both ends of the scoreboard tie it to the pitch. Their colour is painted
--- from the scene palette (see updateTeamThemeLabels), so it always matches the discs and goals.
+-- from the scene palette (see MatchHudStatus:refreshTheme), so it always matches the discs and goals.
 local function makeTeamChip(name, x)
     local chip = Instance.new("Frame")
     chip.Name = name
