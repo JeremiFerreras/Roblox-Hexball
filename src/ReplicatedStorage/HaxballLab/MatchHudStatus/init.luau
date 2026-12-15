@@ -49,8 +49,8 @@ function MatchHudStatus:refreshTheme(theme, palette)
     end
 
     local redRgb, blueRgb = palette.red, palette.blue
-    options.redTeamChip.BackgroundColor3 = Color3.fromRGB(redRgb[1], redRgb[2], redRgb[3])
-    options.blueTeamChip.BackgroundColor3 = Color3.fromRGB(blueRgb[1], blueRgb[2], blueRgb[3])
+    options.redTeamChip.BackgroundColor3 = options.colorFromRGB(redRgb[1], redRgb[2], redRgb[3])
+    options.blueTeamChip.BackgroundColor3 = options.colorFromRGB(blueRgb[1], blueRgb[2], blueRgb[3])
 end
 
 local function matchStatusText(teamName, phase, team, seconds, detail)
