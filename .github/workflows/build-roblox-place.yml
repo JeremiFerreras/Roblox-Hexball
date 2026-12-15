@@ -7,6 +7,7 @@ on:
       - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
       - "Phase-1.-Re-Born-(The-most-Update-branch)"
       - "AI-workspace-simulation"
+      - "disc-prediction"
     paths:
       - "src/**"
       - "tools/place.py"
