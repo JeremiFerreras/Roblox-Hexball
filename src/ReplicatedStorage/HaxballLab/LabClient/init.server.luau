@@ -2916,7 +2916,9 @@ pred.draw = function(now, dt, move, kick, poses)
 	-- second), so a state older than 0.2 s counts as an unusable forecast: the disc returns to the shared timeline.
 	local errorUnits = model.correction
 	if now - lastAuthorityAt > 0.2 then
+		-- A stale authority stream invalidates every forecast, not just our own disc.
 		errorUnits = math.huge
+		remotePoses = nil
 	end
 	local x, y, weight =
 		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, errorUnits, dt)
