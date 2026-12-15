@@ -478,10 +478,10 @@ function Instances.newSystem(types, enum, scheduler)
 				end
 				rec.name = value
 				reindexSubtree(moved, oldPaths)
-					if rec.propertySignals.Name then
-						rec.propertySignals.Name:Fire()
-					end
-					fire(rec, "Changed", "Name")
+				if rec.propertySignals.Name then
+					rec.propertySignals.Name:Fire()
+				end
+				fire(rec, "Changed", "Name")
 			end
 		elseif rec.def.props[key] ~= nil then
 			setProperty(self, key, value)
