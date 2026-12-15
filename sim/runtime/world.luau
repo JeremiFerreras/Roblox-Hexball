@@ -199,13 +199,22 @@ function World.new(sim, kind, options)
 				end
 			end
 			loading[inst] = coroutine.running()
-			local results = table.pack(load(inst)())
+			-- Always release the per-module loading lock, including compile/runtime/hook failures.
+			-- Otherwise a later require waits forever on a lock whose owner has already failed.
+			local ok, value = pcall(function()
+				local results = table.pack(load(inst)())
+				assert(results.n == 1, "Module code did not return exactly one value: " .. system.fullName(inst))
+				local returned = results[1]
+				if sim.onModule then
+					sim.onModule(world, rec.name, returned)
+				end
+				return returned
+			end)
 			loading[inst] = nil
-			assert(results.n == 1, "Module code did not return exactly one value: " .. system.fullName(inst))
-			cached = results[1]
-			if sim.onModule then
-				sim.onModule(world, rec.name, cached)
+			if not ok then
+				error(value, 0)
 			end
+			cached = value
 			world.modules[inst] = cached
 		end
 		return cached
