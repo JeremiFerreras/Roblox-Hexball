@@ -41,8 +41,17 @@ assert client.index("snapshotRemote.OnClientEvent:Connect") < client.index("loca
 assert client.index("stateStream.OnClientEvent:Connect") < client.index('WaitForChild("SimpleSoccerControls"')
 assert "SimpleSoccerControls" in client and "Simple SoccerGameplay" not in client
 assert client.index("stateStream.OnClientEvent:Connect") < client.index("GuiStadiumRenderer.new")
-assert "local prediction = NetPrediction.new()" not in client
-assert "prediction:advance(" not in client and "predictedActor" not in client
+# Local prediction is isolated to the player's own disc and guarded before it is drawn.
+assert "pred.model = NetPrediction.new(pred.options)" in client
+assert "model:advance(" in client and "gate:resolve(" in client
+assert "styleOf = function()" in client and "styleState.equipped" in client
+assert 'lab:GetAttribute("PredictionEnabled") == false' in client
+assert "model:setTiming(estimatedTick and presentation.offset or nil, inputLead)" in client
+assert "local lead = math.min(inputLead, pred.maxLead)" in client
+assert "if now - lastAuthorityAt > 0.2 then" in client and "errorUnits = math.huge" in client
+gate = Path("src/ReplicatedStorage/HaxballLab/PredictionGate/init.luau").read_text()
+assert "function Gate:resolve(" in gate and "smallestGap(x, y, radius, others, count) < 0" in gate
+assert "PlayStyles.apply(self.world.discs[1 + self.playerBase + slot], self.worldStyle)" in prediction
 assert "continuousCollisionSubsteps = true" in session
 assert "continuousCollisionSubsteps = true" in prediction
 # Match all actors on one timestamp to prevent future-predicted local discs overlapping buffered remotes.
@@ -81,8 +90,12 @@ lobby_view = Path("src/ReplicatedStorage/HaxballLab/LobbyView/init.luau").read_t
 lobby_server = Path("src/ServerScriptService/HaxballLab/LobbyServer/init.server.luau").read_text()
 lobby_client = Path("src/ReplicatedStorage/HaxballLab/LobbyClient/init.luau").read_text()
 assert '"LobbyFloor"' in lobby_view and '"PracticeCourt"' in lobby_view
-# The lobby has things to do: a treadmill (ten speeds), a statue and a practice court. Team plates are gone: JUGAR leads to the rooms.
-assert '"TreadmillBelt"' in lobby_view and '"StatuePedestal"' in lobby_view and "setBeltLevel" in lobby_view
+# The lobby has a treadmill, Ronaldo/Messi statues and a practice court. Team plates are gone: JUGAR leads to the rooms.
+assert '"TreadmillBelt"' in lobby_view and '"RonaldoStatue"' in lobby_view and '"MessiStatue"' in lobby_view and "setBeltLevel" in lobby_view
+# Emotes are selected client-side and persisted/relayed through server-side validation.
+assert '"EmotePanel"' in main_menu and "requestEmote" in main_menu and "LobbyWorld.EmoteGroups" in main_menu
+assert "EmoteStore" in lobby_server and "SimpleSoccerEmotes_v1" in lobby_server and "onRecents" in main_menu
+assert 'sendToRoom(controlRemote, "emote"' in lobby_server and "LobbyWorld.Emotes[value]" in lobby_server
 assert "setPlates" not in lobby_view and "onPlate" not in client and '"plate"' not in lobby_server
 assert 'sendToRoom(controlRemote, "belt"' in lobby_server and "changeBelt" in lobby_server
 assert '"matchLeft"' in server and "sendHumansToLobby" in server and "releaseMatchSlot" in server

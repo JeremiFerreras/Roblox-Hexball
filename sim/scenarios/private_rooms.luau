@@ -42,7 +42,7 @@ function Scenario.run(sim)
 
 	-- Public server -----------------------------------------------------------
 	local ana, beto = enter("Ana"), enter("Beto")
-	press(ana, "PlayButton")
+	press(ana, "RoomListButton")
 	press(ana, "PrivateButton")
 	sim:screenshot(ana, "01-sala-privada")
 	press(ana, "PrivateCreate")
@@ -61,7 +61,7 @@ function Scenario.run(sim)
 	local code = entry.code
 	sim:check("private: no public list shows it", #rooms:List() == 0)
 
-	press(beto, "PlayButton")
+	press(beto, "RoomListButton")
 	press(beto, "PrivateButton")
 	write(beto, "JoinCode", " " .. string.lower(code) .. " ")
 	write(beto, "JoinPassword", "gol123")
@@ -83,7 +83,7 @@ function Scenario.run(sim)
 		text(beto, "PrivateMessage"))
 
 	local phone = enter("Fede", { viewport = { 390, 844 }, touch = true, inset = 58 })
-	press(phone, "PlayButton")
+	press(phone, "RoomListButton")
 	sim:screenshot(phone, "03-movil-navegador")
 	press(phone, "PrivateButton")
 	sim:screenshot(phone, "04-movil-sala-privada")
@@ -115,7 +115,7 @@ function Scenario.run(sim)
 		end
 	end
 	sim:check("reserved: the refused arrival is reported by the server", reported == 1, tostring(reported))
-	press(eva, "PlayButton")
+	press(eva, "RoomListButton")
 	press(eva, "CreateButton")
 	sim:check("reserved: who was not admitted cannot make one either", #rooms:List() == 0)
 	sim:removePlayer(eva)

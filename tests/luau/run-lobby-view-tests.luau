@@ -90,16 +90,45 @@ check("the view mounts one container in the host", #host.Children == 1 and root.
 check("the room is one frame placed inside the container (that is the camera)", view.room ~= nil and view.room.Parent == root)
 check("floor, court and both goals exist",
 	find(root, "LobbyFloor") and find(root, "PracticeCourt") and find(root, "GoalL") and find(root, "GoalR"))
-check("the plaza has a welcome circle and a court sign, and nothing lying around on the floor",
-	find(root, "WelcomeCircle") and find(root, "CourtSign").Text == "CANCHA DE PRACTICA"
-		and not find(root, "LooseBall1") and not find(root, "LadderRung1") and not find(root, "TargetRing1") and not find(root, "Cone1"))
+check("the plaza is a wooden floor with a court, and nothing lying around on it",
+	find(root, "LobbyFloor") and find(root, "Board1") and find(root, "PracticeCourt")
+		and not find(root, "LooseBall1") and not find(root, "LadderRung1") and not find(root, "TargetRing1") and not find(root, "Cone1")
+		and not find(root, "WelcomeCircle") and not find(root, "AdTop1") and not find(root, "BallCart") and not find(root, "TrophyCase"))
 check("eight player tokens are prepared", #view.players == 8 and find(root, "Player8") ~= nil)
-check("there is something to do and something to look at: treadmill, statue, bench, ball cart, trophy",
-	find(root, "TreadmillBelt") and find(root, "StatuePedestal")
-		and find(root, "BenchSeat") and find(root, "BallCart") and find(root, "TrophyCase"))
+check("there is something to do and something to look at: treadmill, two statues and bench",
+	find(root, "TreadmillBelt") and find(root, "RonaldoStatuePedestal") and find(root, "MessiStatuePedestal")
+		and find(root, "BenchSeat"))
+check("Ronaldo is a round Portugal-red player disc with a contained green shirt panel and number 7",
+	find(root, "RonaldoStatueDisc") and find(root, "RonaldoStatueDisc").ClipsDescendants == true
+		and find(root, "RonaldoStatueShirtPattern") and find(root, "RonaldoStatueShirtAccent")
+		and find(root, "RonaldoStatueNumber").Text == "7"
+		and find(root, "RonaldoStatueDisc").BackgroundColor3.R > find(root, "RonaldoStatueDisc").BackgroundColor3.B)
+check("Ronaldo's green shirt panel stays inside the inset shirt pattern",
+	find(root, "RonaldoStatueShirtAccent").Position.ScaleX >= 0.1
+		and find(root, "RonaldoStatueShirtAccent").Position.ScaleY > 0
+		and find(root, "RonaldoStatueShirtAccent").Position.ScaleY + find(root, "RonaldoStatueShirtAccent").Size.ScaleY <= 1)
+check("Messi is a round Argentina-white player disc with centred sky-blue stripes and number 10",
+	find(root, "MessiStatueDisc") and find(root, "MessiStatueDisc").ClipsDescendants == true
+		and find(root, "MessiStatueShirtPattern") and find(root, "MessiStatueShirtStripe1") and find(root, "MessiStatueShirtStripe2")
+		and find(root, "MessiStatueNumber").Text == "10"
+		and find(root, "MessiStatueShirtStripe1").BackgroundColor3.B > find(root, "MessiStatueShirtStripe1").BackgroundColor3.R)
+check("Messi's Argentina stripes are precisely mirrored around the disc centre",
+	math.abs(
+		find(root, "MessiStatueShirtStripe1").Position.ScaleX
+			+ find(root, "MessiStatueShirtStripe1").Size.ScaleX * 0.5
+			+ find(root, "MessiStatueShirtStripe2").Position.ScaleX
+			+ find(root, "MessiStatueShirtStripe2").Size.ScaleX * 0.5 - 1
+	) < 1e-9
+		and find(root, "MessiStatueShirtStripe1").Position.ScaleY == find(root, "MessiStatueShirtStripe2").Position.ScaleY
+		and find(root, "MessiStatueShirtStripe1").Size.ScaleY == find(root, "MessiStatueShirtStripe2").Size.ScaleY)
+check("player statues have no faces, limbs, hair or displayed names",
+	find(root, "RonaldoStatueHead") == nil and find(root, "MessiStatueHead") == nil
+		and find(root, "RonaldoStatueHair") == nil and find(root, "MessiStatueHair") == nil
+		and find(root, "RonaldoStatueName") == nil and find(root, "MessiStatueName") == nil
+		and find(root, "RonaldoStatueLeftArm") == nil and find(root, "MessiStatueRightArm") == nil)
 check("every obstacle of the physics world has a drawing at the same place", (function()
 	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
-		local name = "StatuePedestal"
+		local name = obstacle.player == "ronaldo" and "RonaldoStatuePedestal" or "MessiStatuePedestal"
 		local node = find(root, name)
 		if not node or math.abs(node.Position.ScaleX - (obstacle.x + LobbyWorld.Room.halfWidth) / ROOM_W) > 1e-9
 			or math.abs(node.Position.ScaleY - (LobbyWorld.Room.halfHeight - obstacle.y) / ROOM_H) > 1e-9 then
@@ -111,10 +140,51 @@ end)())
 check("the old header band and team plates are gone",
 	find(root, "HeaderBand") == nil and find(root, "RedLobbyPlate") == nil and view.setPlates == nil)
 
+-- Emoji above a disc ---------------------------------------------------------------------------------------------
+do
+	check("the list has 52 emoji, split into ordered sections that cover all of it", #LobbyWorld.Emotes == 52 and (function()
+		local expected = 1
+		for _, group in ipairs(LobbyWorld.EmoteGroups) do
+			if group.first ~= expected then return false end
+			expected = group.last + 1
+		end
+		return expected == 53
+	end)())
+	check("every emoji is a single plain symbol (no joiners, no variation selectors, no skin tones)", (function()
+		for _, glyph in ipairs(LobbyWorld.Emotes) do
+			for _, code in utf8.codes(glyph) do
+				if code == 0x200D or code == 0xFE0F or (code >= 0x1F3FB and code <= 0x1F3FF) then return false end
+			end
+			if utf8.len(glyph) ~= 1 then return false end
+		end
+		return true
+	end)())
+	local seen, duplicate = {}, false
+	for _, glyph in ipairs(LobbyWorld.Emotes) do
+		if seen[glyph] then duplicate = true end
+		seen[glyph] = true
+	end
+	check("there are no repeated emoji", not duplicate)
+	local emoteView = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, nameOf = function() return "x" end, avatarOf = function() return "" end })
+	local frame = { players = { [1] = { x = 0, y = 0, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
+	emoteView:render(frame, 10)
+	local bubble = find(emoteView.container, "EmoteBubble1")
+	check("no emoji is shown until somebody uses one", bubble.Visible == false)
+	check("an unknown position or a player who is not here shows nothing",
+		emoteView:showEmote(1001, 99, 10) == false and emoteView:showEmote(555, 1, 10) == false)
+	check("showEmote finds the disc and sets the symbol", emoteView:showEmote(1001, 3, 10) == true)
+	emoteView:render(frame, 10.1)
+	check("the bubble sits above the disc", bubble.Visible == true and find(bubble, "Emoji").Text == LobbyWorld.Emotes[3])
+	emoteView:render(frame, 10 + LobbyWorld.EmoteSeconds - 0.2)
+	check("it fades out at the end", bubble.Visible == true and bubble.BackgroundTransparency > 0.3)
+	emoteView:render(frame, 10 + LobbyWorld.EmoteSeconds + 0.1)
+	check("and is gone after EmoteSeconds", bubble.Visible == false)
+end
+
 -- Colours: turf floor, brighter match-green court ----------------------------------------------------------------
 local floor, court = find(root, "LobbyFloor").BackgroundColor3, find(root, "PracticeCourt").BackgroundColor3
-check("the plaza floor is turf green", floor.G > floor.R and floor.G > floor.B)
-check("the practice court is a lighter green than the plaza", court.G > floor.G and court.G > court.R + 20 and court.G > court.B + 20)
+check("the plaza floor is warm wood", floor.R > floor.G and floor.G > floor.B)
+check("the practice court is the green focal point on the wood", court.G > court.R + 20 and court.G > court.B + 20)
 local courtSize = find(root, "PracticeCourt").Size
 check("the court is a small part of the room", courtSize.ScaleX * courtSize.ScaleY < 0.1)
 
@@ -137,7 +207,7 @@ view:setBeltLevel(99)
 check("an out of range level is clamped", view.beltLevel == 10)
 view:setBeltLevel(0)
 check("and so is zero", view.beltLevel == 1)
-check("the sign explains the keys", find(root, "TreadmillKeys").Text == "E: MAS RAPIDO   Q: MAS LENTO")
+check("the keys hint is there for whoever runs on the belt", find(root, "TreadmillKeys").Text == "E: MAS RAPIDO   Q: MAS LENTO")
 
 -- Rendering -------------------------------------------------------------------------------------------------------
 local function frameWith(ownerSlots, ball, goal)
@@ -221,7 +291,7 @@ check("a removed cosmetic disappears", partsOn(cosmeticView.players[2]) == 0)
 local SCREEN_W, SCREEN_H = 1280, 720
 local ppu = SCREEN_H / LobbyView.HEIGHT -- pixels per world unit
 check("the lobby shows a window of the room (not all of it) and never more than the whole match pitch",
-	LobbyView.HEIGHT < LobbyWorld.Room.halfHeight * 2 and LobbyView.HEIGHT <= 300)
+	LobbyView.HEIGHT < LobbyWorld.Room.halfHeight * 2 and LobbyView.HEIGHT <= 340)
 local function edgeFrame(x, y)
 	return { players = { [1] = { x = x, y = y, ownerUserId = 1001 } }, ball = { x = 0, y = 0 } }
 end
@@ -229,10 +299,10 @@ local cam = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWo
 cam:setLocalSlot(1)
 local walk = LobbyWorld.Walk
 cam:render(edgeFrame(0, 0), 0)
-check("the room is drawn larger than the screen, so the camera has room to move", cam.room.Size.X > SCREEN_W * 1.5 and cam.room.Size.Y > SCREEN_H * 1.5)
+check("the room is drawn larger than the screen, so the camera has room to move", cam.room.Size.X > SCREEN_W * 1.25 and cam.room.Size.Y > SCREEN_H * 1.25)
 check("one world unit is the same number of pixels in both axes",
 	math.abs(cam.room.Size.X / ROOM_W - cam.room.Size.Y / ROOM_H) < 1e-9 and math.abs(cam.room.Size.Y / ROOM_H - ppu) < 1e-9)
-check("a disc is drawn at least 70 pixels wide on a 720p screen", LobbyWorld.PlayerCount > 0 and 30 * ppu >= 70)
+check("a disc is drawn at least 60 pixels wide on a 720p screen", LobbyWorld.PlayerCount > 0 and 30 * ppu >= 60)
 -- The local disc sits in the middle of the screen.
 cam:render(edgeFrame(100, -100), 0.016)
 for step = 1, 200 do

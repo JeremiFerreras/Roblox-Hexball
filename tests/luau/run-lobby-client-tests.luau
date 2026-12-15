@@ -73,6 +73,7 @@ client.onFull = function() fullCalls += 1 end
 client.onFailed = function() failCalls += 1 end
 local view = {
 	setLocalSlot = function(_, slot) table.insert(localSlots, slot) end,
+	showEmote = function() end,
 	render = function(_, frame, now) table.insert(rendered, frame) end,
 }
 client:attachView(view)
@@ -201,6 +202,33 @@ check("a late 'entered' after giving up is undone on the server", count(log, "co
 -- The old team-plate event is gone: nothing reaches the UI and nothing breaks.
 client:enter()
 client:handleControl("entered", 1)
+-- GESTOS emoji ----------------------------------------------------------------------------------------------------
+do
+	local seen = {}
+	client.onEmote = function(userId, index) table.insert(seen, { userId, index }) end
+	client:handleControl("emote", 1001, 3)
+	check("an emote event from the room is passed to the UI", #seen == 1 and seen[1][1] == 1001 and seen[1][2] == 3)
+	client:handleControl("emote", 1001, 999)
+	client:handleControl("emote", "x", 3)
+	client:handleControl("emote", 1001, 2.5)
+	client:handleControl("emote", 1001, nil)
+	check("garbage emote events are ignored", #seen == 1)
+	local before = count(log, "control", "emote")
+	check("requestEmote sends only the list position", client:requestEmote(5) == true and count(log, "control", "emote") == before + 1)
+	check("and it is rate limited", client:requestEmote(6) == false and count(log, "control", "emote") == before + 1)
+	check("positions outside the list are never sent", client:requestEmote(0) == false and client:requestEmote(#LobbyWorld.Emotes + 1) == false
+		and client:requestEmote(1.5) == false and client:requestEmote("1") == false)
+	local saved
+	client.onRecents = function(list) saved = list end
+	client:handleControl("recents", { 3, 3, 99, "x", 7, 1.5, 2 })
+	check("saved recents are cleaned (known, whole, no repeats) before reaching the UI", saved and #saved == 3 and saved[1] == 3 and saved[2] == 7 and saved[3] == 2)
+	saved = nil
+	client:handleControl("recents", "garbage")
+	check("garbage recents are ignored", saved == nil)
+	client.onRecents = nil
+	client.onEmote = nil
+end
+
 client:handleControl("plate", "blue")
 check("an unknown control event is ignored", client.beltLevel == 1)
 

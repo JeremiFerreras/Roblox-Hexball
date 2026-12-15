@@ -66,12 +66,15 @@ function Scenario.run(sim)
 		local visibleRanks = 0
 		if mvp then
 			for index = 1, 8 do
-				local row = mvp:FindFirstChild("Rank_" .. tostring(index))
+				local row = mvp:FindFirstChild("Row_" .. tostring(index), true)
 				if row and row.Visible then visibleRanks += 1 end
 			end
 		end
 		sim:check("visual: MVP table displays all four match positions", visibleRanks == 4,
 			"visible ranks: " .. tostring(visibleRanks))
+		local resultLabel = mvp and mvp:FindFirstChild("MatchResult")
+		sim:check("visual: the result card shows the final score", resultLabel ~= nil and resultLabel.Text ~= "",
+			resultLabel and resultLabel.Text or "no label")
 		if mvp then
 			local x, y, width, height = sim.layout.rect(mvp)
 			sim:check("visual: MVP board fits inside the desktop screen",

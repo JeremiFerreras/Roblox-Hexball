@@ -290,7 +290,7 @@ do
 	local ai = newAI()
 	ai:AddBot(1, "red", -1)
 	local bot = ai.bots[1]
-	local me = disc(1, "red", -20, 8, true)
+	local me = disc(1, "red", -20, 14, true)
 	local keptWaiting = true
 	for tick = 30, 55, 5 do
 		local r = ai:approachBall(frame({ [1] = me }, { x = 0, y = 0 }, tick), me, bot, 370, 0)
@@ -547,6 +547,51 @@ do
 	local safe = ai3:approachBall(frame({ [1] = ahead }, { x = 0, y = 0 }), ahead, ai3.bots[1], 370, 0, "tackle")
 	check("tackle: never kicks from a position that sends the ball toward its own goal",
 		safe.kick == false)
+end
+
+-- Tight marking: the presser shadows a controlled carrier at a distance and only commits for a reason.
+do
+	local function setup(ballX, carrierBallGap)
+		local ai = newAI()
+		ai:AddBot(5, "blue", -5)
+		local me = disc(5, "blue", ballX + 40, 0, true)
+		local carrier = disc(1, "red", ballX - carrierBallGap, 0, false)
+		return ai, ai.bots[5], me, carrier, { opponents = {} }
+	end
+	local function press(ai, bot, me, carrier, plan, ballX, tick)
+		return ai:pressOpponent(frame({ [5] = me, [1] = carrier }, { x = ballX, y = 0 }, tick), me, bot, -1, carrier, plan)
+	end
+
+	local ai, bot, me, carrier, plan = setup(0, 14)
+	local engagedEarly = false
+	for tick = 30, 60 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		engagedEarly = engagedEarly or bot.engaged
+	end
+	check("marking: a presser within reach of a controlled ball does not lunge at once", not engagedEarly)
+	local target = ai:pressTarget(frame({ [5] = me, [1] = carrier }, { x = 0, y = 0 }, 60), me, bot, -1, carrier)
+	local markGap = math.sqrt((target.x - carrier.x) ^ 2 + (target.y - carrier.y) ^ 2)
+	check("marking: it stands off at the marking distance, not on top of the carrier", markGap > 45 and markGap < 65)
+	local engagedLater, firstEngaged = false, nil
+	for tick = 61, 160 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		if bot.engaged and not firstEngaged then firstEngaged = tick end
+		engagedLater = engagedLater or bot.engaged
+	end
+	check("marking: after waiting it may go for the ball", engagedLater and firstEngaged ~= nil and firstEngaged <= 30 + 85)
+	local giveUp
+	for tick = 161, 260 do
+		press(ai, bot, me, carrier, plan, 0, tick)
+		if not bot.engaged and bot.tackleUntil and bot.tackleUntil > 0 then giveUp = giveUp or tick end
+	end
+	check("marking: a lunge that does not win the ball is abandoned and followed by a cooldown", giveUp ~= nil and bot.tackleUntil ~= nil)
+
+	local ai2, bot2, me2, loose, plan2 = setup(0, 40)
+	press(ai2, bot2, me2, loose, plan2, 0, 30)
+	check("marking: a loose ball is contested immediately", bot2.engaged == true)
+	local ai3, bot3, me3, carrier3, plan3 = setup(300, 14)
+	press(ai3, bot3, me3, carrier3, plan3, 300, 30)
+	check("marking: with the ball near our own goal there is no waiting", bot3.engaged == true)
 end
 
 -- Carry runs through the ball without kicking it; the collision moves the ball forward.
@@ -981,6 +1026,304 @@ do
 	check("team play: nearby pressure opens an earlier passing option", pressured == "pass")
 	check("team play: the same marginal pass is not forced without pressure", calm ~= "pass")
 	check("team play: holding possession longer makes a good outlet more attractive", held == "pass")
+end
+
+-- Zones are ellipses with their own depth and width, not points with a radius.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -140, 30, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", 60, 0, false) }, { x = 40, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = -140, y = 20, rx = 40, ry = 100 }
+	local contained = true
+	for _, phase in ipairs({ "attack", "defend" }) do
+		local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, phase)
+		local dp = (target.x - zone.x) / zone.rx
+		local dl = (target.y - zone.y) / zone.ry
+		if dp * dp + dl * dl > 1.02 then
+			contained = false
+		end
+	end
+	check("zones: the target stays inside an elliptical zone (narrow in depth, wide across)", contained)
+end
+
+-- A defender covers what enters its zone: it steps into the pass lane to a rival inside the zone.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -150, -70, true)
+	local carrier = disc(5, "blue", -20, 0, false)
+	local receiver = disc(6, "blue", -100, 80, false)
+	local f = frame({ [1] = me, [5] = carrier, [6] = receiver }, { x = -12, y = 0 })
+	ai:prepareFrame(f)
+	local zone = { x = -130, y = 40, rx = 70, ry = 85 }
+	local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, "defend")
+	local abx, aby = receiver.x - carrier.x, receiver.y - carrier.y
+	local t = math.max(0, math.min(1,
+		((target.x - carrier.x) * abx + (target.y - carrier.y) * aby) / (abx * abx + aby * aby)))
+	local laneGap = testDistance(target.x - (carrier.x + abx * t), target.y - (carrier.y + aby * t))
+	local dp = (target.x - zone.x) / zone.rx
+	local dl = (target.y - zone.y) / zone.ry
+	check("zones: a defender steps into the pass lane to the rival inside its zone",
+		laneGap <= 36, string.format("lane gap %.1f", laneGap))
+	check("zones: the covering position is still inside the zone", dp * dp + dl * dl <= 1.02)
+end
+
+-- A settled defender with nobody in its zone is not pushed away from rivals (no "flee" bonus).
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -200, 0, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", -60, 10, false) }, { x = -60, y = 10 })
+	ai:prepareFrame(f)
+	local zone = { x = -200, y = 0, rx = 60, ry = 80 }
+	local target = ai:opportunityTarget(f, me, ai.bots[1], 1, nil, zone, "defend")
+	check("zones: with no threat inside, the defender holds its place between ball and goal",
+		testDistance(target.x - me.x, target.y - me.y) < 25,
+		string.format("moved %.1f", testDistance(target.x - me.x, target.y - me.y)))
+end
+
+-- Micro-flicks: brief twitches for calm bots only; never during a kick.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	bot.command.flick, bot.command.fx, bot.command.fy = "idle", 1, 0
+	local flickTicks, burst, longest = 0, 0, 0
+	for tick = 1, 900 do
+		local input = { x = 0, y = 0, kick = false }
+		ai:applyMicroFlick(bot, tick, input)
+		local legal = (input.x == -1 or input.x == 0 or input.x == 1)
+			and (input.y == -1 or input.y == 0 or input.y == 1)
+		assert(legal, "flick produced an illegal input")
+		if input.x ~= 0 or input.y ~= 0 then
+			flickTicks += 1
+			burst += 1
+			longest = math.max(longest, burst)
+		else
+			burst = 0
+		end
+	end
+	check("micro-flick: a settled bot twitches briefly and rarely",
+		flickTicks >= 6 and longest <= 4 and flickTicks < 900 * 0.15,
+		string.format("%d flick ticks, longest burst %d", flickTicks, longest))
+
+	local untouched = true
+	bot.nextFlick = 0
+	for tick = 1000, 1300 do
+		local input = { x = 0, y = 0, kick = true }
+		ai:applyMicroFlick(bot, tick, input)
+		if input.x ~= 0 or input.y ~= 0 then
+			untouched = false
+		end
+	end
+	check("micro-flick: never while the bot is kicking", untouched)
+end
+
+-- Which role may flick: only calm, settled bots; never pressers, receivers or marking duels.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local settled = { x = 0, y = 0, kick = false, settled = true }
+	bot.role, bot.rivalGap, bot.ballGap = "cover", 200, 200
+	check("micro-flick: a settled covering bot may idle-twitch", ai:flickMode(bot, settled) == "idle")
+	bot.rivalGap = 30
+	check("micro-flick: no twitch with a rival on top", ai:flickMode(bot, settled) == nil)
+	bot.rivalGap, bot.role = 200, "press"
+	check("micro-flick: the presser never twitches", ai:flickMode(bot, settled) == nil)
+	bot.role = "receive"
+	check("micro-flick: a pass receiver never twitches", ai:flickMode(bot, settled) == nil)
+	bot.role, bot.attackIntent = "carrier", { kind = "shot" }
+	check("micro-flick: a carrier lining up a shot never twitches", ai:flickMode(bot, settled) == nil)
+	bot.attackIntent, bot.rivalGap = { kind = "dribble" }, 150
+	check("micro-flick: a free dribbler may jink", ai:flickMode(bot, { x = 0, y = 0, kick = false }) == "jink")
+	check("micro-flick: kicking orders are never flicked",
+		ai:flickMode(bot, { x = 0, y = 0, kick = true }) == nil)
+end
+
+-- The human drift is small, bounded and switches off when a rival is on top.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local largest = 0
+	for tick = 1, 1200 do
+		local p = ai:wander(bot, tick, { x = 10, y = 20 }, 5)
+		largest = math.max(largest, testDistance(p.x - 10, p.y - 20))
+	end
+	check("drift: a calm bot wanders a few units around its target",
+		largest > 1 and largest <= 9.5, string.format("max %.1f", largest))
+	bot.rivalGap = 20
+	local still = ai:wander(bot, 500, { x = 10, y = 20 }, 5)
+	check("drift: no wander with a rival on top", math.abs(still.x - 10) < 1e-6 and math.abs(still.y - 20) < 1e-6)
+end
+
+-- moveTo reports when the bot is already in place.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", 0, 0, true)
+	local f = frame({ [1] = me }, { x = 200, y = 0 })
+	local near = ai:moveTo(f, me, ai.bots[1], { x = 10, y = 0 }, 0, 1)
+	local far = ai:moveTo(f, me, ai.bots[1], { x = 150, y = 0 }, 0, 1)
+	check("moveTo: settled is true near the destination and false far from it",
+		near.settled == true and far.settled == false)
+end
+
+-- Own-goal guard: with the ball in front of our goal and the bot on the field side of it, the bot walks round
+-- the ball instead of driving it into the goal; once behind the ball it clears it.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", -300, 0, true)
+	local f = frame({ [1] = me, [5] = disc(5, "blue", 200, 100, false) }, { x = -340, y = 0 })
+	ai:prepareFrame(f)
+	local out = ai:ownGoalGuard(f, me, ai.bots[1], 1, { opponents = { f.players[5] } }, false)
+	check("own-goal guard: a bot on the field side of a ball by its goal walks round it, not straight at it",
+		out ~= nil and out.kick == false and out.y ~= 0, out and string.format("%d,%d", out.x, out.y) or "nil")
+
+	-- The spot behind the ball, on the line of the clearance.
+	local g = frame({ [1] = disc(1, "red", 0, 0, true), [5] = disc(5, "blue", 200, 100, false) }, { x = -340, y = 0 })
+	local cx, cy = ai:clearanceTarget(g, 1, { g.players[5] })
+	local len = math.sqrt((cx + 340) ^ 2 + cy ^ 2)
+	local behind = disc(1, "red", -340 - (cx + 340) / len * 40, -cy / len * 40, true)
+	g.players[1] = behind
+	ai:prepareFrame(g)
+	check("own-goal guard: behind the ball, orbit-only mode leaves the decision to the caller",
+		ai:ownGoalGuard(g, behind, ai.bots[1], 1, { opponents = { g.players[5] } }, true) == nil)
+	check("own-goal guard: behind the ball, it goes for the clearance",
+		ai:ownGoalGuard(g, behind, ai.bots[1], 1, { opponents = { g.players[5] } }, false) ~= nil)
+
+	local far = frame({ [1] = me, [5] = disc(5, "blue", 200, 100, false) }, { x = 40, y = 0 })
+	ai:prepareFrame(far)
+	check("own-goal guard: a ball far from our goal is not its business",
+		ai:ownGoalGuard(far, me, ai.bots[1], 1, { opponents = {} }, false) == nil)
+
+	-- Blue mirrors it: its own goal is on the right.
+	local blueAI = newAI({ useKeeper = false })
+	blueAI:AddBot(5, "blue", -5)
+	local blueMe = disc(5, "blue", 300, 0, true)
+	local h = frame({ [1] = disc(1, "red", -200, 100, false), [5] = blueMe }, { x = 340, y = 0 })
+	blueAI:prepareFrame(h)
+	local mirrored = blueAI:ownGoalGuard(h, blueMe, blueAI.bots[5], -1, { opponents = { h.players[1] } }, false)
+	check("own-goal guard: blue walks round the ball at its own goal too", mirrored ~= nil and mirrored.y ~= 0)
+end
+
+-- Own-goal guard: the bot only needs to be behind the ball along the direction it really wants to play.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local me = disc(1, "red", -326, 0, true)
+	local f = frame({ [1] = me }, { x = -300, y = 0 })
+	local withAim = ai:ownGoalGuard(f, me, bot, 1, { opponents = {} }, true, -175, 0)
+	local withoutAim = ai:ownGoalGuard(f, me, bot, 1, { opponents = {} }, true)
+	check("own-goal guard: a bot behind the ball along its aim does not walk round it", withAim == nil)
+	check("own-goal guard: without an aim it still insists on the clearance side", withoutAim ~= nil)
+end
+
+-- A walk round the ball that keeps failing is given up (no endless dance).
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local me = disc(1, "red", -250, 0, true)
+	local gaveUp = false
+	for tick = 100, 300, 4 do
+		local f = frame({ [1] = me }, { x = -300, y = 0 }, tick)
+		ai:ownGoalGuard(f, me, bot, 1, { opponents = {} }, true)
+		if (bot.orbitBlockedUntil or 0) > tick then
+			gaveUp = true
+		end
+	end
+	check("own-goal guard: a walk round the ball that keeps failing is given up", gaveUp)
+end
+
+-- attack() passes its chosen dribble direction to the own-goal guard.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local bot = ai.bots[1]
+	local me = disc(1, "red", -326, 11, true)
+	local g = frame({
+		[1] = me,
+		[5] = disc(5, "blue", 120, 0, false),
+	}, { x = -300, y = 0 }, 100)
+	ai:prepareFrame(g)
+
+	local expected = ai:dribbleTarget(g, me, bot, 1, g.plans.red.opponents, nil)
+	local receivedAim
+	local originalGuard = ai.ownGoalGuard
+	ai.ownGoalGuard = function(self, frameState, player, botState, attackDir, plan, orbitOnly, aimX, aimY)
+		receivedAim = { x = aimX, y = aimY }
+		return originalGuard(self, frameState, player, botState, attackDir, plan, orbitOnly, aimX, aimY)
+	end
+
+	local input = ai:attack(g, me, bot, 1, g.plans.red.members, g.plans.red.opponents)
+	ai.ownGoalGuard = originalGuard
+	local sameAim = receivedAim ~= nil
+		and math.abs(receivedAim.x - expected.x) < 1e-6
+		and math.abs(receivedAim.y - expected.y) < 1e-6
+	check("own-goal guard: attack supplies its actual dribble direction", sameAim)
+	check("own-goal guard: an aligned carrier is not sent into an orbit",
+		bot.orbitSince == nil and input.x > 0.2,
+		string.format("orbit=%s input=(%.2f, %.2f)", tostring(bot.orbitSince), input.x, input.y))
+end
+
+-- An idle human next to a still ball stops making the whole team wait.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(2, "red", -2)
+	ai:AddBot(3, "red", -3)
+	local function idleHumanFrame(tick)
+		return frame({
+			[1] = disc(1, "red", 0, 40, false),
+			[2] = disc(2, "red", -150, 0, true),
+			[3] = disc(3, "red", -100, 60, true),
+			[5] = disc(5, "blue", 260, 0, false),
+		}, { x = 0, y = 0 }, tick)
+	end
+	local first = idleHumanFrame(100)
+	ai:prepareFrame(first)
+	check("idle human: the bots yield to a human who has just arrived at the ball",
+		first.plans.red.humanHasPriority == true and first.plans.red.pressSlot == nil)
+	local later = idleHumanFrame(200)
+	ai:prepareFrame(later)
+	check("idle human: after standing still for a while the bots take the ball",
+		later.plans.red.humanHasPriority == false and later.plans.red.pressSlot ~= nil)
+end
+
+-- A human who holds a still ball does not keep possession forever.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(2, "red", -2)
+	local function holdFrame(tick)
+		return frame({
+			[1] = disc(1, "red", 0, 12, false),
+			[2] = disc(2, "red", -150, 0, true),
+			[5] = disc(5, "blue", 260, 0, false),
+		}, { x = 0, y = 0 }, tick)
+	end
+	local early = holdFrame(100)
+	ai:prepareFrame(early)
+	local late = holdFrame(200)
+	ai:prepareFrame(late)
+	check("idle human: a human next to a still ball holds possession at first", early.possessionTeam == "red")
+	check("idle human: after a while the ball counts as free and a bot presses",
+		late.possessionTeam == nil and late.plans.red.pressSlot == 2)
+end
+
+-- At the rival end line the dribble target is never behind the ball.
+do
+	local ai = newAI({ useKeeper = false })
+	ai:AddBot(1, "red", -1)
+	local me = disc(1, "red", 330, 90, true)
+	local f = frame({ [1] = me }, { x = 350, y = 100 })
+	local target = ai:dribbleTarget(f, me, ai.bots[1], 1, {}, nil)
+	check("dribble: with no room at the end line the bot cuts across, never backwards",
+		target.x - 350 >= 20, string.format("dx %.1f", target.x - 350))
 end
 
 print(string.format("PASS %d match bot checks", passed))

@@ -34,7 +34,7 @@ function Scenario.run(sim)
     sim:check("leave: leaving the tab collapses it again",
         tab ~= nil and tab.Size.X.Offset == 38 and leaveLabel.TextTransparency >= 0.99)
 
-    sim:fireOn(a.service("UserInputService"), "InputBegan", { KeyCode = sim.enum.KeyCode.L }, false)
+    sim:fireOn(a.service("UserInputService"), "InputBegan", { KeyCode = sim.enum.KeyCode.L, UserInputType = sim.enum.UserInputType.Keyboard }, false)
     sim:run(0.25)
     local confirm = sim:findGui(a, "LeaveMatchConfirm")
     sim:check("leave: L opens the animated confirmation",

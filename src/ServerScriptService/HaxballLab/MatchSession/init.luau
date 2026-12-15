@@ -35,7 +35,12 @@ function MatchSession.new(config)
 	local MatchAudioEvents = deps.MatchAudioEvents
 	local MatchPerformance = deps.MatchPerformance
 	local MatchBotAI = deps.MatchBotAI
+	-- Catalogue of pitch looks (GuiStadiumScene). Optional: without it every match is "normal".
+	local MapCatalog = deps.MapCatalog
 	local ShopCatalog = deps.ShopCatalog
+	local PlayStyles = deps.PlayStyles
+	local ReplayDirector = deps.ReplayDirector
+	local MatchGoalQuality = deps.MatchGoalQuality
 	local RosterAllocator = deps.RosterAllocator
 	local NetCodec = deps.NetCodec
 	local BallSoundGate = deps.BallSoundGate
@@ -55,11 +60,18 @@ function MatchSession.new(config)
 	local lastAppliedMasks = {}
 	local controlRequests = {}
 	local matchPerformance = MatchPerformance.new(StadiumProfile2D)
+	-- Judges how good each goal was from the play that led to it. It only reads the match: a failure here
+	-- is ignored and never touches the score, the rewards or the rules. The latest verdict is kept in
+	-- `session.lastGoalQuality`, and `hooks.goalQuality(verdict)` is called for each one (for the replay).
+	local goalQualityJudge = deps.MatchGoalQuality and deps.MatchGoalQuality.new(StadiumProfile2D) or nil
 	local botController = MatchBotAI.new(StadiumProfile2D)
 	local botInputsBuffer = {}
 	local localMatch
 	local matchAudioEvents
 	local matchId = 0
+	-- One visual pitch is rolled per match; normal has a relative 10% weight bonus.
+	local currentMap = "normal"
+	local rollMap
 
 	-- Normal 4v4 sessions use PhysicsCore2D. Allocate the legacy state only when a debug
 	-- scenario explicitly selects the retired 2D solver.
@@ -74,6 +86,18 @@ function MatchSession.new(config)
 	local slotBotIds = {}
 	-- Cosmetic ids are tied to bot slots, so round resets do not reroll a bot's accessory.
 	local botCosmeticsBySlot = {}
+	-- Play styles are applied by the server only: humans get the one they equipped, bots always play Equilibrado.
+	local function applySlotStyle(slot)
+		local disc = state and state.players and state.players[slot]
+		if not disc then return end
+		local userId = slotUserIds[slot]
+		local id = nil
+		if userId ~= nil and slotBotIds[slot] == nil and hooks.styleOf then
+			id = hooks.styleOf(userId)
+		end
+		PlayStyles.apply(disc, id)
+	end
+
 	local breakawayAssistStates = {}
 	-- Teams explicitly filled by an admin stay filled as humans replace or leave bot slots.
 	local forcedFullTeams = { red = false, blue = false }
@@ -196,6 +220,17 @@ function MatchSession.new(config)
 		end
 	end
 
+	-- Rolls the look of a NEW match and tells everyone who is watching it.
+	rollMap = function(eventTick)
+		local picked = "normal"
+		if MapCatalog and MapCatalog.pickMap then
+			picked = MapCatalog.pickMap(math.random())
+		end
+		currentMap = picked
+		publishStadiumEvent("mapTheme", { map = picked }, eventTick)
+		return picked
+	end
+
 	local function sendBreakawayAssist(player, active, carrierSlot)
 		publishStadiumEvent("breakawayAssist", {
 			active = active == true,
@@ -264,6 +299,7 @@ function MatchSession.new(config)
 			score = table.clone(state.score),
 			elapsedMatchTicks = localMatch and localMatch.elapsedTicks or 0,
 			performance = matchPerformance:Snapshot(),
+			map = currentMap,
 		}, state.tick, player)
 		local slot = playerUserSlots[player.UserId]
 		local applied = state.coreWorld and state.coreWorld.lastBreakawayAssistApplied
@@ -395,6 +431,7 @@ function MatchSession.new(config)
 			botCosmeticsBySlot[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+				PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 				state.players[slot].isBot = false
 				state.players[slot].cosmetic = nil
 			end
@@ -415,10 +452,12 @@ function MatchSession.new(config)
 			localMatch ~= nil and localMatch.elapsedTicks == 0 and matchState.phase == "kickoff"
 		)
 		player:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
+		player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 		network:release(slot)
 		currentInputs[slot] = { x = 0, y = 0, kick = false }
 		lastCoreKickInputs[slot] = nil
 		touchingCoreBall[slot] = nil
+		applySlotStyle(slot)
 		publishRoster()
 		if hooks.onMemberJoined then hooks.onMemberJoined(player, session) end
 		return slot
@@ -469,6 +508,7 @@ function MatchSession.new(config)
 			and ShopCatalog.rollBotCosmetic(math.random, existingCosmeticCounts) or nil
 		botCosmeticsBySlot[slot] = cosmeticId
 		RosterAllocator.deactivate(disc, state.spawnPoints and state.spawnPoints[slot])
+		PlayStyles.apply(disc) -- a freed slot never keeps its previous player's style
 		disc.ownerUserId, disc.enabled, disc.isBot = botId, true, true
 		disc.cosmetic = cosmeticId
 		slotUserIds[slot], slotBotIds[slot] = botId, botId
@@ -487,6 +527,7 @@ function MatchSession.new(config)
 		botCosmeticsBySlot[slot] = nil
 		if state.players and state.players[slot] then
 			RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+			PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 			state.players[slot].isBot = false
 			state.players[slot].cosmetic = nil
 		end
@@ -662,6 +703,7 @@ function MatchSession.new(config)
 			touchingCoreBall[slot] = nil
 			if state.players and state.players[slot] then
 				RosterAllocator.deactivate(state.players[slot], state.spawnPoints and state.spawnPoints[slot])
+				PlayStyles.apply(state.players[slot]) -- a freed slot never keeps its previous player's style
 			end
 		end
 		if wasMember and hooks.onMemberLeft then
@@ -681,6 +723,7 @@ function MatchSession.new(config)
 			teamPreferences[userId] = nil
 			if player.Parent then
 				player:SetAttribute("SimpleSoccerInMatch", nil)
+				player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				controlRemote:FireClient(player, "matchLeft", {
 					winner = result and result.winner or nil,
 					draw = result and result.draw == true or false,
@@ -826,6 +869,9 @@ function MatchSession.new(config)
 		crowdMode = crowdEnabled == true
 		legacyMode = legacyPhysicsEnabled == true
 		state = new
+		for styledSlot = 1, StadiumProfile2D.PlayerCount do
+			applySlotStyle(styledSlot)
+		end
 		matchPerformance:Reset(buildPerformanceRoster())
 		matchId += 1
 		table.clear(breakawayAssistStates)
@@ -841,6 +887,7 @@ function MatchSession.new(config)
 		-- Keep lobby membership mutually exclusive with the active match, except during intermission.
 		for _, participant in pairs(participants) do
 			participant:SetAttribute("SimpleSoccerInMatch", matchState.phase ~= "finished")
+			participant:SetAttribute("SimpleSoccerWatchingMatch", nil)
 		end
 		matchAudioEvents = localMatch
 			and MatchAudioEvents.new(StadiumProfile2D, { ballSoundGate = BallSoundGate })
@@ -866,6 +913,7 @@ function MatchSession.new(config)
 				botController:AddBot(slot, slot <= StadiumProfile2D.PlayersPerTeam and "red" or "blue", botId)
 			end
 		end
+		rollMap(state.tick)
 		return new
 	end
 
@@ -1102,6 +1150,10 @@ function MatchSession.new(config)
 		}
 	end
 
+	function session:GetLastGoalQuality()
+		return session.lastGoalQuality
+	end
+
 	function session:Preview()
 		if destroyed then
 			return nil
@@ -1292,15 +1344,72 @@ function MatchSession.new(config)
 	end
 	session._paidTransactions = {}
 
+	-- A goal worth showing: hold the match in its goal pause long enough for the replay and tell every client
+	-- which ticks to play back. Clients keep the authoritative path themselves, so no motion data is sent here.
+	local GRADE_TITLES = { epico = "Gol de gran factura", bueno = "Gol destacado" }
+	function session.announceReplay(verdict)
+		if not (ReplayDirector and verdict.highlight and localMatch and matchState and matchState.phase == "goalPause") then
+			return
+		end
+		local window = verdict.window or {}
+		local goalTick = window.goalTick
+		if type(goalTick) ~= "number" then
+			return
+		end
+		session.replayHistory = session.replayHistory or { count = 0 }
+		if not ReplayDirector.mayReplay(session.replayHistory, goalTick) then
+			return
+		end
+		session.replayHistory.count += 1
+		session.replayHistory.lastTick = goalTick
+		session.replaySkip = ReplayDirector.newSkip()
+		local startTick, endTick = ReplayDirector.clipTicks(window, goalTick)
+		local hold = ReplayDirector.holdTicks(startTick, goalTick, endTick)
+		matchState.remainingTicks += hold
+		local labels = {}
+		for _, tag in ipairs(verdict.tags or {}) do
+			local text = MatchGoalQuality and MatchGoalQuality.TagLabels and MatchGoalQuality.TagLabels[tag]
+			if text and #labels < 3 then
+				table.insert(labels, text)
+			end
+		end
+		publishStadiumEvent("goalReplay", {
+			startTick = startTick, goalTick = goalTick, endTick = endTick, holdTicks = hold,
+			grade = verdict.grade, score = verdict.score,
+			title = GRADE_TITLES[verdict.grade] or "Gol destacado", detail = table.concat(labels, " · "),
+			team = verdict.team,
+		}, goalTick)
+	end
+
 	local function publishMatchAudio(result)
 		for _, ruleEvent in ipairs(result.ruleEvents or {}) do
 			if ruleEvent.kind == "matchStarted" then
+				session.replayHistory = { count = 0 }
+				session.replaySkip = nil
 				matchPerformance:Reset(buildPerformanceRoster())
 				publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
+				-- A new match: a new pitch. This is cosmetic only.
+				rollMap(ruleEvent.tick)
 			end
 		end
 		for _, award in ipairs(matchPerformance:Observe(result, state)) do
 			publishStadiumEvent("performanceAward", award, award.tick)
+		end
+		if goalQualityJudge then
+			local judged, verdicts = pcall(function()
+				return goalQualityJudge:Observe(result, state)
+			end)
+			if judged then
+				for _, verdict in ipairs(verdicts) do
+					session.lastGoalQuality = verdict
+					session.announceReplay(verdict)
+					if hooks.goalQuality then
+						pcall(hooks.goalQuality, verdict)
+					end
+				end
+			else
+				warn("Simple Soccer goal quality failed: " .. tostring(verdicts))
+			end
 		end
 		local ball = state.ball
 		for _, event in ipairs(result.physicsEvents) do
@@ -1854,6 +1963,7 @@ function MatchSession.new(config)
 			return false
 		end
 		spectators[player.UserId] = player
+		player:SetAttribute("SimpleSoccerWatchingMatch", true)
 		local ok, s = pcall(snapshot)
 		if ok then
 			s.resync = true
@@ -1866,7 +1976,11 @@ function MatchSession.new(config)
 	end
 
 	function session:RemoveSpectator(player)
+		local wasSpectating = spectators[player.UserId] ~= nil
 		spectators[player.UserId] = nil
+		if wasSpectating and player.Parent then
+			player:SetAttribute("SimpleSoccerWatchingMatch", nil)
+		end
 	end
 
 	function session:IsSpectator(player)
@@ -1901,7 +2015,10 @@ function MatchSession.new(config)
 		adminCommandTicks[userId] = nil
 		teamPreferences[userId] = nil
 		releaseMatchSlot(player)
-		if player.Parent then player:SetAttribute("SimpleSoccerInMatch", nil) end
+		if player.Parent then
+			player:SetAttribute("SimpleSoccerInMatch", nil)
+			player:SetAttribute("SimpleSoccerWatchingMatch", nil)
+		end
 		reconcileBots()
 		return true
 	end
@@ -1951,6 +2068,26 @@ function MatchSession.new(config)
 		return count
 	end
 
+	-- A human asks to skip the goal replay. The film is cut for everyone once most of the humans ask.
+	function session:VoteReplaySkip(player)
+		local skip = session.replaySkip
+		if not skip or destroyed or participants[player.UserId] == nil
+			or not (matchState and matchState.phase == "goalPause") then
+			return false
+		end
+		local ids = {}
+		for _, member in pairs(participants) do
+			table.insert(ids, member.UserId)
+		end
+		if not skip:vote(player.UserId, ids) then
+			return false
+		end
+		session.replaySkip = nil
+		matchState.remainingTicks = math.min(matchState.remainingTicks, ReplayDirector.SKIP_GRACE)
+		publishStadiumEvent("goalReplaySkip", {}, state.tick)
+		return true
+	end
+
 	function session:Members()
 		local list = {}
 		for _, player in pairs(participants) do
@@ -1998,6 +2135,7 @@ function MatchSession.new(config)
 	-- A player left the server (or was removed from this session by the manager).
 	function session:ForgetPlayer(player)
 		spectators[player.UserId] = nil
+		if player.Parent then player:SetAttribute("SimpleSoccerWatchingMatch", nil) end
 		controlRequests[player.UserId] = nil
 		adminCommandTicks[player.UserId] = nil
 		teamPreferences[player.UserId] = nil
@@ -2059,6 +2197,7 @@ function MatchSession.new(config)
 			state = state,
 			localMatch = localMatch,
 			theme = sessionTheme,
+			map = currentMap,
 		}
 	end
 
@@ -2073,12 +2212,14 @@ function MatchSession.new(config)
 			teamPreferences[userId] = nil
 			if player.Parent then
 				player:SetAttribute("SimpleSoccerInMatch", nil)
+				player:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				controlRemote:FireClient(player, "matchLeft", { closed = true, reason = reason or "closed" })
 			end
 		end
 		for userId, watcher in pairs(table.clone(spectators)) do
 			spectators[userId] = nil
 			if watcher.Parent then
+				watcher:SetAttribute("SimpleSoccerWatchingMatch", nil)
 				-- A watcher of a match that was played to the end also gets its result.
 				local result = reason == "match-finished" and lobbyReturnResult or nil
 				controlRemote:FireClient(watcher, "matchLeft", {

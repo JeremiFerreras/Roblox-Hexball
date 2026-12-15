@@ -11,7 +11,9 @@ local SealedCore = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysi
 local SealedProfile = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Profile")
 local SealedReference = require("../../src/ReplicatedStorage/HaxballLab/ShowcasePhysics/Reference")
 local TouchInput = require("../../src/ReplicatedStorage/HaxballLab/TouchInput")
+local GamepadInput = require("../../src/ReplicatedStorage/HaxballLab/GamepadInput")
 local SettingsModel = require("../../src/ReplicatedStorage/HaxballLab/SettingsModel")
+local PingMeter = require("../../src/ReplicatedStorage/HaxballLab/PingMeter")
 local MatchTiming = require("../../src/ReplicatedStorage/HaxballLab/MatchTiming")
 
 local passed = 0
@@ -29,6 +31,97 @@ end
 
 local scene = Scene.build(Profile, Reference)
 check("stadium bounds retain 840x400 logical units", scene.width == 840 and scene.height == 400)
+do
+    local function fakeScale(value)
+        return {
+            Scale = value,
+            IsA = function(_, className) return className == "UIScale" end,
+        }
+    end
+    local function fakeFrame(parent, children)
+        return {
+            Parent = parent,
+            GetChildren = function(self) return self.Children end,
+            Children = children or {},
+        }
+    end
+    local fitScale = fakeScale(1.2)
+    local animScale = fakeScale(0.9)
+    local fit = fakeFrame(nil, { fitScale })
+    local window = fakeFrame(fit, { animScale })
+    local body = fakeFrame(window)
+    local preview = fakeFrame(body)
+    local stage = fakeFrame(preview)
+    local ancestorScale = Renderer.getAncestorUIScale(stage)
+    check("shop renderer detects nested fitScale and animScale ancestors",
+        near(ancestorScale, 1.2 * 0.9))
+    local localWidth, localHeight = Renderer.unscaleViewportSize(710, 351, ancestorScale)
+    check("shop renderer converts AbsoluteSize back to local UDim offset units",
+        near(localWidth, 710 / 1.08) and near(localHeight, 351 / 1.08))
+    local stageFit = Renderer.fitBoundsScale(localWidth, localHeight, scene.bounds, 0.94)
+    local renderedWidth = (scene.bounds.maxX - scene.bounds.minX) * stageFit * ancestorScale
+    local renderedHeight = (scene.bounds.maxY - scene.bounds.minY) * stageFit * ancestorScale
+    local renderedCentreX = localWidth * 0.5 * ancestorScale
+    local renderedCentreY = localHeight * 0.5 * ancestorScale
+    check("UIScale is applied exactly once to the fitted pitch",
+        renderedWidth <= 710 and renderedHeight <= 351)
+    check("UIScaled pitch origin remains centred in the visible stage",
+        near(renderedCentreX, 355) and near(renderedCentreY, 175.5))
+end
+
+do
+    local base = Renderer.fitBoundsScale(840, 400, scene.bounds)
+    local shopFit = Renderer.fitBoundsScale(840, 400, scene.bounds, 0.94)
+    local originX, originY = Renderer.worldToViewport(0, 0, { width = 840, height = 400, scale = shopFit })
+    check("static stadium origin is exactly the viewport centre", near(originX, 420) and near(originY, 200))
+    local leftGoalX = Renderer.worldToViewport(scene.bounds.minX, 0,
+        { width = 840, height = 400, scale = shopFit })
+    local rightGoalX = Renderer.worldToViewport(scene.bounds.maxX, 0,
+        { width = 840, height = 400, scale = shopFit })
+    check("both ends of the stadium are symmetrically placed around the viewport centre",
+        near(leftGoalX + rightGoalX, 840))
+    local horizontalInset = (840 - (scene.bounds.maxX - scene.bounds.minX) * shopFit) * 0.5 / 840
+    local verticalInset = (400 - (scene.bounds.maxY - scene.bounds.minY) * shopFit) * 0.5 / 400
+    check("shop showcase uses a 94% fit with a small 3% safety margin", near(shopFit, base * 0.94))
+    check("shop showcase keeps the full stadium bounds inside the host frame",
+        (scene.bounds.maxX - scene.bounds.minX) * shopFit <= 840
+            and (scene.bounds.maxY - scene.bounds.minY) * shopFit <= 400)
+    check("default stadium fit remains unchanged when no padding is requested", near(base, 1))
+
+    -- The shop stage can be letterboxed by the surrounding window on different screen ratios.
+    -- In every case both goals and both touchlines must remain inside the actual renderer viewport.
+    local viewports = {
+        { 900, 320 }, { 620, 360 }, { 420, 360 }, { 360, 620 }, { 1280, 420 }, { 480, 220 },
+    }
+    for _, viewport in ipairs(viewports) do
+        local width, height = viewport[1], viewport[2]
+        local scale = Renderer.fitBoundsScale(width, height, scene.bounds, 0.94)
+        local layout = { width = width, height = height, scale = scale }
+        local drawnLeftX = Renderer.worldToViewport(scene.bounds.minX, 0, layout)
+        local drawnRightX = Renderer.worldToViewport(scene.bounds.maxX, 0, layout)
+        local _, drawnTopY = Renderer.worldToViewport(0, scene.bounds.maxY, layout)
+        local _, drawnBottomY = Renderer.worldToViewport(0, scene.bounds.minY, layout)
+        check(string.format("showcase fits both goals at %dx%d", width, height),
+            drawnLeftX >= 0 and drawnRightX <= width and drawnTopY >= 0 and drawnBottomY <= height)
+        check(string.format("showcase remains centred at %dx%d", width, height),
+            near((drawnLeftX + drawnRightX) * 0.5, width * 0.5))
+    end
+
+    local geometryInsideBounds = true
+    for _, line in ipairs(scene.lines) do
+        geometryInsideBounds = geometryInsideBounds
+            and line.a.x >= scene.bounds.minX and line.a.x <= scene.bounds.maxX
+            and line.b.x >= scene.bounds.minX and line.b.x <= scene.bounds.maxX
+            and line.a.y >= scene.bounds.minY and line.a.y <= scene.bounds.maxY
+            and line.b.y >= scene.bounds.minY and line.b.y <= scene.bounds.maxY
+    end
+    for _, post in ipairs(scene.posts) do
+        geometryInsideBounds = geometryInsideBounds
+            and post.x - post.radius >= scene.bounds.minX and post.x + post.radius <= scene.bounds.maxX
+            and post.y - post.radius >= scene.bounds.minY and post.y + post.radius <= scene.bounds.maxY
+    end
+    check("all goal nets, posts and field lines lie inside the fitted stadium bounds", geometryInsideBounds)
+end
 check("playable grass rectangle matches Classic HBS", scene.grass.minX == -370 and scene.grass.maxX == 370
     and scene.grass.minY == -170 and scene.grass.maxY == 170)
 check("all four physical posts are present", #scene.posts == 4)
@@ -89,12 +182,74 @@ do
 			and Codec.input(mask).x == mx and Codec.input(mask).y == my
 	end
 	check("touch stick: every angle yields a valid wire mask that decodes back", ok)
+
+	-- Turning must not lag: the stick centre follows a finger that wanders past the ring, so reversing is a
+	-- short drag instead of crossing the whole distance the finger had travelled.
+	local sx, sy = TouchInput.followShift(40, 0, R)
+	-- Player-customised layout (issue #3).
+	check("touch layout: full opacity keeps the design transparency", TouchInput.fade(0.55, 1) == 0.55)
+	check("touch layout: lower opacity fades towards invisible", math.abs(TouchInput.fade(0.25, 0.5) - 0.625) < 1e-9 and TouchInput.fade(0.25, 0) == 1)
+	check("touch layout: opacity is clamped", TouchInput.fade(0.25, 5) == 0.25 and TouchInput.fade(0.25, -1) == 1)
+	local px, py = TouchInput.placed(0.5, 0.5, 800, 400, 50)
+	check("touch layout: a parked control keeps its screen fraction", px == 400 and py == 200)
+	px, py = TouchInput.placed(0.99, 0.01, 800, 400, 50)
+	check("touch layout: a parked control stays fully on screen", px == 750 and py == 50)
+	px, py = TouchInput.placed(0.5, 0.5, 60, 60, 50)
+	check("touch layout: a control bigger than the screen does not produce NaN", px == 50 and py == 50)
+	check("touch layout: touches near the parked stick grab it", TouchInput.hitsStickHome(150, 300, 140, 300, 60) and not TouchInput.hitsStickHome(400, 300, 140, 300, 60))
+	check("touch stick: a finger inside the ring does not move the centre", sx == 0 and sy == 0)
+	sx, sy = TouchInput.followShift(200, 0, R)
+	check("touch stick: past the ring the centre follows, leaving the finger on the ring", sx == 140 and sy == 0)
+	sx, sy = TouchInput.followShift(-90, 120, R)
+	local remaining = math.sqrt((-90 - sx) ^ 2 + (120 - sy) ^ 2)
+	check("touch stick: following keeps the finger exactly one radius away on any heading", math.abs(remaining - R) < 1e-6)
+	do
+		local fx, fy = TouchInput.followShift(500, 0, R) -- finger has run 500 px to the right
+		local nx, ny, ni = dir(500 - fx, 0 - fy)
+		check("touch stick: far right still moves right", nx == 1 and ny == 0)
+		-- Now the finger goes back 2*R to the left of where it was (relative to the moved centre).
+		local bx, by = dir(500 - fx - 1.2 * R, 0, ni)
+		check("touch stick: turning round needs about one radius of drag, not hundreds of pixels", bx == -1 or bx == 0)
+		bx = dir(500 - fx - 2 * R, 0, ni)
+		check("touch stick: a drag of two radii reverses the direction", bx == -1)
+	end
+	local sticky = TouchInput.Config.stickyAngle
+	check("touch stick: hysteresis stays just above half a sector (no flicker, little lag)",
+		sticky > math.pi / 8 and sticky < math.pi / 6)
+	check("touch stick: a tablet's stick is not bigger than a phone's by more than a third",
+		TouchInput.stickRadius(1280, 800) <= TouchInput.stickRadius(844, 390) * 1.4
+		and TouchInput.stickRadius(2000, 1500) == TouchInput.Config.maxRadius
+		and TouchInput.stickRadius(300, 200) == TouchInput.Config.minRadius)
 	local fx, fy, fd = dir(0 / 0, 10)
 	check("touch stick: NaN input is neutral", fx == 0 and fy == 0 and fd == nil)
 	local cx, cy, d = TouchInput.kickButtonLayout(844, 390, 47, 21)
 	check("kick button stays inside the safe area", cx + d / 2 <= 844 - 47 and cy + d / 2 <= 390 - 21 and d >= 72)
 	cx, cy, d = TouchInput.kickButtonLayout(2000, 1500, 0, 0)
 	check("kick button is capped on large screens", d <= 140)
+end
+
+-- Gamepad input: the analog stick is quantized into the same 8-way protocol as touch/keyboard.
+do
+	local x, y = GamepadInput.direction(1, 0)
+	check("gamepad: right thumbstick direction", x == 1 and y == 0)
+	x, y = GamepadInput.direction(0, 1)
+	check("gamepad: up is positive Y", x == 0 and y == 1)
+	x, y = GamepadInput.direction(1, 1)
+	check("gamepad: diagonal input is retained", x == 1 and y == 1)
+	x, y = GamepadInput.direction(0.1, 0.1)
+	check("gamepad: radial deadzone prevents drift", x == 0 and y == 0)
+	local mx, my = GamepadInput.dpadDirection("DPadLeft")
+	check("gamepad: D-pad maps left", mx == -1 and my == 0)
+	mx, my = GamepadInput.dpadDirection("DPadUp")
+	check("gamepad: D-pad maps up", mx == 0 and my == 1)
+	mx, my = GamepadInput.dpadDirection("ButtonA")
+	check("gamepad: non-D-pad buttons never move", mx == 0 and my == 0)
+	check("gamepad: all Roblox gamepad slots are recognised", GamepadInput.isGamepad("Gamepad1") and GamepadInput.isGamepad("Gamepad8"))
+	check("gamepad: keyboard and touch are not misidentified", not GamepadInput.isGamepad("Keyboard") and not GamepadInput.isGamepad("Touch"))
+	check("gamepad: A and X can kick", GamepadInput.isKickButton("ButtonA") and GamepadInput.isKickButton("ButtonX"))
+	check("gamepad: B is reserved for back", GamepadInput.isBackButton("ButtonB") and not GamepadInput.isKickButton("ButtonB"))
+	local nx, ny, index = GamepadInput.direction(0 / 0, 1)
+	check("gamepad: invalid axis values are neutral", nx == 0 and ny == 0 and index == nil)
 end
 
 -- Settings model: volumes, slider mapping and the redeemable test code.
@@ -368,8 +523,8 @@ check("player number is a centered child of its moving disc",
     and near(tokenOne.label.Size.ScaleY, 0.88))
 -- At 1280x720 the view spans 800x450 units, so the camera may only travel x in [-20, 20]:
 -- following the player at x=-162.5 is clamped to -20 and the player sits left of centre.
-check("static pitch World container follows the clamped camera",
-    near(renderer.world.Position.X, 672) and near(renderer.world.Position.Y, 360))
+check("static pitch World container follows the clamped camera from the viewport centre",
+    near(renderer.world.Position.X, 32) and near(renderer.world.Position.Y, 0))
 check("red token is visible and offset from the clamped camera", tokenOne.frame.Visible
     and near(tokenOne.frame.Position.X, 412) and near(tokenOne.frame.Position.Y, 360))
 check("blue slot five uses its remote position", tokenFive.frame.Visible
@@ -598,8 +753,10 @@ boundedStart.ball.x, boundedStart.ball.vx = 0, -3
 local boundedEnd = presentationState(2)
 boundedEnd.ball.x, boundedEnd.ball.vx = 2, 3
 local bounded = sampleBufferedMidpoint(boundedPresentation, boundedStart, boundedEnd)
+-- A reversal is drawn as the two straight legs it really was (out to the turn, back), which can pass the
+-- endpoints by at most the excursion bound (a quarter of speed * duration = 1.5 here); never a spline loop.
 check("collision-direction changes cannot create large spline overshoot",
-    bounded ~= nil and bounded.ball.x >= 0 and bounded.ball.x <= 2)
+    bounded ~= nil and bounded.ball.x >= -1.5 and bounded.ball.x <= 3.5)
 
 local kickoffPresentation = SnapshotBuffer.new()
 local kickoffStart = presentationState(0, "kickoff")
@@ -1223,5 +1380,45 @@ check("shop thumbnails omit sub-pixel layers before and after UIScale measuremen
     thumbnailsRenderable and thumbnailsKeepVisibleArt and thumbnailCosmeticCount == 44
         and thumbnailCulledParts > 0)
 Renderer.CosmeticArt = nil
+
+-- Ping readout and its setting.
+do
+	check("ping: whole milliseconds", PingMeter.format(42.4) == "42 ms" and PingMeter.format(42.6) == "43 ms" and PingMeter.format(0) == "0 ms")
+	check("ping: no reading shows dashes", PingMeter.format(nil) == "-- ms" and PingMeter.format(0 / 0) == "-- ms"
+		and PingMeter.format(-5) == "-- ms" and PingMeter.format(math.huge) == "-- ms" and PingMeter.format("x") == "-- ms")
+	check("ping: absurd readings are capped", PingMeter.format(123456) == "9999 ms")
+	check("ping: the first working source wins", PingMeter.pick({ function() return nil end, function() return 31 end, function() return 99 end }) == 31)
+	check("ping: a source that errors is skipped", PingMeter.pick({ function() error("no stats") end, function() return 55 end }) == 55)
+	check("ping: bad numbers are skipped", PingMeter.pick({ function() return 0 / 0 end, function() return -1 end, function() return 12 end }) == 12)
+	check("ping: no source works gives nil", PingMeter.pick({ function() return nil end }) == nil and PingMeter.pick({}) == nil)
+
+	local model = SettingsModel.new()
+	check("ping setting: off by default", model:getShowPing() == false)
+	local seen = {}
+	model:subscribeShowPing(function(show) table.insert(seen, show) end)
+	check("ping setting: late subscribers are told the current choice", #seen == 1 and seen[1] == false)
+	check("ping setting: turning on is reported once", model:setShowPing(true) == true and model:setShowPing(true) == false
+		and #seen == 2 and seen[2] == true and model:getShowPing() == true)
+	check("ping setting: only booleans are accepted", model:setShowPing("yes") == false and model:setShowPing(nil) == false
+		and model:setShowPing(1) == false and model:getShowPing() == true)
+	check("ping setting: turning off is reported", model:setShowPing(false) == true and seen[3] == false)
+end
+
+do
+	-- Aim arc: it only exists while the ball is within reach and points from your disc to the ball, which is
+	-- the direction the physics kicks in.
+	local dx, dy, state = Renderer.kickAim(0, 0, 15, 27, 0, 10) -- gap 2: inside the kick range
+	check("kick aim: the ball in range gives the disc-to-ball direction", dx == 1 and dy == 0 and state == "ready")
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 0, -35, 10) -- gap 10: about to be in range
+	check("kick aim: a ball almost in range lights the arc softly", dx == 0 and dy == -1 and state == "near")
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 200, 0, 10)
+	check("kick aim: a far ball shows nothing", dx == nil and dy == nil and state == nil)
+	dx, dy = Renderer.kickAim(10, 10, 15, 10, 10, 10)
+	check("kick aim: a ball exactly on the disc has no direction", dx == nil)
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 18, 18, 10)
+	check("kick aim: the direction is a unit vector", state == "ready" and math.abs(dx * dx + dy * dy - 1) < 1e-9)
+	check("kick aim: the range matches the physics extra reach", Renderer.kickAim(0, 0, 15, 15 + 10 + 3.9, 0, 10) == 1
+		and select(3, Renderer.kickAim(0, 0, 15, 15 + 10 + 4.1, 0, 10)) == "near")
+end
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))

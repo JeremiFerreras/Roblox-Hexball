@@ -108,6 +108,10 @@ local function placeLine(ui, frame, x1, y1, x2, y2, thickness)
     frame.Rotation = math.deg(math.atan2(dy, dx))
 end
 
+-- The arc is drawn as a few short straight pieces on a circle just outside the disc.
+local ARC_SEGMENTS = 4
+local ARC_HALF_ANGLE = math.rad(38)
+
 local function near(a, b)
     return math.abs(a - b) < 1e-4
 end
@@ -142,6 +146,8 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ui = ui,
         scene = scene,
         sceneApi = sceneApi,
+        -- For mounted previews, measure the frame that owns the clipping boundary directly.
+        viewportFrame = hostFrame,
         renderLayout = {},
         requestedCamera = {},
         renderCamera = {},
@@ -254,16 +260,16 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         ZIndex = 5,
     })
 
-    -- Static pitch geometry lives in one container positioned at the logical origin.
-    -- Following the camera then moves a single Frame instead of re-laying out every
-    -- stripe, line and post on every rendered frame.
+    -- Static pitch geometry lives in a viewport-sized layer. Its children are positioned
+    -- around the real viewport centre; camera motion still moves this one layer as a unit.
+    -- A zero-sized parent made the showcase's world origin depend on an out-of-viewport offset.
     self.world = create(ui, "Frame", self.root, {
         Name = "World",
         AnchorPoint = ui.vector(0, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Position = ui.offset(0, 0),
-        Size = ui.offset(0, 0),
+        Size = ui.scale(1, 1),
         ZIndex = 1,
     })
 
@@ -315,11 +321,17 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         colorFrom(ui, scene.palette, "line"), 2.2)
     self.postFrames = {}
     for _, post in ipairs(scene.posts) do
-        local frame = makeCircle(ui, self.world, post.id, 8,
+        local frame, border = makeCircle(ui, self.world, post.id, 8,
             colorFrom(ui, scene.palette, post.fill),
             colorFrom(ui, scene.palette, post.stroke), 2.4)
-        table.insert(self.postFrames, { frame = frame, source = post })
+        table.insert(self.postFrames, { frame = frame, source = post, border = border })
     end
+
+    -- Decorations and particles of the current map (the scene may already carry one).
+    self.stripeVersion = scene.stripeVersion or 0
+    self.decorFrames = {}
+    self:_rebuildDecor()
+    self:_rebuildAmbient()
 
     for slot = 1, scene.playerCount do
         local team = slot <= scene.playersPerTeam and "red" or "blue"
@@ -417,14 +429,20 @@ function Renderer.new(playerGui, scene, ui, sceneApi, hostFrame)
         local assistMarkB = makeLine(ui, frame, "RecoveryMarkB", ui.color(188, 199, 163), 25)
         assistMarkA.BackgroundTransparency = 0.42
         assistMarkB.BackgroundTransparency = 0.42
+        -- White arc on the side of the ball when it is within kick reach (only ever shown for the local player).
+        local arcLines = {}
+        for index = 1, ARC_SEGMENTS do
+            arcLines[index] = makeLine(ui, frame, "AimArc" .. index, ui.color(255, 255, 255), 25)
+            arcLines[index].BackgroundTransparency = 0.2
+        end
         self.playerTokens[slot] = {
             frame = frame, border = border, avatar = avatar, label = label, botTag = botTag,
             cosmeticHolder = cosmeticHolder, cosmeticScale = cosmeticScale, youTag = youTag,
-            assistMarkA = assistMarkA, assistMarkB = assistMarkB,
+            assistMarkA = assistMarkA, assistMarkB = assistMarkB, arcLines = arcLines,
         }
     end
 
-    self.ballToken = makeCircle(ui, self.root, "Ball", 22,
+    self.ballToken, self.ballBorder = makeCircle(ui, self.root, "Ball", 22,
         colorFrom(ui, scene.palette, "ball"),
         colorFrom(ui, scene.palette, "goal"), 2.2)
 
@@ -477,6 +495,209 @@ function Renderer:refreshTeamTheme()
     end
 end
 
+-- Static drawings of the current map (see GuiStadiumScene.MapThemes): lines, circles and rectangles
+-- in world units, drawn between the ground markings and the field lines.
+function Renderer:_rebuildDecor()
+    for _, entry in ipairs(self.decorFrames or EMPTY_LIST) do
+        entry.frame:Destroy()
+    end
+    self.decorFrames = {}
+    local map = self.scene.map
+    local ui = self.ui
+    for index, spec in ipairs(map and map.decor or EMPTY_LIST) do
+        local frame, border
+        local transparency = 1 - (spec.alpha or 1)
+        if spec.kind == "line" then
+            frame = makeLine(ui, self.world, "Decor" .. index,
+                ui.color(spec.color[1], spec.color[2], spec.color[3]), 4)
+            frame.BackgroundTransparency = transparency
+        elseif spec.kind == "circle" then
+            local fill = spec.fill and ui.color(spec.fill[1], spec.fill[2], spec.fill[3]) or nil
+            local stroke = spec.stroke and ui.color(spec.stroke[1], spec.stroke[2], spec.stroke[3]) or nil
+            frame, border = makeCircle(ui, self.world, "Decor" .. index, 4, fill, stroke, spec.strokeW)
+            if fill then
+                frame.BackgroundTransparency = transparency
+            end
+            if border then
+                border.Transparency = transparency
+            end
+        else
+            local fill = spec.fill and ui.color(spec.fill[1], spec.fill[2], spec.fill[3]) or nil
+            frame = create(ui, "Frame", self.world, {
+                Name = "Decor" .. index,
+                AnchorPoint = ui.vector(0.5, 0.5),
+                BackgroundColor3 = fill or ui.color(0, 0, 0),
+                BackgroundTransparency = fill and transparency or 1,
+                BorderSizePixel = 0,
+                Position = ui.offset(0, 0),
+                Size = ui.offset(0, 0),
+                Visible = false,
+                ZIndex = 4,
+            })
+            if spec.round then
+                create(ui, "UICorner", frame, { CornerRadius = ui.circleCorner })
+            end
+            if spec.stroke then
+                border = makeStroke(ui, frame, ui.color(spec.stroke[1], spec.stroke[2], spec.stroke[3]),
+                    spec.strokeW or 1.5)
+                border.Transparency = transparency
+            end
+        end
+        table.insert(self.decorFrames, { frame = frame, source = spec, border = border })
+    end
+    -- Positions are computed in _placeStatic, which runs again on the next render.
+    self.lastScale = nil
+end
+
+-- Floating particles of the current map (leaves, dust, snow, embers). Only the live match draws
+-- them: mounted previews (menus, shop) skip them.
+function Renderer:_rebuildAmbient()
+    local previous = self.ambient
+    if previous then
+        for _, particle in ipairs(previous.particles) do
+            particle.frame:Destroy()
+        end
+    end
+    self.ambient = nil
+    local map = self.scene.map
+    local spec = map and map.ambient
+    if not spec or self.mounted or Renderer.AmbientEnabled == false then
+        return
+    end
+    local ui = self.ui
+    local bounds = self.scene.bounds
+    local function between(range)
+        return range[1] + math.random() * (range[2] - range[1])
+    end
+    local particles = {}
+    for index = 1, spec.count do
+        local color = spec.colors[(index - 1) % #spec.colors + 1]
+        local frame = create(ui, "Frame", self.world, {
+            Name = "Ambient" .. index,
+            AnchorPoint = ui.vector(0.5, 0.5),
+            BackgroundColor3 = ui.color(color[1], color[2], color[3]),
+            BackgroundTransparency = 1 - (spec.alpha or 0.8),
+            BorderSizePixel = 0,
+            Position = ui.offset(0, 0),
+            Size = ui.offset(0, 0),
+            Visible = false,
+            ZIndex = 9,
+        })
+        if spec.shape ~= "rect" then
+            create(ui, "UICorner", frame, { CornerRadius = ui.circleCorner })
+        end
+        table.insert(particles, {
+            frame = frame,
+            size = between(spec.size),
+            x = bounds.minX + math.random() * (bounds.maxX - bounds.minX),
+            y = bounds.minY + math.random() * (bounds.maxY - bounds.minY),
+            vx = between(spec.speedX),
+            vy = between(spec.speedY),
+            sway = spec.sway or 0,
+            swayFreq = 0.8 + math.random() * 1.4,
+            phase = math.random() * 6.28,
+            spin = spec.spin and between(spec.spin) or 0,
+            rot = math.random() * 360,
+        })
+    end
+    self.ambient = { spec = spec, particles = particles, lastClock = os.clock() }
+end
+
+function Renderer:_updateAmbient(layout)
+    local ambient = self.ambient
+    if not ambient then
+        return
+    end
+    local now = os.clock()
+    local dt = math.clamp(now - ambient.lastClock, 0, 0.1)
+    ambient.lastClock = now
+    local bounds = self.scene.bounds
+    local rect = ambient.spec.shape == "rect"
+    for _, p in ipairs(ambient.particles) do
+        p.x += (p.vx + math.cos(now * p.swayFreq + p.phase) * p.sway) * dt
+        p.y += p.vy * dt
+        p.rot += p.spin * dt
+        if p.y < bounds.minY - 12 then
+            p.y = bounds.maxY + 12
+            p.x = bounds.minX + math.random() * (bounds.maxX - bounds.minX)
+        elseif p.y > bounds.maxY + 12 then
+            p.y = bounds.minY - 12
+            p.x = bounds.minX + math.random() * (bounds.maxX - bounds.minX)
+        end
+        if p.x > bounds.maxX + 12 then
+            p.x = bounds.minX - 12
+        elseif p.x < bounds.minX - 12 then
+            p.x = bounds.maxX + 12
+        end
+        local sx, sy = Renderer.worldToViewport(p.x, p.y, layout)
+        p.frame.Position = self.ui.offset(sx, sy)
+        p.frame.Size = self.ui.offset(p.size * layout.scale * (rect and 1.5 or 1), p.size * layout.scale)
+        p.frame.Rotation = p.rot
+        if not p.frame.Visible then
+            p.frame.Visible = true
+        end
+    end
+end
+
+-- Repaint everything that depends on the map after GuiStadiumScene.applyMapTheme changed the scene:
+-- ground, stripes (rebuilt if their pattern changed), lines, posts, ball, decor and particles.
+function Renderer:refreshMapTheme()
+    local ui, scene = self.ui, self.scene
+    local palette = scene.palette
+    self.root.BackgroundColor3 = self.lobbyMode and ui.color(207, 177, 125)
+        or colorFrom(ui, palette, "outerGrass")
+    self.grass.BackgroundColor3 = colorFrom(ui, palette, "grass")
+
+    if self.stripeVersion ~= (scene.stripeVersion or 0) then
+        for _, entry in ipairs(self.stripeFrames) do
+            entry.frame:Destroy()
+        end
+        self.stripeFrames = {}
+        for _, stripe in ipairs(scene.stripes) do
+            local frame = makeLine(ui, self.grass, stripe.id, colorFrom(ui, palette, stripe.color), 2)
+            table.insert(self.stripeFrames, { frame = frame, source = stripe })
+        end
+        self.stripeVersion = scene.stripeVersion or 0
+    else
+        for _, entry in ipairs(self.stripeFrames) do
+            entry.frame.BackgroundColor3 = colorFrom(ui, palette, entry.source.color)
+        end
+    end
+
+    for _, entry in ipairs(self.lineFrames) do
+        entry.frame.BackgroundColor3 = colorFrom(ui, palette, entry.source.color)
+    end
+    if self.centerCircleStroke then
+        self.centerCircleStroke.Color = colorFrom(ui, palette, "line")
+    end
+    for _, entry in ipairs(self.postFrames) do
+        entry.frame.BackgroundColor3 = colorFrom(ui, palette, entry.source.fill)
+        if entry.border then
+            entry.border.Color = colorFrom(ui, palette, entry.source.stroke)
+        end
+    end
+    if self.ballToken then
+        self.ballToken.BackgroundColor3 = colorFrom(ui, palette, "ball")
+    end
+    if self.ballBorder then
+        self.ballBorder.Color = colorFrom(ui, palette, "goal")
+    end
+    for _, token in ipairs(self.trailTokens or EMPTY_LIST) do
+        token.BackgroundColor3 = colorFrom(ui, palette, "ball")
+    end
+    for _, token in ipairs(self.playerTokens) do
+        if token.border then
+            token.border.Color = colorFrom(ui, palette, token.kicking and "ball" or "goal")
+        end
+    end
+
+    -- Team discs, goal tints and numbers follow the (possibly corrected) team colours.
+    self:refreshTeamTheme()
+    self:_rebuildDecor()
+    self:_rebuildAmbient()
+    self.lastScale = nil
+end
+
 -- Intermission keeps only moving player discs on screen: no pitch, ball, or match numbers.
 function Renderer:setLobbyMode(enabled)
     enabled = enabled == true
@@ -510,13 +731,17 @@ end
 -- changes (window resize) and never while the camera merely moves.
 function Renderer:_placeStatic(layout)
     local scale = layout.scale
-    local last = self.lastScale
-    if last and near(last, scale) then
+    local width, height = layout.width, layout.height
+    local lastScale = self.lastScale
+    if lastScale and near(lastScale, scale)
+        and near(self.lastViewportWidth or -1, width)
+        and near(self.lastViewportHeight or -1, height) then
         return
     end
 
     local grass = self.grassRect
-    self.grass.Position = self.ui.offset(grass.minX * scale, -grass.maxY * scale)
+    local grassX, grassY = Renderer.worldToViewport(grass.minX, grass.maxY, layout)
+    self.grass.Position = self.ui.offset(grassX, grassY)
     self.grass.Size = self.ui.offset((grass.maxX - grass.minX) * scale, (grass.maxY - grass.minY) * scale)
 
     for _, entry in ipairs(self.stripeFrames) do
@@ -530,22 +755,23 @@ function Renderer:_placeStatic(layout)
 
     for _, entry in ipairs(self.lineFrames) do
         local line = entry.source
-        placeLine(self.ui, entry.frame,
-            line.a.x * scale, -line.a.y * scale,
-            line.b.x * scale, -line.b.y * scale,
-            line.thickness * scale)
+        local x1, y1 = Renderer.worldToViewport(line.a.x, line.a.y, layout)
+        local x2, y2 = Renderer.worldToViewport(line.b.x, line.b.y, layout)
+        placeLine(self.ui, entry.frame, x1, y1, x2, y2, line.thickness * scale)
     end
 
     for _, entry in ipairs(self.goalZoneFrames) do
         local zone = entry.source
-        entry.frame.Position = self.ui.offset(zone.minX * scale, -zone.maxY * scale)
+        local x, y = Renderer.worldToViewport(zone.minX, zone.maxY, layout)
+        entry.frame.Position = self.ui.offset(x, y)
         entry.frame.Size = self.ui.offset((zone.maxX - zone.minX) * scale, (zone.maxY - zone.minY) * scale)
         entry.frame.Visible = true
     end
 
     local circle = self.scene.circles[1]
     if circle then
-        self.centerCircle.Position = self.ui.offset(circle.x * scale, -circle.y * scale)
+        local x, y = Renderer.worldToViewport(circle.x, circle.y, layout)
+        self.centerCircle.Position = self.ui.offset(x, y)
         self.centerCircle.Size = self.ui.offset(circle.radius * 2 * scale, circle.radius * 2 * scale)
         self.centerCircle.Visible = true
         if self.centerCircleStroke then
@@ -555,28 +781,158 @@ function Renderer:_placeStatic(layout)
 
     for _, entry in ipairs(self.postFrames) do
         local post = entry.source
+        local x, y = Renderer.worldToViewport(post.x, post.y, layout)
         local diameter = post.radius * 2 * scale
-        entry.frame.Position = self.ui.offset(post.x * scale, -post.y * scale)
+        entry.frame.Position = self.ui.offset(x, y)
         entry.frame.Size = self.ui.offset(diameter, diameter)
         entry.frame.Visible = true
     end
 
+    for _, entry in ipairs(self.decorFrames or EMPTY_LIST) do
+        local spec = entry.source
+        if spec.kind == "line" then
+            local x1, y1 = Renderer.worldToViewport(spec.x1, spec.y1, layout)
+            local x2, y2 = Renderer.worldToViewport(spec.x2, spec.y2, layout)
+            placeLine(self.ui, entry.frame, x1, y1, x2, y2, (spec.w or 1.5) * scale)
+        elseif spec.kind == "circle" then
+            local x, y = Renderer.worldToViewport(spec.x, spec.y, layout)
+            local diameter = spec.r * 2 * scale
+            entry.frame.Position = self.ui.offset(x, y)
+            entry.frame.Size = self.ui.offset(diameter, diameter)
+            entry.frame.Visible = true
+            if entry.border then
+                entry.border.Thickness = math.max(1, (spec.strokeW or 1.5) * scale)
+            end
+        else
+            local x, y = Renderer.worldToViewport(spec.x, spec.y, layout)
+            entry.frame.Position = self.ui.offset(x, y)
+            entry.frame.Size = self.ui.offset(spec.w * scale, spec.h * scale)
+            entry.frame.Rotation = spec.rot or 0
+            entry.frame.Visible = true
+            if entry.border then
+                entry.border.Thickness = math.max(1, (spec.strokeW or 1.5) * scale)
+            end
+        end
+    end
+
     self.lastScale = scale
+    self.lastViewportWidth = width
+    self.lastViewportHeight = height
+end
+
+-- Convert logical stadium coordinates to pixels relative to a viewport-sized World layer.
+-- Keeping the origin at the viewport centre makes static markings, goals and moving players share
+-- exactly the same coordinate frame, regardless of parent layout or screen aspect ratio.
+function Renderer.worldToViewport(x, y, layout)
+    assert(type(layout) == "table" and type(layout.width) == "number" and type(layout.height) == "number"
+        and type(layout.scale) == "number" and layout.scale > 0, "valid viewport layout is required")
+    return layout.width * 0.5 + x * layout.scale, layout.height * 0.5 - y * layout.scale
+end
+
+-- UIScale multiplies AbsoluteSize and also scales descendant pixel offsets.
+-- The renderer expresses geometry using UDim2 offsets, so using the already-scaled
+-- AbsoluteSize directly would apply every ancestor UIScale twice (oversized and shifted pitch).
+function Renderer.getAncestorUIScale(guiObject)
+    local total = 1
+    local current = guiObject
+    while current do
+        -- Production callers pass Roblox Instances. Headless renderer tests may supply
+        -- lightweight table stand-ins without the Instance:GetChildren API.
+        local getChildren = current.GetChildren
+        if type(getChildren) == "function" then
+            for _, child in ipairs(getChildren(current)) do
+                local isA = child.IsA
+                if type(isA) == "function" and isA(child, "UIScale") then
+                    local value = child.Scale
+                    if type(value) == "number" and value == value and value > 0 and math.abs(value) < 1e6 then
+                        total *= value
+                    end
+                end
+            end
+        end
+        current = current.Parent
+    end
+    return total
+end
+
+-- Convert screen-space AbsoluteSize back to the local offset coordinate space.
+function Renderer.unscaleViewportSize(width, height, ancestorScale)
+    assert(type(width) == "number" and width > 0 and type(height) == "number" and height > 0,
+        "viewport dimensions must be positive")
+    assert(type(ancestorScale) == "number" and ancestorScale > 0
+        and ancestorScale == ancestorScale and math.abs(ancestorScale) < 1e6,
+        "ancestor UIScale must be positive and finite")
+    return width / ancestorScale, height / ancestorScale
+end
+
+-- Return a uniform scale that fits the full stadium bounds inside a viewport.
+-- padding is a fraction of the maximum edge-to-edge fit (1 = exact fit, 0.88 = 6% inset per side).
+function Renderer.fitBoundsScale(width, height, bounds, padding)
+    assert(type(width) == "number" and width > 0 and type(height) == "number" and height > 0,
+        "viewport dimensions must be positive")
+    assert(type(bounds) == "table" and type(bounds.minX) == "number" and type(bounds.maxX) == "number"
+        and type(bounds.minY) == "number" and type(bounds.maxY) == "number",
+        "stadium bounds are required")
+    local spanWidth, spanHeight = bounds.maxX - bounds.minX, bounds.maxY - bounds.minY
+    assert(spanWidth > 0 and spanHeight > 0, "stadium bounds must have positive area")
+    local inset = tonumber(padding) or 1
+    if inset ~= inset then
+        inset = 1
+    end
+    inset = math.clamp(inset, 0.5, 1)
+    return math.min(width / spanWidth, height / spanHeight) * inset
+end
+
+-- Camera zoom multiplier (1 = normal view). Only the match camera uses it.
+function Renderer:setZoom(zoom)
+    self.zoomFactor = type(zoom) == "number" and zoom == zoom and math.clamp(zoom, 0.5, 3) or nil
+end
+
+-- Where a kick would send the ball: the line from your disc to the ball (that is what the physics uses; see
+-- applyInputAndKick). Returns a unit vector in world axes and "ready" when the ball is inside the kick range
+-- or "near" when it is about to be, or nil when it is too far for the arc to mean anything. Pure.
+-- The range matches PhysicsCore2D's kickRangeExtra (4); "near" lights the arc a little before the touch.
+local KICK_READY_GAP = 4
+local KICK_NEAR_GAP = 14
+function Renderer.kickAim(actorX, actorY, actorRadius, ballX, ballY, ballRadius)
+    local dx, dy = ballX - actorX, ballY - actorY
+    local distance = math.sqrt(dx * dx + dy * dy)
+    if distance ~= distance or distance < 1e-6 then
+        return nil
+    end
+    local gap = distance - (actorRadius or 15) - (ballRadius or 10)
+    if gap < KICK_READY_GAP then
+        return dx / distance, dy / distance, "ready"
+    elseif gap < KICK_NEAR_GAP then
+        return dx / distance, dy / distance, "near"
+    end
+    return nil
 end
 
 function Renderer:render(frame, focus)
-    local viewport = self.root.AbsoluteSize
-    local width = viewport and viewport.X or 0
-    local height = viewport and viewport.Y or 0
+    local viewportOwner = self.viewportFrame or self.root
+    local viewport = viewportOwner.AbsoluteSize
+    local absoluteWidth = viewport and viewport.X or 0
+    local absoluteHeight = viewport and viewport.Y or 0
+    if absoluteWidth <= 0 or absoluteHeight <= 0 then
+        return false
+    end
+    local ancestorScale = Renderer.getAncestorUIScale(viewportOwner)
+    local width, height = Renderer.unscaleViewportSize(absoluteWidth, absoluteHeight, ancestorScale)
     if width <= 0 or height <= 0 then
         return false
     end
 
     local layout = self.sceneApi.fit(width, height, self.renderLayout)
+    local zoom = self.zoomFactor
+    if zoom and zoom ~= 1 and not self.fitWholePitch then
+        -- Replays push the camera in; steps of 1/40 keep the static pitch from being re-laid out every frame.
+        layout.scale *= math.floor(zoom * 40 + 0.5) / 40
+    end
     if self.fitWholePitch then
         -- Spectator panels show the complete stadium instead of the match camera crop.
         local bounds = self.scene.bounds
-        layout.scale = math.min(width / (bounds.maxX - bounds.minX), height / (bounds.maxY - bounds.minY))
+        layout.scale = Renderer.fitBoundsScale(width, height, bounds, self.fitPadding)
     end
     -- The requested focus is clamped so the view never leaves the stadium.
     local requestedCamera = self.requestedCamera
@@ -584,17 +940,20 @@ function Renderer:render(frame, focus)
     requestedCamera.y = focus and type(focus.y) == "number" and focus.y or 0
     local camera = self.sceneApi.clampCamera(layout, self.scene.bounds, requestedCamera, self.renderCamera)
     self:_placeStatic(layout)
+    self:_updateAmbient(layout)
 
-    -- Camera motion only repositions the World container.
+    -- The World layer fills the real viewport. Move it only by the camera delta from
+    -- the viewport centre; static geometry itself is laid out around that same centre.
     local originX, originY = self.sceneApi.toViewport(0, 0, layout, camera)
+    local worldOffsetX, worldOffsetY = originX - width * 0.5, originY - height * 0.5
     local lastOrigin = self.lastOrigin
-    if not lastOrigin or not near(lastOrigin.x, originX) or not near(lastOrigin.y, originY) then
-        self.world.Position = self.ui.offset(originX, originY)
+    if not lastOrigin or not near(lastOrigin.x, worldOffsetX) or not near(lastOrigin.y, worldOffsetY) then
+        self.world.Position = self.ui.offset(worldOffsetX, worldOffsetY)
         if not lastOrigin then
             lastOrigin = {}
             self.lastOrigin = lastOrigin
         end
-        lastOrigin.x, lastOrigin.y = originX, originY
+        lastOrigin.x, lastOrigin.y = worldOffsetX, worldOffsetY
     end
 
     local players = frame.players or EMPTY_LIST
@@ -609,7 +968,10 @@ function Renderer:render(frame, focus)
         if not visible then
             token.assistMarkA.Visible = false
             token.assistMarkB.Visible = false
-        end
+            for _, line in ipairs(token.arcLines) do
+                line.Visible = false
+            end
+                    end
         if visible then
             local px, py = self.sceneApi.toViewport(actor.x, actor.y, layout, camera)
             local diameter = math.max(8, (actor.radius or 15) * 2 * layout.scale)
@@ -684,6 +1046,49 @@ function Renderer:render(frame, focus)
                 end
             else
                 markA.Visible, markB.Visible = false, false
+            end
+            -- Aim arc: only when the ball is within reach, pointing where a kick would send it (disc to ball).
+            local arcLines = token.arcLines
+            local hx, hy, aimState
+            local aimBall = frame.ball
+            if actor.isYou == true and self.aimArc ~= false and aimBall ~= nil and aimBall.visible ~= false then
+                hx, hy, aimState = Renderer.kickAim(actor.x, actor.y, actor.radius, aimBall.x, aimBall.y, aimBall.radius)
+            end
+            if hx ~= nil then
+                local tipX, tipY = self.sceneApi.toViewport(actor.x + hx * 20, actor.y + hy * 20, layout, camera)
+                local sx, sy = tipX - px, tipY - py
+                local length = math.sqrt(sx * sx + sy * sy)
+                if length > 1e-4 then
+                    local centre = math.atan2(sy, sx)
+                    local cx, cy = diameter * 0.5, diameter * 0.5
+                    local radius = diameter * 0.5 + math.max(3, diameter * 0.18)
+                    local thickness = math.max(2, diameter * 0.085)
+                    local previousX, previousY
+                    local transparency = aimState == "ready" and 0.1 or 0.6
+                    for index = 1, ARC_SEGMENTS do
+                        if arcLines[index].BackgroundTransparency ~= transparency then
+                            arcLines[index].BackgroundTransparency = transparency
+                        end
+                    end
+                    for index = 0, ARC_SEGMENTS do
+                        local angle = centre - ARC_HALF_ANGLE + (2 * ARC_HALF_ANGLE) * (index / ARC_SEGMENTS)
+                        local pointX, pointY = cx + math.cos(angle) * radius, cy + math.sin(angle) * radius
+                        if index > 0 then
+                            placeLine(self.ui, arcLines[index], previousX, previousY, pointX, pointY, thickness)
+                        end
+                        previousX, previousY = pointX, pointY
+                    end
+                else
+                    for _, line in ipairs(arcLines) do
+                        line.Visible = false
+                    end
+                end
+            else
+                for _, line in ipairs(arcLines) do
+                    if line.Visible then
+                        line.Visible = false
+                    end
+                end
             end
             local botVisible = actor.isBot == true
             if token.botTag.Visible ~= botVisible then

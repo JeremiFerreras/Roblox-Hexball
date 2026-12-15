@@ -16,6 +16,9 @@ local DEFAULTS = {
 	continuousCollisionSubsteps = false,
 	kickRangeExtra = 4,
 	kickCooldownTicks = 2,
+	-- Per-disc play-style modifiers (see PlayStyles). Neutral values leave the physics untouched.
+	styleReferenceSpeed = 2.4, -- terminal running speed per tick: what "full speed" means for kick scaling
+	styleLooseTouchTicks = 30, -- the ball counts as loose once nobody touched it for this many ticks
 	fieldHalfWidth = 420,
 	fieldHalfHeight = 200,
 }
@@ -140,6 +143,14 @@ function Core.newDisc(spec)
 		kickArmed = false,
 		kickCooldown = 0,
 		maxSpeed = spec.maxSpeed,
+		accelScale = spec.accelScale == nil and 1 or spec.accelScale,
+		turnBoost = spec.turnBoost or 0,
+		brake = spec.brake or 0,
+		kickScaleRest = spec.kickScaleRest == nil and 1 or spec.kickScaleRest,
+		kickScaleRun = spec.kickScaleRun == nil and 1 or spec.kickScaleRun,
+		kickAim = spec.kickAim or 0,
+		looseAccel = spec.looseAccel or 0,
+		pushScale = spec.pushScale == nil and 1 or spec.pushScale,
 		enabled = spec.enabled ~= false,
 		traceMotion = spec.traceMotion == true,
 	}
@@ -160,9 +171,19 @@ function Core.newDisc(spec)
 		"kickStrength",
 		"kickback",
 		"kickRangeExtra",
+		"accelScale",
+		"turnBoost",
+		"brake",
+		"kickScaleRest",
+		"kickScaleRun",
+		"kickAim",
+		"looseAccel",
+		"pushScale",
 	}) do
 		assert(finite(disc[key]), "disc field must be finite: " .. key)
 	end
+	assert(disc.accelScale > 0 and disc.pushScale > 0, "style scales must be positive")
+	assert(disc.brake >= 0 and disc.brake < 1 and disc.kickAim >= 0 and disc.kickAim <= 1, "style value out of range")
 	assert(disc.radius > 0, "disc radius must be positive")
 	assert(disc.invMass >= 0, "inverse mass cannot be negative")
 	assert(disc.damping >= 0 and disc.kickDamping >= 0, "damping cannot be negative")
@@ -439,7 +460,13 @@ local function applyInputAndKick(world, inputs, events)
 				player.kickCooldown -= 1
 			end
 
+			local inputMagnitude = math.sqrt(ix * ix + iy * iy)
+			local speedNow = math.sqrt(player.vx * player.vx + player.vy * player.vy)
 			if player.kickArmed and player.kickCooldown <= 0 then
+				-- Style scaling: kick power moves between its standing and full-speed value.
+				local speedFrac = math.clamp(speedNow / cfg.styleReferenceSpeed, 0, 1)
+				local strength = player.kickStrength
+					* (player.kickScaleRest + (player.kickScaleRun - player.kickScaleRest) * speedFrac)
 				for _, target in ipairs(world.discs) do
 					if target.enabled and target.kickable and target.invMass > 0 then
 						local dx, dy = target.x - player.x, target.y - player.y
@@ -447,8 +474,21 @@ local function applyInputAndKick(world, inputs, events)
 						local extra = player.kickRangeExtra
 						if distance > 0 and distance - player.radius - target.radius < extra then
 							local nx, ny = dx / distance, dy / distance
-							target.vx += nx * player.kickStrength * target.invMass
-							target.vy += ny * player.kickStrength * target.invMass
+							local kx, ky = nx, ny
+							if player.kickAim > 0 and inputMagnitude > 0.2 then
+								-- Aim assist: soft touches lean towards the direction the player is pointing.
+								local ux, uy = ix / inputMagnitude, iy / inputMagnitude
+								if nx * ux + ny * uy > 0.3 then
+									local w = player.kickAim * (1 - speedFrac)
+									local mx, my = nx * (1 - w) + ux * w, ny * (1 - w) + uy * w
+									local ml = math.sqrt(mx * mx + my * my)
+									if ml > 1e-9 then
+										kx, ky = mx / ml, my / ml
+									end
+								end
+							end
+							target.vx += kx * strength * target.invMass
+							target.vy += ky * strength * target.invMass
 							player.vx -= nx * player.kickback * player.invMass
 							player.vy -= ny * player.kickback * player.invMass
 							player.kickArmed = false
@@ -468,6 +508,35 @@ local function applyInputAndKick(world, inputs, events)
 			end
 
 			local accel = player.kickArmed and player.kickAcceleration or player.acceleration
+			-- accelScale is an initial-acceleration trait: its effect fades out as the player reaches full speed.
+			accel *= player.accelScale + (1 - player.accelScale) * math.min(speedNow / cfg.styleReferenceSpeed, 1)
+			if inputMagnitude < 0.01 then
+				if player.brake > 0 then
+					player.vx *= 1 - player.brake
+					player.vy *= 1 - player.brake
+				end
+			elseif speedNow > 0.05 then
+				if player.turnBoost ~= 0 then
+					-- 0 when accelerating along the current motion, 1 when reversing.
+					local turn = (1 - (ix * player.vx + iy * player.vy) / (inputMagnitude * speedNow)) * 0.5
+					accel *= math.max(0.4, 1 + player.turnBoost * turn)
+				end
+			end
+			if player.looseAccel > 0 and inputMagnitude >= 0.01 then
+				local touch = world.lastTouch
+				if touch == nil or world.tick - touch.tick >= cfg.styleLooseTouchTicks then
+					for _, ball in ipairs(world.discs) do
+						if ball.enabled and ball.kind == "ball" then
+							local bx, by = ball.x - player.x, ball.y - player.y
+							local bl = math.sqrt(bx * bx + by * by)
+							if bl > 1e-6 and (ix * bx + iy * by) / (inputMagnitude * bl) > 0.4 then
+								accel *= 1 + player.looseAccel
+							end
+							break
+						end
+					end
+				end
+			end
 			player.vx += ix * accel
 			player.vy += iy * accel
 			local beforeAssistVx, beforeAssistVy = player.vx, player.vy
@@ -567,11 +636,17 @@ local function resolveDiscPair(a, b, reference)
 	end
 
 	local overlap = radii - distance
-	local invSum = a.invMass + b.invMass
+	-- Firm players resist being pushed by other players only (pushScale < 1 acts as extra mass);
+	-- contact with the ball and the stadium geometry is untouched.
+	local invA, invB = a.invMass, b.invMass
+	if a.kind == "player" and b.kind == "player" then
+		invA, invB = invA * a.pushScale, invB * b.pushScale
+	end
+	local invSum = invA + invB
 	if invSum <= 0 then
 		return nil
 	end
-	local mf = a.invMass / invSum
+	local mf = invA / invSum
 	local shareA = overlap * mf
 	a.x += nx * shareA
 	a.y += ny * shareA

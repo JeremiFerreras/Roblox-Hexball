@@ -3,6 +3,7 @@
 -- state lives in SettingsModel and StadiumAudio applies it through SoundGroups.
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
@@ -28,6 +29,9 @@ local function create(className, parent, properties)
 	local object = Instance.new(className)
 	for key, value in pairs(properties) do
 		object[key] = value
+	end
+	if (object:IsA("GuiButton") or object:IsA("TextBox")) and properties.Selectable == nil then
+		object.Selectable = true
 	end
 	object.Parent = parent
 	return object
@@ -236,7 +240,9 @@ function SettingsPanel:gameButton(parent, position)
 	return button
 end
 
-local function makeSlider(self, parent, id, label, order)
+-- `custom` (optional) drives the slider from something other than a sound volume:
+-- { get() -> 0..1, set(0..1), subscribe(listener(current 0..1)), format(0..1) -> text }.
+local function makeSlider(self, parent, id, label, order, custom)
 	local row = create("Frame", parent, {
 		Name = "Slider_" .. id,
 		BackgroundTransparency = 1,
@@ -290,7 +296,12 @@ local function makeSlider(self, parent, id, label, order)
 
 	local dragging = false
 	local function apply(x)
-		self.model:set(id, Model.sliderValue(x, track.AbsolutePosition.X, track.AbsoluteSize.X))
+		local value01 = Model.sliderValue(x, track.AbsolutePosition.X, track.AbsoluteSize.X)
+		if custom then
+			custom.set(value01)
+		else
+			self.model:set(id, value01)
+		end
 	end
 	hit.InputBegan:Connect(function(input)
 		if isPointer(input) then
@@ -318,13 +329,44 @@ local function makeSlider(self, parent, id, label, order)
 			tween(knobScale, 0.12, { Scale = 1 })
 		end
 	end))
-	self.model:subscribe(function(changed, current)
-		if changed == id then
-			fill.Size = UDim2.fromScale(current, 1)
-			knob.Position = UDim2.fromScale(current, 0.5)
-			value.Text = Model.percentText(current)
+	-- A selected slider can be adjusted in small steps from a controller without dragging.
+	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input)
+		if GuiService.SelectedObject ~= hit or UserInputService:GetFocusedTextBox() then
+			return
 		end
-	end)
+		if string.sub(input.UserInputType.Name, 1, 7) ~= "Gamepad" then
+			return
+		end
+		local step = 0
+		if input.KeyCode == Enum.KeyCode.DPadLeft or input.KeyCode == Enum.KeyCode.ButtonL1 then
+			step = -0.05
+		elseif input.KeyCode == Enum.KeyCode.DPadRight or input.KeyCode == Enum.KeyCode.ButtonR1 then
+			step = 0.05
+		end
+		if step ~= 0 then
+			local current = custom and custom.get() or self.model:get(id)
+			current = math.clamp(current + step, 0, 1)
+			if custom then
+				custom.set(current)
+			else
+				self.model:set(id, current)
+			end
+		end
+	end))
+	local function show(current)
+		fill.Size = UDim2.fromScale(current, 1)
+		knob.Position = UDim2.fromScale(current, 0.5)
+		value.Text = custom and custom.format(current) or Model.percentText(current)
+	end
+	if custom then
+		custom.subscribe(show)
+	else
+		self.model:subscribe(function(changed, current)
+			if changed == id then
+				show(current)
+			end
+		end)
+	end
 	return row
 end
 
@@ -466,6 +508,137 @@ function SettingsPanel:_buildTeamPreference(parent)
 	end
 end
 
+-- "Mostrar ping": an on/off button; when on, the game shows the ping in ms in the top-right corner.
+function SettingsPanel:_buildPingToggle(parent)
+	local row = create("Frame", parent, {
+		Name = "PingToggle",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = 2,
+	})
+	local prompt = text(row, "Prompt", "Mostrar ping (ms) arriba a la derecha", 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -110, 1, 0)
+	prompt.TextWrapped = true
+	local button = create("TextButton", row, {
+		Name = "PingButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(96, 36),
+		BackgroundColor3 = THEME.section,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Palette.text,
+		Text = "",
+	})
+	round(button, 10)
+	local stroke = create("UIStroke", button, {
+		Color = Palette.line,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	local function paint(on)
+		button.Text = on and "Ping: SÍ" or "Ping: NO"
+		button.BackgroundColor3 = on and THEME.sectionHover or THEME.section
+		stroke.Transparency = on and 0.08 or 0.72
+		stroke.Thickness = on and 2 or 1
+	end
+	paint(self.model:getShowPing())
+	button.Activated:Connect(function()
+		self.model:setShowPing(not self.model:getShowPing())
+	end)
+	self.model:subscribeShowPing(paint)
+	self.pingButton = button
+end
+
+-- "Mostrar versión": an independent on/off button for the discreet match version label.
+function SettingsPanel:_buildVersionToggle(parent)
+	local row = create("Frame", parent, {
+		Name = "VersionToggle",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = 3,
+	})
+	local prompt = text(row, "Prompt", "Mostrar versión del juego abajo a la izquierda", 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -110, 1, 0)
+	prompt.TextWrapped = true
+	local button = create("TextButton", row, {
+		Name = "VersionButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(96, 36),
+		BackgroundColor3 = THEME.section,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Palette.text,
+		Text = "",
+	})
+	round(button, 10)
+	local stroke = create("UIStroke", button, {
+		Color = Palette.line,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	local function paint(on)
+		button.Text = on and "Versión: SÍ" or "Versión: NO"
+		button.BackgroundColor3 = on and THEME.sectionHover or THEME.section
+		stroke.Transparency = on and 0.08 or 0.72
+		stroke.Thickness = on and 2 or 1
+	end
+	paint(self.model:getShowVersion())
+	button.Activated:Connect(function()
+		self.model:setShowVersion(not self.model:getShowVersion())
+	end)
+	self.model:subscribeShowVersion(paint)
+	self.versionButton = button
+end
+
+-- Generic on/off row bound to a SettingsModel flag. `label` is the question, `onText`/`offText` the button.
+function SettingsPanel:_buildFlagToggle(parent, id, name, label, onText, offText, order)
+	local row = create("Frame", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = order,
+	})
+	local prompt = text(row, "Prompt", label, 14, Palette.text, Enum.Font.GothamBold)
+	prompt.Position = UDim2.fromOffset(2, 0)
+	prompt.Size = UDim2.new(1, -110, 1, 0)
+	prompt.TextWrapped = true
+	local button = create("TextButton", row, {
+		Name = name .. "Button",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(96, 36),
+		BackgroundColor3 = THEME.section,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Palette.text,
+		Text = "",
+	})
+	round(button, 10)
+	local stroke = create("UIStroke", button, {
+		Color = Palette.line,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+	local function paint(on)
+		button.Text = on and onText or offText
+		button.BackgroundColor3 = on and THEME.sectionHover or THEME.section
+		stroke.Transparency = on and 0.08 or 0.72
+		stroke.Thickness = on and 2 or 1
+	end
+	button.Activated:Connect(function()
+		self.model:setFlag(id, not self.model:getFlag(id))
+	end)
+	self.model:subscribeFlag(id, paint)
+	return button
+end
+
 function SettingsPanel:_buildSounds(body)
 	makeSlider(self, body, Model.Master.id, Model.Master.label, 1)
 	-- A 1px line centred in a 14px spacer separates the master slider from the categories.
@@ -489,6 +662,226 @@ function SettingsPanel:_buildSounds(body)
 	end
 end
 SettingsPanel.SoundsBodyHeight = ROW_HEIGHT + 14 + #Model.Categories * ROW_HEIGHT + 10
+
+-- Controles: one button per action; click it, then press the new key (Escape cancels). A key already used by
+-- another action of the same device swaps with it, so nothing is ever left without a key.
+local CONTROL_ROW = 36
+local ACTION_LABELS = {
+	moveUp = "Mover arriba", moveDown = "Mover abajo", moveLeft = "Mover izquierda", moveRight = "Mover derecha",
+	kick = "Patear", scoreboard = "Marcador (mantener)", leave = "Salir de la partida", shop = "Tienda",
+	kickAlt = "Patear (alternativa)", kickTrigger = "Patear (gatillo)", settings = "Ajustes",
+}
+local CONSOLE_HELP_HEIGHT = 74
+local DEVICE_TITLES = { keyboard = "TECLADO", gamepad = "MANDO" }
+
+function SettingsPanel:_stopCapture()
+	local capture = self.capture
+	if not capture then
+		return
+	end
+	self.capture = nil
+	-- One step later, so the very key press that was just assigned cannot also trigger its new action.
+	task.defer(function()
+		if not self.capture then
+			self.model.capturing = false
+		end
+	end)
+	if capture.connection then
+		capture.connection:Disconnect()
+	end
+	self:_paintControls()
+end
+
+function SettingsPanel:_paintControls()
+	for _, entry in ipairs(self.controlButtons or {}) do
+		local capturing = self.capture and self.capture.device == entry.device and self.capture.id == entry.id
+		entry.button.Text = capturing and "Pulsa una tecla..." or Model.keyLabel(self.model:getBinding(entry.device, entry.id))
+		entry.button.BackgroundColor3 = capturing and THEME.sectionHover or THEME.section
+		entry.stroke.Transparency = capturing and 0.05 or 0.72
+	end
+	if self.consoleHelp then
+		local function pad(id)
+			return Model.keyLabel(self.model:getBinding("gamepad", id))
+		end
+		self.consoleHelp.Text = string.format(
+			"Ayuda de mando (Xbox: A, X, LT, RT · PlayStation: Cruz, Cuadrado, L2, R2)\nStick izquierdo o cruceta: mover · %s, %s y %s: patear · %s (mantener): marcador · %s: ajustes · B: atrás.",
+			pad("kick"), pad("kickAlt"), pad("kickTrigger"), pad("scoreboard"), pad("settings"))
+	end
+	if self.controlNote then
+		self.controlNote.Text = self.controlMessage or "Toca un botón y pulsa la nueva tecla. Escape cancela."
+	end
+end
+
+function SettingsPanel:_startCapture(device, id)
+	self:_stopCapture()
+	self.controlMessage = nil
+	self.model.capturing = true
+	local connection = UserInputService.InputBegan:Connect(function(input)
+		local isGamepad = string.sub(input.UserInputType.Name, 1, 7) == "Gamepad"
+		if device == "keyboard" and input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		if device == "gamepad" and not isGamepad then
+			return
+		end
+		local name = input.KeyCode.Name
+		if name == "Escape" or name == "ButtonB" then
+			self:_stopCapture()
+			return
+		end
+		local ok, swapped = self.model:setBinding(device, id, name)
+		if ok then
+			self.controlMessage = swapped and string.format("«%s» tomó la tecla anterior.", ACTION_LABELS[swapped] or swapped) or nil
+			self:_stopCapture()
+		else
+			self.controlMessage = "Esa tecla está reservada. Prueba otra."
+			self:_paintControls()
+		end
+	end)
+	self.capture = { device = device, id = id, connection = connection }
+	self:_paintControls()
+end
+
+function SettingsPanel:_buildControls(body)
+	self.controlButtons = {}
+	local order = 0
+	local function nextOrder()
+		order += 1
+		return order
+	end
+	local note = text(body, "Note", "", 12, Palette.muted, Enum.Font.GothamMedium)
+	note.Size = UDim2.new(1, 0, 0, 30)
+	note.LayoutOrder = nextOrder()
+	note.TextWrapped = true
+	self.controlNote = note
+	for _, device in ipairs(Model.ControlDevices) do
+		local title = text(body, "Title_" .. device, DEVICE_TITLES[device], 12, Palette.muted, Enum.Font.GothamBlack)
+		title.Size = UDim2.new(1, 0, 0, 24)
+		title.LayoutOrder = nextOrder()
+		if device == "gamepad" then
+			-- Short console guide with the current buttons (Xbox / PlayStation names in brackets).
+			local help = text(body, "ConsoleHelp", "", 12, Palette.muted, Enum.Font.GothamMedium)
+			help.Size = UDim2.new(1, 0, 0, CONSOLE_HELP_HEIGHT)
+			help.LayoutOrder = nextOrder()
+			help.TextWrapped = true
+			help.TextYAlignment = Enum.TextYAlignment.Top
+			self.consoleHelp = help
+		end
+		for _, action in ipairs(Model.ControlActions[device]) do
+			local row = create("Frame", body, {
+				Name = "Control_" .. device .. "_" .. action.id,
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+				LayoutOrder = nextOrder(),
+			})
+			local prompt = text(row, "Prompt", ACTION_LABELS[action.id] or action.id, 14, Palette.text, Enum.Font.GothamBold)
+			prompt.Position = UDim2.fromOffset(2, 0)
+			prompt.Size = UDim2.new(1, -150, 1, 0)
+			local button = create("TextButton", row, {
+				Name = "KeyButton",
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, 0, 0.5, 0),
+				Size = UDim2.fromOffset(140, 30),
+				BackgroundColor3 = THEME.section,
+				BorderSizePixel = 0,
+				AutoButtonColor = false,
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				TextColor3 = Palette.text,
+				Text = "",
+			})
+			round(button, 8)
+			local stroke = create("UIStroke", button, { Color = Palette.line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+			button.Activated:Connect(function()
+				if self.capture and self.capture.device == device and self.capture.id == action.id then
+					self:_stopCapture()
+				else
+					self:_startCapture(device, action.id)
+				end
+			end)
+			table.insert(self.controlButtons, { device = device, id = action.id, button = button, stroke = stroke })
+		end
+		local reset = create("TextButton", body, {
+			Name = "Reset_" .. device,
+			Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+			LayoutOrder = nextOrder(),
+			BackgroundColor3 = THEME.track,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = Palette.text,
+			Text = "Restablecer " .. string.lower(DEVICE_TITLES[device]),
+		})
+		round(reset, 8)
+		reset.Activated:Connect(function()
+			self:_stopCapture()
+			self.controlMessage = "Controles restablecidos."
+			self.model:resetBindings(device)
+			self:_paintControls()
+		end)
+	end
+	self.model:subscribeBindings(function()
+		self:_paintControls()
+	end)
+end
+SettingsPanel.ControlsBodyHeight = 30 + CONSOLE_HELP_HEIGHT + 2 * (24 + CONTROL_ROW) + (#Model.ControlActions.keyboard + #Model.ControlActions.gamepad) * CONTROL_ROW + 10
+
+-- Controles táctiles (phones and tablets only): size and opacity sliders, a drag editor for the positions.
+local TOUCH_SLIDERS = {
+	{ key = "stickScale", label = "Joystick" },
+	{ key = "kickScale", label = "Botón de tiro" },
+	{ key = "opacity", label = "Opacidad" },
+}
+
+function SettingsPanel:_buildTouch(body)
+	local model = self.model
+	for index, slider in ipairs(TOUCH_SLIDERS) do
+		local range = Model.TouchRanges[slider.key]
+		local function to01(value)
+			return (value - range[1]) / (range[2] - range[1])
+		end
+		makeSlider(self, body, "touch_" .. slider.key, slider.label, index, {
+			get = function()
+				return to01(model:getTouch(slider.key))
+			end,
+			set = function(value01)
+				model:setTouch(slider.key, range[1] + value01 * (range[2] - range[1]))
+			end,
+			subscribe = function(listener)
+				model:subscribeTouch(function()
+					listener(to01(model:getTouch(slider.key)))
+				end)
+			end,
+			format = function(value01)
+				return string.format("%d%%", math.floor((range[1] + value01 * (range[2] - range[1])) * 100 + 0.5))
+			end,
+		})
+	end
+	local function actionButton(name, label, order, callback)
+		local button = create("TextButton", body, {
+			Name = name,
+			Size = UDim2.new(1, 0, 0, CONTROL_ROW),
+			LayoutOrder = order,
+			BackgroundColor3 = THEME.track,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+			TextColor3 = Palette.text,
+			Text = label,
+		})
+		round(button, 8)
+		button.Activated:Connect(callback)
+	end
+	actionButton("MoveTouchControls", "Mover joystick y botón de tiro", 10, function()
+		model:requestTouchEdit()
+	end)
+	actionButton("ResetTouchControls", "Restablecer controles táctiles", 11, function()
+		model:resetTouch()
+	end)
+end
+SettingsPanel.TouchBodyHeight = 3 * ROW_HEIGHT + 2 * CONTROL_ROW + 10
 
 function SettingsPanel:_buildCodes(footer)
 	create("Frame", footer, {
@@ -598,6 +991,7 @@ function SettingsPanel:_build()
 	-- Clicking outside the window closes it; the scrim also keeps clicks off the menu behind.
 	self.scrim = create("TextButton", self.gui, {
 		Name = "Scrim",
+		Selectable = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(14, 24, 16),
 		BackgroundTransparency = 1,
@@ -680,7 +1074,21 @@ function SettingsPanel:_build()
 		PaddingRight = UDim.new(0, 18),
 	})
 	self:_buildTeamPreference(self.scroll)
-	makeSection(self, "Sonidos", 2, SettingsPanel.SoundsBodyHeight, function(body)
+	self:_buildPingToggle(self.scroll)
+	self:_buildVersionToggle(self.scroll)
+	self.aimArcButton = self:_buildFlagToggle(self.scroll, "aimArc", "AimArcToggle",
+		"Arco blanco hacia donde saldría tu tiro (cerca del balón)", "Arco: SÍ", "Arco: NO", 4)
+	self.rumbleButton = self:_buildFlagToggle(self.scroll, "rumble", "RumbleToggle",
+		"Vibración del mando al patear", "Vibrar: SÍ", "Vibrar: NO", 5)
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		makeSection(self, "Controles táctiles", 7, SettingsPanel.TouchBodyHeight, function(body)
+			self:_buildTouch(body)
+		end)
+	end
+	makeSection(self, "Controles", 8, SettingsPanel.ControlsBodyHeight, function(body)
+		self:_buildControls(body)
+	end)
+	makeSection(self, "Sonidos", 9, SettingsPanel.SoundsBodyHeight, function(body)
 		self:_buildSounds(body)
 	end, 0.68)
 
@@ -741,6 +1149,7 @@ function SettingsPanel:close()
 	if not self.isOpen then
 		return
 	end
+	self:_stopCapture()
 	self.isOpen = false
 	self.token += 1
 	local mine = self.token

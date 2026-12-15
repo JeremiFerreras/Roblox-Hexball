@@ -3,6 +3,23 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
+
+-- The server owns and synchronizes the lobby playlist. Mute its shared group only for this
+-- client while their match attribute is active, so lobby players on the same server still hear it.
+task.spawn(function()
+    -- The group is created by LobbyServer; give it time, but never wait forever if the server has no music.
+    local musicGroup = game:GetService("SoundService"):WaitForChild("SimpleSoccerLobbyMusic", 30)
+    if not musicGroup then
+        return
+    end
+    local function updateLobbyMusicMute()
+        musicGroup.Volume = (player:GetAttribute("SimpleSoccerInMatch") == true
+            or player:GetAttribute("SimpleSoccerWatchingMatch") == true) and 0 or 1
+    end
+    updateLobbyMusicMute()
+    player:GetAttributeChangedSignal("SimpleSoccerInMatch"):Connect(updateLobbyMusicMute)
+    player:GetAttributeChangedSignal("SimpleSoccerWatchingMatch"):Connect(updateLobbyMusicMute)
+end)
 local StarterGui = game:GetService("StarterGui")
 
 task.spawn(function()
@@ -164,7 +181,125 @@ end
 -- Touch devices (phones/tablets without a keyboard) get an on-screen stick + kick button.
 -- Keyboard/gamepad keep using the Input Action System; both sources are merged.
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local TouchInput = require(lab:WaitForChild("TouchInput"))
+local GamepadInput = require(lab:WaitForChild("GamepadInput"))
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- These are assigned as their modules are constructed below; keeping them forward-declared lets
+-- controller navigation follow the active menu/modal without coupling input to UI internals.
+local mainMenu, settingsPanel, shopPanel = nil, nil, nil
+local rumbleGamepad
+local nextGamepadSelectionAt = 0
+local function connectedGamepads()
+    local ok, result = pcall(function()
+        return UserInputService:GetConnectedGamepads()
+    end)
+    return ok and result or {}
+end
+local activeGamepad = connectedGamepads()[1]
+local function gamepadUiActive()
+    return (mainMenu ~= nil and not mainMenu.closed)
+        or (settingsPanel ~= nil and settingsPanel.isOpen)
+        or (shopPanel ~= nil and shopPanel.opened)
+end
+local maintainGamepadSelection
+do
+    local function selectableInfo(object, viewport)
+        if not object or not (object:IsA("GuiButton") or object:IsA("TextBox")) or not object.Selectable then
+            return nil
+        end
+        local screen
+        local node = object
+        while node and node ~= playerGui do
+            if node:IsA("GuiObject") and not node.Visible then
+                return nil
+            end
+            if node:IsA("ScreenGui") then
+                if not node.Enabled then
+                    return nil
+                end
+                screen = node
+            end
+            node = node.Parent
+        end
+        if not screen then
+            return nil
+        end
+        local position, size = object.AbsolutePosition, object.AbsoluteSize
+        if size.X <= 0 or size.Y <= 0 or position.X + size.X <= 0 or position.Y + size.Y <= 0
+            or position.X >= viewport.X or position.Y >= viewport.Y then
+            return nil
+        end
+        return screen.DisplayOrder
+    end
+    local selectionPriority = {
+        CloseButton = 0, Close = 0,
+        PlayButton = 1, RedTeam = 2, BlueTeam = 3,
+        JoinButton = 4, PrivateJoin = 5, PrivateCreate = 6,
+        CreateButton = 7, PrivateButton = 8, BackButton = 9,
+        BrowserBack = 9, LobbyBackButton = 9,
+        Tab_cosmetics = 4, Tab_passes = 5,
+        FriendsToggle = 10, Hit = 15, Action = 16,
+        SettingsButton = 25, ShopButton = 26,
+    }
+    function maintainGamepadSelection()
+        if not activeGamepad then
+            return
+        end
+        if not gamepadUiActive() then
+            if GuiService.SelectedObject ~= nil then
+                GuiService.SelectedObject = nil
+            end
+            return
+        end
+        local camera = workspace:FindFirstChildOfClass("Camera")
+        if not camera then
+            return
+        end
+        local viewport = camera.ViewportSize
+        local candidates, highestOrder = {}, -math.huge
+        for _, object in ipairs(playerGui:GetDescendants()) do
+            local order = selectableInfo(object, viewport)
+            if order then
+                highestOrder = math.max(highestOrder, order)
+                table.insert(candidates, {
+                    object = object,
+                    order = order,
+                    priority = selectionPriority[object.Name] or 50,
+                    position = object.AbsolutePosition,
+                })
+            end
+        end
+        if #candidates == 0 then
+            GuiService.SelectedObject = nil
+            return
+        end
+        local selected = GuiService.SelectedObject
+        if selected and selectableInfo(selected, viewport) == highestOrder then
+            return
+        end
+        table.sort(candidates, function(a, b)
+            if a.order ~= b.order then return a.order > b.order end
+            if a.priority ~= b.priority then return a.priority < b.priority end
+            if a.position.Y ~= b.position.Y then return a.position.Y < b.position.Y end
+            return a.position.X < b.position.X
+        end)
+        GuiService.SelectedObject = candidates[1].object
+    end
+end
+pcall(function()
+    GuiService.AutoSelectGuiEnabled = activeGamepad ~= nil
+end)
+pcall(function()
+    GuiService.GuiNavigationEnabled = activeGamepad ~= nil
+end)
+playerGui.DescendantAdded:Connect(function(object)
+    if object:IsA("GuiButton") or object:IsA("TextBox") then
+        nextGamepadSelectionAt = 0
+    end
+end)
+
 local touchControls = nil
 if TouchInput.isTouchDevice(UserInputService) then
     -- The default Roblox thumbstick/jump button would fight our own controls.
@@ -183,7 +318,7 @@ if TouchInput.isTouchDevice(UserInputService) then
     touchGui.IgnoreGuiInset = true
     touchGui.DisplayOrder = 30
     touchGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-    touchGui.Parent = player:WaitForChild("PlayerGui")
+    touchGui.Parent = playerGui
     touchControls = TouchInput.new(touchGui, UserInputService)
 end
 local ClassicReference230 = require(lab:WaitForChild("ClassicReference230"))
@@ -198,13 +333,139 @@ local stadiumAudio = StadiumAudio.new({ diagnostics = showDiagnostics })
 local chantDirector = CrowdChantDirector.new(stadiumAudio)
 -- Settings: the model holds the volumes; the audio module applies them through SoundGroups.
 local settingsModel = SettingsModel.new()
+
+-- Keys the player chose in Configuración. Keyboard keys are written into the Input Action System bindings
+-- (Move: Up/Down/Left/Right, Kick: KeyCode); gamepad keys are matched by name where the buttons are read.
+local function isGamepadKickKey(keyName)
+    return keyName == settingsModel:getBinding("gamepad", "kick")
+        or keyName == settingsModel:getBinding("gamepad", "kickAlt")
+        or keyName == settingsModel:getBinding("gamepad", "kickTrigger")
+end
+local function applyKeyboardBindings()
+    local function keyCode(id)
+        local ok, code = pcall(function() return Enum.KeyCode[settingsModel:getBinding("keyboard", id)] end)
+        return ok and code or nil
+    end
+    local move = moveAction:FindFirstChild("KeyboardWASD")
+    if move then
+        for property, id in pairs({ Up = "moveUp", Down = "moveDown", Left = "moveLeft", Right = "moveRight" }) do
+            local code = keyCode(id)
+            if code then pcall(function() move[property] = code end) end
+        end
+    end
+    local kick = kickAction:FindFirstChild("KeyboardX")
+    local kickCode = keyCode("kick")
+    if kick and kickCode then pcall(function() kick.KeyCode = kickCode end) end
+end
+settingsModel:subscribeBindings(applyKeyboardBindings)
+
+-- Touch layout chosen in Configuración (sizes, opacity, parked positions) and the drag editor.
+if touchControls then
+    settingsModel:subscribeTouch(function()
+        local function position(target)
+            local x, y = settingsModel:getTouchPosition(target)
+            return x and { x = x, y = y } or nil
+        end
+        touchControls:setLayout({
+            stickScale = settingsModel:getTouch("stickScale"),
+            kickScale = settingsModel:getTouch("kickScale"),
+            opacity = settingsModel:getTouch("opacity"),
+        }, position("stick"), position("kick"))
+    end)
+    settingsModel:onTouchEdit(function()
+        if settingsPanel then settingsPanel:close() end
+        touchControls:beginEdit(function(target, x, y)
+            settingsModel:setTouchPosition(target, x, y)
+        end, function()
+            settingsModel:setTouchPosition("stick", nil, nil)
+            settingsModel:setTouchPosition("kick", nil, nil)
+        end, nil)
+    end)
+end
 settingsModel:subscribe(function(id, value)
     stadiumAudio:SetMixVolume(id, value)
 end)
-local settingsPanel = SettingsPanel.new({ playerGui = player:WaitForChild("PlayerGui"), model = settingsModel })
+settingsPanel = SettingsPanel.new({ playerGui = playerGui, model = settingsModel })
+-- Saved settings: ask the server for them once ("hello" -> "load"), then send every change a moment after it
+-- happens. Changes made before the saved data arrives are not sent, so they can never overwrite it.
+do
+    local syncRemote = lab:WaitForChild("Remotes"):WaitForChild("SettingsSync", 15)
+    if syncRemote and syncRemote:IsA("RemoteEvent") then
+        local loaded, saveQueued = false, false
+        settingsModel:onChanged(function()
+            if not loaded or saveQueued then
+                return
+            end
+            saveQueued = true
+            task.delay(1.5, function()
+                saveQueued = false
+                syncRemote:FireServer("save", settingsModel:serialize())
+            end)
+        end)
+        syncRemote.OnClientEvent:Connect(function(kind, data)
+            if kind == "load" and not loaded then
+                if data ~= nil then
+                    local applied, failure = pcall(function()
+                        return settingsModel:applySaved(data)
+                    end)
+                    if not applied then
+                        warn("Simple Soccer could not apply saved settings: " .. tostring(failure))
+                    end
+                end
+                loaded = true
+            end
+        end)
+        syncRemote:FireServer("hello")
+    else
+        warn("Simple Soccer settings will not be saved: SettingsSync remote missing")
+    end
+end
+-- Ping readout (Configuración > Mostrar ping): Roblox's own "Data Ping" first, the input round trip as backup.
+do
+    local PingMeter = require(lab:WaitForChild("PingMeter"))
+    local pingGui = Instance.new("ScreenGui")
+    pingGui.Name = "SimpleSoccerPing"
+    pingGui.ResetOnSpawn = false
+    pingGui.IgnoreGuiInset = true
+    pingGui.DisplayOrder = 40
+    pingGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+    pingGui.Parent = player:WaitForChild("PlayerGui")
+    local pingMeter = PingMeter.new(pingGui, {
+        function()
+            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+        end,
+        function()
+            local rtt = netInput:rttSeconds()
+            return rtt and rtt * 1000 or nil
+        end,
+    })
+    settingsModel:subscribeShowPing(function(show)
+        pingMeter:setVisible(show)
+    end)
+end
 -- Shop: cosmetics bought with money. Every client reads each player's equipped cosmetic from a
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
+local PlayStyles = require(lab:WaitForChild("PlayStyles"))
+local styleState = require(lab:WaitForChild("StyleState")).new()
+local StyleIcons = require(lab:WaitForChild("StyleIcons"))
+-- Prediction of the player's own disc. Everything else (ball, other discs) stays on the shared interpolated
+-- timeline, and PredictionGate decides each frame how much of the prediction may be drawn. One table because
+-- this script is close to Luau's limit of 200 local variables. PredictionEnabled = false turns it all off.
+local pred = {
+	options = {
+		styleOf = function()
+			return styleState.known and styleState.equipped or nil
+		end,
+	},
+	gate = require(lab:WaitForChild("PredictionGate")).new(),
+	others = {},
+	maxLead = 0.15,
+}
+pred.model = NetPrediction.new(pred.options)
+-- Goal replay state lives in one table: this script is close to Luau's limit of 200 local variables.
+local replay = { director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
+replay.recorder = replay.director.newRecorder()
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
 local equippedCosmetics = {}
 local cosmeticPlayerConnections = {}
@@ -246,6 +507,11 @@ local shopOptions = {
     player = player,
     playerGui = player:WaitForChild("PlayerGui"),
     Catalog = ShopCatalog,
+    keyName = function() return not settingsModel.capturing and settingsModel:getBinding("keyboard", "shop") or "" end,
+    keyLabel = function() return SettingsModel.keyLabel(settingsModel:getBinding("keyboard", "shop")) end,
+    Styles = PlayStyles,
+    Icons = StyleIcons,
+    styleState = styleState,
     Art = CosmeticArt,
     -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
     loadPreviewDependencies = function()
@@ -257,7 +523,8 @@ local shopOptions = {
         }
     end,
 }
-local shopBuilt, shopPanel = pcall(function()
+local shopBuilt
+shopBuilt, shopPanel = pcall(function()
     return require(lab:WaitForChild("ShopPanel")).new(shopOptions)
 end)
 if not shopBuilt then
@@ -269,6 +536,15 @@ task.spawn(function()
     if shopPanel and shopRemote then
         shopPanel:setRemote(shopRemote)
     end
+    if shopRemote then
+        -- Only this player is told which style is worn; ask once in case the first message came before we listened.
+        shopRemote.OnClientEvent:Connect(function(kind, id, ok, owned)
+            if kind == "styles" and ok == true and type(id) == "string" then
+                styleState:set(id, type(owned) == "string" and owned or "")
+            end
+        end)
+        shopRemote:FireServer("styles")
+    end
 end)
 -- Touch controls must not steer the player while a finger is working the settings window.
 settingsPanel:onToggle(function(isOpen)
@@ -279,7 +555,38 @@ settingsPanel:onToggle(function(isOpen)
         touchControls.paused = isOpen
     end
 end)
+-- The server rolls one visual pitch per match and announces it with "mapTheme" and "matchSync".
+-- The scene is built later in this file, so keep the announced id until applyMapTheme is ready.
+local currentMapId = "normal"
+local applyMapTheme = nil
+local function noteMap(id)
+    if type(id) ~= "string" or id == currentMapId then
+        return
+    end
+    currentMapId = id
+    if applyMapTheme then
+        applyMapTheme()
+    end
+end
+
 processStadiumEvent = function(kind, payload)
+    if kind == "mapTheme" then
+        noteMap(payload and payload.map)
+        return
+    end
+    if kind == "matchSync" and payload then
+        noteMap(payload.map)
+    end
+    if kind == "goalReplay" and type(payload) == "table" and type(payload.goalTick) == "number"
+        and type(payload.startTick) == "number" and type(payload.endTick) == "number" then
+        replay.pending = { info = payload, at = os.clock() }
+        return
+    end
+    if kind == "goalReplaySkip" then
+        replay.pending = nil
+        replay.finish()
+        return
+    end
     if kind == "breakawayAssist" then
         breakawayAssistActive = payload ~= nil and payload.active == true
         breakawayAssistCarrierSlot = breakawayAssistActive and payload.carrierSlot or nil
@@ -320,7 +627,12 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
-local mainMenu = nil
+-- Aim arc (Configuración > Arco de dirección): the renderer reads its `aimArc` field on every frame.
+settingsModel:subscribeFlag("aimArc", function(on)
+    if stadiumRenderer then
+        stadiumRenderer.aimArc = on
+    end
+end)
 local createMainMenu = nil
 local returnToLobby = nil
 -- Shared waiting room (LobbyClient). Built defensively: if anything fails the menu works without it.
@@ -536,300 +848,329 @@ matchHud.DisplayOrder = 20
 matchHud.Parent = player:WaitForChild("PlayerGui")
 matchHud.Enabled = false
 
-local TweenService = game:GetService("TweenService")
-local TextService = game:GetService("TextService")
+-- Discreet game version: it belongs to the match HUD, so it never appears in menus or replays.
+local versionLabel = Instance.new("TextLabel")
+versionLabel.Name = "GameVersion"
+versionLabel.AnchorPoint = Vector2.new(0, 1)
+versionLabel.Position = UDim2.new(0, 12, 1, -8)
+versionLabel.Size = UDim2.fromOffset(110, 18)
+versionLabel.BackgroundTransparency = 1
+versionLabel.BorderSizePixel = 0
+versionLabel.Font = Enum.Font.GothamMedium
+versionLabel.Text = "v" .. SettingsModel.GameVersion
+versionLabel.TextSize = 13
+versionLabel.TextColor3 = Color3.new(1, 1, 1)
+versionLabel.TextTransparency = 0.48
+versionLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+versionLabel.TextStrokeTransparency = 0.88
+versionLabel.TextXAlignment = Enum.TextXAlignment.Left
+versionLabel.Active = false
+versionLabel.Visible = settingsModel:getShowVersion()
+versionLabel.ZIndex = 2
+versionLabel.Parent = matchHud
+settingsModel:subscribeShowVersion(function(show)
+    versionLabel.Visible = show
+end)
 
-local uiTweens = setmetatable({}, { __mode = "k" })
+-- Wrapped in a block (with its few shared names declared above it): the client script is close to Luau's limit of 200 locals.
+local animateUi, cancelUiTweens, awardGuiInset, clearAwardFeed
+do
+    local TweenService = game:GetService("TweenService")
+    local TextService = game:GetService("TextService")
 
-local function animateUi(object, seconds, goal, style, direction)
-	local propertyTweens = uiTweens[object]
-	if not propertyTweens then
-		propertyTweens = {}
-		uiTweens[object] = propertyTweens
-	end
+    local uiTweens = setmetatable({}, { __mode = "k" })
 
-	local previousTweens = {}
-	for property in pairs(goal) do
-		local previous = propertyTweens[property]
-		if previous then
-			previousTweens[previous] = true
-		end
-	end
-	for previous in pairs(previousTweens) do
-		previous:Cancel()
-	end
-	-- Re-register after cancellation in case Completed ran immediately and cleared the map.
-	uiTweens[object] = propertyTweens
+    function animateUi(object, seconds, goal, style, direction)
+    	local propertyTweens = uiTweens[object]
+    	if not propertyTweens then
+    		propertyTweens = {}
+    		uiTweens[object] = propertyTweens
+    	end
 
-	local animation = TweenService:Create(object,
-		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)
-	for property in pairs(goal) do
-		propertyTweens[property] = animation
-	end
-	animation.Completed:Connect(function()
-		for property, current in pairs(propertyTweens) do
-			if current == animation then
-				propertyTweens[property] = nil
-			end
-		end
-		if next(propertyTweens) == nil and uiTweens[object] == propertyTweens then
-			uiTweens[object] = nil
-		end
-	end)
-	animation:Play()
-	return animation
-end
+    	local previousTweens = {}
+    	for property in pairs(goal) do
+    		local previous = propertyTweens[property]
+    		if previous then
+    			previousTweens[previous] = true
+    		end
+    	end
+    	for previous in pairs(previousTweens) do
+    		previous:Cancel()
+    	end
+    	-- Re-register after cancellation in case Completed ran immediately and cleared the map.
+    	uiTweens[object] = propertyTweens
 
-local function cancelUiTweens(object)
-	local propertyTweens = uiTweens[object]
-	if not propertyTweens then return end
-	local active = {}
-	for _, animation in pairs(propertyTweens) do
-		active[animation] = true
-	end
-	uiTweens[object] = nil
-	for animation in pairs(active) do
-		animation:Cancel()
-	end
-end
-local awardToastContainer = Instance.new("Frame")
-awardToastContainer.Name = "MatchAwardFeed"
-awardToastContainer.AnchorPoint = Vector2.new(1, 0)
-local awardGuiInset = game:GetService("GuiService"):GetGuiInset()
-awardToastContainer.Position = UDim2.new(1, -10, 0, awardGuiInset.Y + 8)
-awardToastContainer.Size = UDim2.fromOffset(220, 106)
-awardToastContainer.BackgroundTransparency = 1
-awardToastContainer.Parent = matchHud
+    	local animation = TweenService:Create(object,
+    		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)
+    	for property in pairs(goal) do
+    		propertyTweens[property] = animation
+    	end
+    	animation.Completed:Connect(function()
+    		for property, current in pairs(propertyTweens) do
+    			if current == animation then
+    				propertyTweens[property] = nil
+    			end
+    		end
+    		if next(propertyTweens) == nil and uiTweens[object] == propertyTweens then
+    			uiTweens[object] = nil
+    		end
+    	end)
+    	animation:Play()
+    	return animation
+    end
 
--- Preserve the compact 220 px design on desktop, but reduce it on narrow phones.
-local awardFeedScale = Instance.new("UIScale")
-awardFeedScale.Parent = awardToastContainer
-local function updateAwardFeedScale()
-    local width = matchHud.AbsoluteSize.X
-    local scale = width > 0 and math.clamp(width / 420, 0.75, 1) or 1
-    -- AnchorPoint.Y = 0 keeps the top edge at the safe-area offset while scaling.
-    awardFeedScale.Scale = scale
-    -- On narrow screens the feed would sit under the centred match clock: start below it.
-    local top = awardGuiInset.Y + 8
-    if width > 0 and width < 600 then top = math.max(top, 112) end
-    awardToastContainer.Position = UDim2.new(1, -10, 0, top)
-end
-matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
-updateAwardFeedScale()
+    function cancelUiTweens(object)
+    	local propertyTweens = uiTweens[object]
+    	if not propertyTweens then return end
+    	local active = {}
+    	for _, animation in pairs(propertyTweens) do
+    		active[animation] = true
+    	end
+    	uiTweens[object] = nil
+    	for animation in pairs(active) do
+    		animation:Cancel()
+    	end
+    end
+    local awardToastContainer = Instance.new("Frame")
+    awardToastContainer.Name = "MatchAwardFeed"
+    awardToastContainer.AnchorPoint = Vector2.new(1, 0)
+    awardGuiInset = game:GetService("GuiService"):GetGuiInset()
+    awardToastContainer.Position = UDim2.new(1, -10, 0, awardGuiInset.Y + 8)
+    awardToastContainer.Size = UDim2.fromOffset(220, 106)
+    awardToastContainer.BackgroundTransparency = 1
+    awardToastContainer.Parent = matchHud
 
-local awardToastLayout = Instance.new("UIListLayout")
-awardToastLayout.FillDirection = Enum.FillDirection.Vertical
-awardToastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-awardToastLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-awardToastLayout.SortOrder = Enum.SortOrder.LayoutOrder
-awardToastLayout.Padding = UDim.new(0, 3)
-awardToastLayout.Parent = awardToastContainer
+    -- Preserve the compact 220 px design on desktop, but reduce it on narrow phones.
+    local awardFeedScale = Instance.new("UIScale")
+    awardFeedScale.Parent = awardToastContainer
+    local function updateAwardFeedScale()
+        local width = matchHud.AbsoluteSize.X
+        local scale = width > 0 and math.clamp(width / 420, 0.75, 1) or 1
+        -- AnchorPoint.Y = 0 keeps the top edge at the safe-area offset while scaling.
+        awardFeedScale.Scale = scale
+        -- On narrow screens the feed would sit under the centred match clock: start below it.
+        local top = awardGuiInset.Y + 8
+        if width > 0 and width < 600 then top = math.max(top, 112) end
+        awardToastContainer.Position = UDim2.new(1, -10, 0, top)
+    end
+    matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAwardFeedScale)
+    updateAwardFeedScale()
 
--- Small right-aligned stack: at most three active notices, each sized to its label.
-local awardToastSequence = 0
-local activeAwardWrappers = {}
+    local awardToastLayout = Instance.new("UIListLayout")
+    awardToastLayout.FillDirection = Enum.FillDirection.Vertical
+    awardToastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    awardToastLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+    awardToastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    awardToastLayout.Padding = UDim.new(0, 3)
+    awardToastLayout.Parent = awardToastContainer
 
-local function clearAwardFeed()
-    for _, wrapper in ipairs(activeAwardWrappers) do
+    -- Small right-aligned stack: at most three active notices, each sized to its label.
+    local awardToastSequence = 0
+    local activeAwardWrappers = {}
+
+    function clearAwardFeed()
+        for _, wrapper in ipairs(activeAwardWrappers) do
+            if wrapper and wrapper.Parent then
+                local card = wrapper:FindFirstChild("Card")
+                if card then
+                    cancelUiTweens(card)
+                end
+                wrapper:Destroy()
+            end
+        end
+        table.clear(activeAwardWrappers)
+        for _, child in ipairs(awardToastContainer:GetChildren()) do
+            if child:IsA("Frame") and child ~= awardToastLayout then
+                child:Destroy()
+            end
+        end
+    end
+
+    local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, spacing)
+        for row = 1, rows do
+            for column = 1, columns do
+                local dot = Instance.new("Frame")
+                dot.Name = "TextureDot"
+                dot.Size = UDim2.fromOffset(3, 3)
+                dot.Position = UDim2.fromOffset(5 + (column - 1) * spacing, 5 + (row - 1) * spacing)
+                dot.BackgroundColor3 = dotColor
+                dot.BackgroundTransparency = dotTransparency
+                dot.BorderSizePixel = 0
+                dot.Parent = parent
+                Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+            end
+        end
+    end
+
+    -- Each award is a small drawn icon (see UiIcons), never a text symbol: fonts can show those as boxes.
+    local awardIcons = {
+        ["Gol"] = "ball",
+        ["Autogol"] = "ballx",
+        ["Asistencia directa"] = "chevron2",
+        ["Asistencia indirecta"] = "chevron2",
+        ["Preasistencia"] = "chevron2",
+        ["Pase clave"] = "arrow",
+        ["Pase progresivo"] = "arrow",
+        ["Cambio de orientación"] = "swap",
+        ["Intercepción"] = "diamond",
+        ["Intercepción clave"] = "diamond",
+        ["Recuperación"] = "diamond",
+        ["Corte clave"] = "diamondfill",
+        ["Parada decisiva"] = "diamondfill",
+        ["Entrada ganada"] = "diamondfill",
+        ["Pérdida peligrosa"] = "alert",
+        ["Pérdida crítica"] = "alert",
+        ["Despeje"] = "chevron",
+        ["Tiro a puerta"] = "arrow",
+    }
+
+    local function createAwardToast(award)
+        awardToastSequence += 1
+        local eventName = tostring(award.eventName or "Acción")
+        -- Count Unicode characters, not UTF-8 bytes (Spanish labels contain accents).
+        local eventLength = utf8.len(eventName) or #eventName
+        local eventFontSize = eventLength >= 21 and 13 or (eventLength >= 15 and 14 or 16)
+        local textBounds = TextService:GetTextSize(
+            eventName,
+            eventFontSize,
+            Enum.Font.GothamBold,
+            Vector2.new(220, 22)
+        )
+        local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 200)
+        local pointsWidth = 48
+        local totalWidth = leftWidth + pointsWidth
+        local positiveAward = (award.points or 0) > 0
+
+        local wrapper = Instance.new("Frame")
+        wrapper.Name = "AwardRow_" .. tostring(awardToastSequence)
+        wrapper.Size = UDim2.fromOffset(totalWidth, 28)
+        wrapper.BackgroundTransparency = 1
+        wrapper.BorderSizePixel = 0
+        wrapper.LayoutOrder = -awardToastSequence
+        wrapper.Parent = awardToastContainer
+
+        local toast = Instance.new("CanvasGroup")
+        toast.Name = "Card"
+        toast.AnchorPoint = Vector2.new(1, 0)
+        toast.Position = UDim2.new(1, 18, 0, 0)
+        toast.Size = UDim2.fromOffset(totalWidth, 28)
+        toast.BackgroundColor3 = Color3.fromRGB(29, 46, 34)
+        toast.BackgroundTransparency = 0
+        toast.GroupTransparency = 1
+        toast.BorderSizePixel = 0
+        toast.ClipsDescendants = true
+        toast.Parent = wrapper
+
+        Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 4)
+        local outline = Instance.new("UIStroke", toast)
+        outline.Color = Color3.fromRGB(21, 35, 26)
+        outline.Transparency = 0.18
+        outline.Thickness = 1
+
+        local creamPanel = Instance.new("Frame")
+        creamPanel.Name = "EventPanel"
+        creamPanel.Size = UDim2.fromOffset(leftWidth, 28)
+        creamPanel.BackgroundColor3 = Color3.fromRGB(246, 240, 218)
+        creamPanel.BorderSizePixel = 0
+        creamPanel.ClipsDescendants = true
+        creamPanel.Parent = toast
+        addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.66, math.ceil(leftWidth / 9), 2, 9)
+
+        local pointsPanel = Instance.new("Frame")
+        pointsPanel.Name = "PointsPanel"
+        pointsPanel.Position = UDim2.fromOffset(leftWidth, 0)
+        pointsPanel.Size = UDim2.fromOffset(pointsWidth, 28)
+        pointsPanel.BackgroundColor3 = Color3.fromRGB(27, 45, 33)
+        pointsPanel.BorderSizePixel = 0
+        pointsPanel.ClipsDescendants = true
+        pointsPanel.Parent = toast
+        addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
+
+        local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 16,
+            Color3.fromRGB(38, 43, 35), Color3.fromRGB(214, 76, 60))
+        eventIcon.Name = "EventIcon"
+        eventIcon.Position = UDim2.fromOffset(14, 14)
+
+        local eventLabel = Instance.new("TextLabel")
+        eventLabel.Name = "EventName"
+        eventLabel.Position = UDim2.fromOffset(28, 0)
+        eventLabel.Size = UDim2.new(1, -32, 1, 0)
+        eventLabel.BackgroundTransparency = 1
+        eventLabel.Font = Enum.Font.GothamBold
+        eventLabel.Text = eventName
+        eventLabel.TextSize = eventFontSize
+        eventLabel.TextColor3 = Color3.fromRGB(35, 39, 33)
+        eventLabel.TextXAlignment = Enum.TextXAlignment.Left
+        eventLabel.TextYAlignment = Enum.TextYAlignment.Center
+        eventLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        eventLabel.TextWrapped = false
+        eventLabel.Parent = creamPanel
+
+        local pointsLabel = Instance.new("TextLabel")
+        pointsLabel.Name = "Points"
+        pointsLabel.Size = UDim2.fromScale(1, 1)
+        pointsLabel.BackgroundTransparency = 1
+        pointsLabel.Font = Enum.Font.GothamBlack
+        pointsLabel.Text = positiveAward and ("+" .. tostring(award.points)) or tostring(award.points or 0)
+        pointsLabel.TextSize = 17
+        pointsLabel.TextColor3 = positiveAward and Color3.fromRGB(76, 225, 133) or Color3.fromRGB(222, 143, 119)
+        pointsLabel.TextXAlignment = Enum.TextXAlignment.Center
+        pointsLabel.TextYAlignment = Enum.TextYAlignment.Center
+        pointsLabel.Parent = pointsPanel
+
+        return wrapper, toast
+    end
+
+    local function removeAwardWrapper(wrapper)
+        for index, existing in ipairs(activeAwardWrappers) do
+            if existing == wrapper then
+                table.remove(activeAwardWrappers, index)
+                break
+            end
+        end
         if wrapper and wrapper.Parent then
             local card = wrapper:FindFirstChild("Card")
-            if card then
-                cancelUiTweens(card)
-            end
+            if card then cancelUiTweens(card) end
             wrapper:Destroy()
         end
     end
-    table.clear(activeAwardWrappers)
-    for _, child in ipairs(awardToastContainer:GetChildren()) do
-        if child:IsA("Frame") and child ~= awardToastLayout then
-            child:Destroy()
+
+    local function showAwardToast(award)
+        if type(award) ~= "table" or type(award.points) ~= "number" then return end
+
+        -- awardSeq is the authoritative duplicate guard in handlePerformanceMessage.
+        -- Do not collapse separate valid actions just because their labels and points match.
+        local wrapper, toast = createAwardToast(award)
+        table.insert(activeAwardWrappers, wrapper)
+
+        -- Match the reference clip: right-aligned rows, three at most, newest at the top.
+        while #activeAwardWrappers > 3 do
+            local oldest = table.remove(activeAwardWrappers, 1)
+            if oldest and oldest.Parent then
+                local card = oldest:FindFirstChild("Card")
+                if card then cancelUiTweens(card) end
+                oldest:Destroy()
+            end
         end
-    end
-end
 
-local function addAwardDots(parent, dotColor, dotTransparency, columns, rows, spacing)
-    for row = 1, rows do
-        for column = 1, columns do
-            local dot = Instance.new("Frame")
-            dot.Name = "TextureDot"
-            dot.Size = UDim2.fromOffset(3, 3)
-            dot.Position = UDim2.fromOffset(5 + (column - 1) * spacing, 5 + (row - 1) * spacing)
-            dot.BackgroundColor3 = dotColor
-            dot.BackgroundTransparency = dotTransparency
-            dot.BorderSizePixel = 0
-            dot.Parent = parent
-            Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-        end
-    end
-end
+        animateUi(toast, 0.2,
+            { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }, Enum.EasingStyle.Quint)
 
--- Each award is a small drawn icon (see UiIcons), never a text symbol: fonts can show those as boxes.
-local awardIcons = {
-    ["Gol"] = "ball",
-    ["Autogol"] = "ballx",
-    ["Asistencia directa"] = "chevron2",
-    ["Asistencia indirecta"] = "chevron2",
-    ["Preasistencia"] = "chevron2",
-    ["Pase clave"] = "arrow",
-    ["Pase progresivo"] = "arrow",
-    ["Cambio de orientación"] = "swap",
-    ["Intercepción"] = "diamond",
-    ["Intercepción clave"] = "diamond",
-    ["Recuperación"] = "diamond",
-    ["Corte clave"] = "diamondfill",
-    ["Parada decisiva"] = "diamondfill",
-    ["Entrada ganada"] = "diamondfill",
-    ["Pérdida peligrosa"] = "alert",
-    ["Pérdida crítica"] = "alert",
-    ["Despeje"] = "chevron",
-}
-
-local function createAwardToast(award)
-    awardToastSequence += 1
-    local eventName = tostring(award.eventName or "Acción")
-    -- Count Unicode characters, not UTF-8 bytes (Spanish labels contain accents).
-    local eventLength = utf8.len(eventName) or #eventName
-    local eventFontSize = eventLength >= 21 and 13 or (eventLength >= 15 and 14 or 16)
-    local textBounds = TextService:GetTextSize(
-        eventName,
-        eventFontSize,
-        Enum.Font.GothamBold,
-        Vector2.new(220, 22)
-    )
-    local leftWidth = math.clamp(math.ceil(textBounds.X + 32), 68, 200)
-    local pointsWidth = 48
-    local totalWidth = leftWidth + pointsWidth
-    local positiveAward = (award.points or 0) > 0
-
-    local wrapper = Instance.new("Frame")
-    wrapper.Name = "AwardRow_" .. tostring(awardToastSequence)
-    wrapper.Size = UDim2.fromOffset(totalWidth, 28)
-    wrapper.BackgroundTransparency = 1
-    wrapper.BorderSizePixel = 0
-    wrapper.LayoutOrder = -awardToastSequence
-    wrapper.Parent = awardToastContainer
-
-    local toast = Instance.new("CanvasGroup")
-    toast.Name = "Card"
-    toast.AnchorPoint = Vector2.new(1, 0)
-    toast.Position = UDim2.new(1, 18, 0, 0)
-    toast.Size = UDim2.fromOffset(totalWidth, 28)
-    toast.BackgroundColor3 = Color3.fromRGB(29, 46, 34)
-    toast.BackgroundTransparency = 0
-    toast.GroupTransparency = 1
-    toast.BorderSizePixel = 0
-    toast.ClipsDescendants = true
-    toast.Parent = wrapper
-
-    Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 4)
-    local outline = Instance.new("UIStroke", toast)
-    outline.Color = Color3.fromRGB(21, 35, 26)
-    outline.Transparency = 0.18
-    outline.Thickness = 1
-
-    local creamPanel = Instance.new("Frame")
-    creamPanel.Name = "EventPanel"
-    creamPanel.Size = UDim2.fromOffset(leftWidth, 28)
-    creamPanel.BackgroundColor3 = Color3.fromRGB(246, 240, 218)
-    creamPanel.BorderSizePixel = 0
-    creamPanel.ClipsDescendants = true
-    creamPanel.Parent = toast
-    addAwardDots(creamPanel, Color3.fromRGB(216, 207, 174), 0.66, math.ceil(leftWidth / 9), 2, 9)
-
-    local pointsPanel = Instance.new("Frame")
-    pointsPanel.Name = "PointsPanel"
-    pointsPanel.Position = UDim2.fromOffset(leftWidth, 0)
-    pointsPanel.Size = UDim2.fromOffset(pointsWidth, 28)
-    pointsPanel.BackgroundColor3 = Color3.fromRGB(27, 45, 33)
-    pointsPanel.BorderSizePixel = 0
-    pointsPanel.ClipsDescendants = true
-    pointsPanel.Parent = toast
-    addAwardDots(pointsPanel, Color3.fromRGB(77, 105, 78), 0.78, 5, 2, 9)
-
-    local eventIcon = UiIcons.make(creamPanel, awardIcons[eventName] or "diamondfill", 16,
-        Color3.fromRGB(38, 43, 35), Color3.fromRGB(214, 76, 60))
-    eventIcon.Name = "EventIcon"
-    eventIcon.Position = UDim2.fromOffset(14, 14)
-
-    local eventLabel = Instance.new("TextLabel")
-    eventLabel.Name = "EventName"
-    eventLabel.Position = UDim2.fromOffset(28, 0)
-    eventLabel.Size = UDim2.new(1, -32, 1, 0)
-    eventLabel.BackgroundTransparency = 1
-    eventLabel.Font = Enum.Font.GothamBold
-    eventLabel.Text = eventName
-    eventLabel.TextSize = eventFontSize
-    eventLabel.TextColor3 = Color3.fromRGB(35, 39, 33)
-    eventLabel.TextXAlignment = Enum.TextXAlignment.Left
-    eventLabel.TextYAlignment = Enum.TextYAlignment.Center
-    eventLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    eventLabel.TextWrapped = false
-    eventLabel.Parent = creamPanel
-
-    local pointsLabel = Instance.new("TextLabel")
-    pointsLabel.Name = "Points"
-    pointsLabel.Size = UDim2.fromScale(1, 1)
-    pointsLabel.BackgroundTransparency = 1
-    pointsLabel.Font = Enum.Font.GothamBlack
-    pointsLabel.Text = positiveAward and ("+" .. tostring(award.points)) or tostring(award.points or 0)
-    pointsLabel.TextSize = 17
-    pointsLabel.TextColor3 = positiveAward and Color3.fromRGB(76, 225, 133) or Color3.fromRGB(222, 143, 119)
-    pointsLabel.TextXAlignment = Enum.TextXAlignment.Center
-    pointsLabel.TextYAlignment = Enum.TextYAlignment.Center
-    pointsLabel.Parent = pointsPanel
-
-    return wrapper, toast
-end
-
-local function removeAwardWrapper(wrapper)
-    for index, existing in ipairs(activeAwardWrappers) do
-        if existing == wrapper then
-            table.remove(activeAwardWrappers, index)
-            break
-        end
-    end
-    if wrapper and wrapper.Parent then
-        local card = wrapper:FindFirstChild("Card")
-        if card then cancelUiTweens(card) end
-        wrapper:Destroy()
-    end
-end
-
-local function showAwardToast(award)
-    if type(award) ~= "table" or type(award.points) ~= "number" then return end
-
-    -- awardSeq is the authoritative duplicate guard in handlePerformanceMessage.
-    -- Do not collapse separate valid actions just because their labels and points match.
-    local wrapper, toast = createAwardToast(award)
-    table.insert(activeAwardWrappers, wrapper)
-
-    -- Match the reference clip: right-aligned rows, three at most, newest at the top.
-    while #activeAwardWrappers > 3 do
-        local oldest = table.remove(activeAwardWrappers, 1)
-        if oldest and oldest.Parent then
-            local card = oldest:FindFirstChild("Card")
-            if card then cancelUiTweens(card) end
-            oldest:Destroy()
-        end
-    end
-
-    animateUi(toast, 0.2,
-        { Position = UDim2.new(1, 0, 0, 0), GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-
-    local holdSeconds = award.eventName == "Gol" and 2.65
-        or ((award.points or 0) <= -30 and 2.35 or 1.8)
-    task.delay(0.16 + holdSeconds, function()
-        if not wrapper.Parent then return end
-        local leave = animateUi(toast, 0.18,
-            { Position = UDim2.new(1, 14, 0, 0), GroupTransparency = 1 }, Enum.EasingStyle.Quint,
-            Enum.EasingDirection.In)
-        leave.Completed:Once(function()
-            removeAwardWrapper(wrapper)
+        local holdSeconds = award.eventName == "Gol" and 2.65
+            or ((award.points or 0) <= -30 and 2.35 or 1.8)
+        task.delay(0.16 + holdSeconds, function()
+            if not wrapper.Parent then return end
+            local leave = animateUi(toast, 0.18,
+                { Position = UDim2.new(1, 14, 0, 0), GroupTransparency = 1 }, Enum.EasingStyle.Quint,
+                Enum.EasingDirection.In)
+            leave.Completed:Once(function()
+                removeAwardWrapper(wrapper)
+            end)
         end)
-    end)
-end
+    end
 
-showPerformanceAward = showAwardToast
+    showPerformanceAward = showAwardToast
+end
 -- A public room has its own colours (set on its members); everyone else follows the default match.
 local currentTeamTheme = player:GetAttribute("SimpleSoccerRoomTheme") or lab:GetAttribute("TeamColorTheme") or "redBlue"
 local function teamName(team)
@@ -946,187 +1287,190 @@ player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(refreshLobbyWallet
 player:GetAttributeChangedSignal("SimpleSoccerMoneyReady"):Connect(refreshLobbyWallet)
 refreshLobbyWallet()
 
-local mvpPanel = Instance.new("Frame")
-mvpPanel.Name = "MatchMVPBoard"
-mvpPanel.AnchorPoint = Vector2.new(1, 0)
-mvpPanel.Position = UDim2.new(1, -18, 0, 76)
-mvpPanel.Size = UDim2.fromOffset(274, 310)
-mvpPanel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
-mvpPanel.BackgroundTransparency = 0.06
-mvpPanel.BorderSizePixel = 0
-mvpPanel.Parent = lobbyGui
-Instance.new("UICorner", mvpPanel).CornerRadius = UDim.new(0, 12)
-local mvpStroke = Instance.new("UIStroke", mvpPanel)
-mvpStroke.Color = Color3.fromRGB(157, 181, 139)
-mvpStroke.Transparency = 0.42
-addLobbyScale(mvpPanel)
-local mvpTitle = Instance.new("TextLabel")
-mvpTitle.Position = UDim2.fromOffset(13, 8)
-mvpTitle.Size = UDim2.new(1, -26, 0, 23)
-mvpTitle.BackgroundTransparency = 1
-mvpTitle.Font = Enum.Font.GothamBlack
-mvpTitle.Text = "MVP DEL PARTIDO"
-mvpTitle.TextSize = 15
-mvpTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
-mvpTitle.TextXAlignment = Enum.TextXAlignment.Left
-mvpTitle.Parent = mvpPanel
-local mvpSubtitle = Instance.new("TextLabel")
-mvpSubtitle.Position = UDim2.fromOffset(13, 30)
-mvpSubtitle.Size = UDim2.new(1, -26, 0, 16)
-mvpSubtitle.BackgroundTransparency = 1
-mvpSubtitle.Font = Enum.Font.GothamMedium
-mvpSubtitle.Text = "CLASIFICACIÓN · PUNTOS DEL ENCUENTRO"
-mvpSubtitle.TextSize = 9
-mvpSubtitle.TextColor3 = Color3.fromRGB(172, 190, 166)
-mvpSubtitle.TextXAlignment = Enum.TextXAlignment.Left
-mvpSubtitle.Parent = mvpPanel
-local mvpRows = {}
-for index = 1, 8 do
-    local row = Instance.new("Frame")
-    row.Name = "Rank_" .. tostring(index)
-    row.Position = UDim2.fromOffset(9, 52 + (index - 1) * 30)
-    row.Size = UDim2.new(1, -18, 0, 26)
-    row.BackgroundColor3 = index == 1 and Color3.fromRGB(47, 71, 49) or Color3.fromRGB(34, 52, 40)
-    row.BackgroundTransparency = index == 1 and 0.05 or 0.28
-    row.BorderSizePixel = 0
-    row.Visible = false
-    row.Parent = mvpPanel
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-    local rank = Instance.new("TextLabel")
-    rank.Position = UDim2.fromOffset(5, 0)
-    rank.Size = UDim2.fromOffset(22, 26)
-    rank.BackgroundTransparency = 1
-    rank.Font = Enum.Font.GothamBlack
-    rank.Text = tostring(index)
-    rank.TextSize = 12
-    rank.TextColor3 = index == 1 and Color3.fromRGB(160, 230, 150) or Color3.fromRGB(184, 198, 178)
-    rank.Parent = row
-    local name = Instance.new("TextLabel")
-    name.Position = UDim2.fromOffset(30, 0)
-    name.Size = UDim2.new(1, -132, 1, 0)
-    name.BackgroundTransparency = 1
-    name.Font = Enum.Font.GothamBold
-    name.Text = ""
-    name.TextSize = 12
-    name.TextColor3 = Color3.fromRGB(244, 247, 232)
-    name.TextXAlignment = Enum.TextXAlignment.Left
-    name.TextTruncate = Enum.TextTruncate.AtEnd
-    name.Parent = row
-    local team = Instance.new("TextLabel")
-    team.Position = UDim2.new(1, -101, 0, 0)
-    team.Size = UDim2.fromOffset(43, 26)
-    team.BackgroundTransparency = 1
-    team.Font = Enum.Font.GothamBold
-    team.Text = ""
-    team.TextSize = 9
-    team.Parent = row
-    local points = Instance.new("TextLabel")
-    points.AnchorPoint = Vector2.new(1, 0)
-    points.Position = UDim2.new(1, -7, 0, 0)
-    points.Size = UDim2.fromOffset(52, 26)
-    points.BackgroundTransparency = 1
-    points.Font = Enum.Font.GothamBlack
-    points.Text = ""
-    points.TextSize = 12
-    points.TextColor3 = Color3.fromRGB(119, 239, 148)
-    points.TextXAlignment = Enum.TextXAlignment.Right
-    points.Parent = row
-    mvpRows[index] = { frame = row, name = name, team = team, points = points }
-end
+-- Wrapped in a block (with its few shared names declared above it): the client script is close to Luau's limit of 200 locals.
+local mvpSubtitle, mvpResult, renderMvpBoard, updateScoreboard
+do
+    local MatchStatsTable = require(lab:WaitForChild("MatchStatsTable"))
+    local ScoreboardPanel = require(lab:WaitForChild("ScoreboardPanel"))
+    local mvpPanel = Instance.new("Frame")
+    mvpPanel.Name = "MatchMVPBoard"
+    mvpPanel.AnchorPoint = Vector2.new(1, 0)
+    mvpPanel.Position = UDim2.new(1, -18, 0, 76)
+    mvpPanel.Size = UDim2.fromOffset(424, 330)
+    mvpPanel.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
+    mvpPanel.BackgroundTransparency = 0.06
+    mvpPanel.BorderSizePixel = 0
+    mvpPanel.Parent = lobbyGui
+    Instance.new("UICorner", mvpPanel).CornerRadius = UDim.new(0, 12)
+    local mvpStroke = Instance.new("UIStroke", mvpPanel)
+    mvpStroke.Color = Color3.fromRGB(157, 181, 139)
+    mvpStroke.Transparency = 0.42
+    addLobbyScale(mvpPanel)
+    local mvpTitle = Instance.new("TextLabel")
+    mvpTitle.Position = UDim2.fromOffset(13, 8)
+    mvpTitle.Size = UDim2.new(1, -26, 0, 23)
+    mvpTitle.BackgroundTransparency = 1
+    mvpTitle.Font = Enum.Font.GothamBlack
+    mvpTitle.Text = "RESUMEN DEL PARTIDO"
+    mvpTitle.TextSize = 15
+    mvpTitle.TextColor3 = Color3.fromRGB(244, 247, 232)
+    mvpTitle.TextXAlignment = Enum.TextXAlignment.Left
+    mvpTitle.Parent = mvpPanel
+    mvpSubtitle = Instance.new("TextLabel")
+    mvpSubtitle.Position = UDim2.fromOffset(13, 30)
+    mvpSubtitle.Size = UDim2.new(1, -26, 0, 16)
+    mvpSubtitle.BackgroundTransparency = 1
+    mvpSubtitle.Font = Enum.Font.GothamMedium
+    mvpSubtitle.Text = "CLASIFICACIÓN · PUNTOS DEL ENCUENTRO"
+    mvpSubtitle.TextSize = 9
+    mvpSubtitle.TextColor3 = Color3.fromRGB(172, 190, 166)
+    mvpSubtitle.TextXAlignment = Enum.TextXAlignment.Left
+    mvpSubtitle.Parent = mvpPanel
+    local mvpStats = MatchStatsTable.new({
+        parent = mvpPanel,
+        width = 398,
+        position = UDim2.fromOffset(13, 52),
+        maxRows = 8,
+        columns = {
+            MatchStatsTable.Columns.goals,
+            MatchStatsTable.Columns.assists,
+            MatchStatsTable.Columns.passes,
+            MatchStatsTable.Columns.shots,
+            MatchStatsTable.Columns.points,
+        },
+    })
+    mvpPanel.Size = UDim2.fromOffset(424, 52 + mvpStats.height + 14)
+    -- Final score on the right of the title ("GANA ROJO 3 - 1" / "EMPATE 2 - 2").
+    mvpResult = Instance.new("TextLabel")
+    mvpResult.Name = "MatchResult"
+    mvpResult.AnchorPoint = Vector2.new(1, 0)
+    mvpResult.Position = UDim2.new(1, -13, 0, 8)
+    mvpResult.Size = UDim2.fromOffset(210, 23)
+    mvpResult.BackgroundTransparency = 1
+    mvpResult.Font = Enum.Font.GothamBlack
+    mvpResult.Text = ""
+    mvpResult.TextSize = 13
+    mvpResult.TextColor3 = Color3.fromRGB(160, 230, 150)
+    mvpResult.TextXAlignment = Enum.TextXAlignment.Right
+    mvpResult.Parent = mvpPanel
 
-local performancePlayers = {}
-local performanceRevision = 0
-local performanceSeenAwards = {}
-local renderedMvpRevision = -1
-local renderedMvpTheme = nil
-local function sortPerformancePlayers()
-    table.sort(performancePlayers, function(a, b)
-        if a.points ~= b.points then return a.points > b.points end
-        if (a.goals or 0) ~= (b.goals or 0) then return (a.goals or 0) > (b.goals or 0) end
-        if (a.assists or 0) ~= (b.assists or 0) then return (a.assists or 0) > (b.assists or 0) end
-        if (a.interceptions or 0) ~= (b.interceptions or 0) then return (a.interceptions or 0) > (b.interceptions or 0) end
-        return a.userId < b.userId
-    end)
-end
-local function renderMvpBoard()
-    if renderedMvpRevision == performanceRevision and renderedMvpTheme == currentTeamTheme then return end
-    renderedMvpRevision = performanceRevision
-    renderedMvpTheme = currentTeamTheme
-    for index, widgets in ipairs(mvpRows) do
-        local record = performancePlayers[index]
-        widgets.frame.Visible = record ~= nil
-        if record then
-            widgets.name.Text = record.displayName or record.name or "Jugador"
-            widgets.team.Text = teamName(record.team)
-            if currentTeamTheme == "blackWhite" then
-                widgets.team.TextColor3 = record.team == "red"
-                    and Color3.fromRGB(199, 207, 195) or Color3.fromRGB(245, 247, 240)
+    local performancePlayers = {}
+    local performanceRevision = 0
+    local performanceSeenAwards = {}
+    local renderedMvpRevision = -1
+    local renderedMvpTheme = nil
+    local function sortPerformancePlayers()
+        table.sort(performancePlayers, function(a, b)
+            if a.points ~= b.points then return a.points > b.points end
+            if (a.goals or 0) ~= (b.goals or 0) then return (a.goals or 0) > (b.goals or 0) end
+            if (a.assists or 0) ~= (b.assists or 0) then return (a.assists or 0) > (b.assists or 0) end
+            if (a.interceptions or 0) ~= (b.interceptions or 0) then return (a.interceptions or 0) > (b.interceptions or 0) end
+            return a.userId < b.userId
+        end)
+    end
+    function renderMvpBoard()
+        local resultText = ""
+        local final = latest
+        if final and final.score then
+            local red, blue = final.score.red or 0, final.score.blue or 0
+            if final.winner then
+                resultText = string.format("GANA %s  %d - %d", string.upper(teamName(final.winner)), red, blue)
             else
-                widgets.team.TextColor3 = record.team == "red"
-                    and Color3.fromRGB(221, 143, 132) or Color3.fromRGB(150, 183, 224)
+                resultText = string.format("EMPATE  %d - %d", red, blue)
             end
-            widgets.points.Text = (record.points or 0) < 0
-                and tostring(record.points)
-                or ("+" .. tostring(record.points or 0))
         end
+        if mvpResult.Text ~= resultText then mvpResult.Text = resultText end
+        if renderedMvpRevision == performanceRevision and renderedMvpTheme == currentTeamTheme then return end
+        renderedMvpRevision = performanceRevision
+        renderedMvpTheme = currentTeamTheme
+        mvpStats:render(performancePlayers, { theme = currentTeamTheme, youUserId = player.UserId })
     end
-end
-local function applyPerformanceSnapshot(snapshot)
-    table.clear(performancePlayers)
-    for _, record in ipairs(snapshot and snapshot.players or {}) do
-        table.insert(performancePlayers, table.clone(record))
-    end
-    sortPerformancePlayers()
-    performanceRevision += 1
-end
-local function clearPerformanceFeed()
-    table.clear(performanceSeenAwards)
-    clearAwardFeed()
-end
-handlePerformanceMessage = function(kind, payload)
-    if not payload then return end
-    if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" then
-        applyPerformanceSnapshot(kind == "matchSync" and payload.performance or payload)
-        if kind == "performanceReset" then clearPerformanceFeed() end
-        return
-    end
-    if kind == "performanceAward" then
-        local sequence = payload.awardSeq
-        if sequence and performanceSeenAwards[sequence] then return end
-        if sequence then performanceSeenAwards[sequence] = true end
-        local record
-        for _, item in ipairs(performancePlayers) do
-            if item.userId == payload.userId then record = item; break end
+    local function applyPerformanceSnapshot(snapshot)
+        table.clear(performancePlayers)
+        for _, record in ipairs(snapshot and snapshot.players or {}) do
+            table.insert(performancePlayers, table.clone(record))
         end
-        if not record then
-            record = { userId = payload.userId, name = payload.playerName, displayName = payload.displayName,
-                team = payload.team, points = 0, goals = 0, assists = 0, preAssists = 0 }
-            table.insert(performancePlayers, record)
-        end
-        record.name = payload.playerName or record.name
-        record.displayName = payload.displayName or record.displayName
-        record.team = payload.team or record.team
-        record.points = payload.total or ((record.points or 0) + (payload.points or 0))
-        record.goals = payload.goals or record.goals or 0
-        record.assists = payload.assists or record.assists or 0
-        record.preAssists = payload.preAssists or record.preAssists or 0
-        record.passes = payload.passes or record.passes or 0
-        record.interceptions = payload.interceptions or record.interceptions or 0
-        record.defensiveActions = payload.defensiveActions or record.defensiveActions or 0
         sortPerformancePlayers()
         performanceRevision += 1
-        -- Progressive carries still contribute to the match total, but are omitted from
-        -- the compact notification feed because their leading symbol is not consistently rendered.
-        if payload.userId == player.UserId and showPerformanceAward
-            and payload.eventName ~= "Conducción progresiva" then
-            showPerformanceAward(payload)
+    end
+    local function clearPerformanceFeed()
+        table.clear(performanceSeenAwards)
+        clearAwardFeed()
+    end
+    handlePerformanceMessage = function(kind, payload)
+        if not payload then return end
+        if kind == "matchSync" or kind == "performanceSync" or kind == "performanceReset" then
+            applyPerformanceSnapshot(kind == "matchSync" and payload.performance or payload)
+            if kind == "performanceReset" then clearPerformanceFeed() end
+            return
+        end
+        if kind == "performanceAward" then
+            local sequence = payload.awardSeq
+            if sequence and performanceSeenAwards[sequence] then return end
+            if sequence then performanceSeenAwards[sequence] = true end
+            local record
+            for _, item in ipairs(performancePlayers) do
+                if item.userId == payload.userId then record = item; break end
+            end
+            if not record then
+                record = { userId = payload.userId, name = payload.playerName, displayName = payload.displayName,
+                    team = payload.team, points = 0, goals = 0, assists = 0, preAssists = 0 }
+                table.insert(performancePlayers, record)
+            end
+            record.name = payload.playerName or record.name
+            record.displayName = payload.displayName or record.displayName
+            record.team = payload.team or record.team
+            record.points = payload.total or ((record.points or 0) + (payload.points or 0))
+            record.goals = payload.goals or record.goals or 0
+            record.assists = payload.assists or record.assists or 0
+            record.preAssists = payload.preAssists or record.preAssists or 0
+            record.passes = payload.passes or record.passes or 0
+            record.shotsOnTarget = payload.shotsOnTarget or record.shotsOnTarget or 0
+            record.interceptions = payload.interceptions or record.interceptions or 0
+            record.defensiveActions = payload.defensiveActions or record.defensiveActions or 0
+            sortPerformancePlayers()
+            performanceRevision += 1
+            -- Progressive carries still contribute to the match total, but are omitted from
+            -- the compact notification feed because their leading symbol is not consistently rendered.
+            if payload.userId == player.UserId and showPerformanceAward
+                and payload.eventName ~= "Conducción progresiva" then
+                showPerformanceAward(payload)
+            end
         end
     end
+    for _, event in ipairs(earlyPerformanceEvents) do
+        handlePerformanceMessage(event.kind, event.payload)
+    end
+    table.clear(earlyPerformanceEvents)
+
+    -- Hold-to-open panel: connection quality + goals/assists/passes (the key is set in Configuración).
+    local cachedSummary, summaryAge = nil, math.huge
+    local scoreboard = ScoreboardPanel.new({
+        playerGui = playerGui,
+        userId = player.UserId,
+        bindings = function()
+            return {
+                keyboard = settingsModel:getBinding("keyboard", "scoreboard"),
+                gamepad = settingsModel:getBinding("gamepad", "scoreboard"),
+            }
+        end,
+        canShow = function() return ownSlot ~= nil and latest ~= nil and not settingsModel.capturing end,
+        players = function() return performancePlayers end,
+        theme = function() return currentTeamTheme end,
+        network = function()
+            local now = os.clock()
+            if now - summaryAge > 1 then
+                summaryAge = now
+                local ok, report = pcall(function() return networkMetrics:report() end)
+                cachedSummary = ok and report and report.samples and report.samples.rttMs or nil
+            end
+            return rtt > 0 and rtt * 1000 or nil, cachedSummary
+        end,
+    })
+    updateScoreboard = function(dt)
+        scoreboard:update(dt)
+    end
 end
-for _, event in ipairs(earlyPerformanceEvents) do
-    handlePerformanceMessage(event.kind, event.payload)
-end
-table.clear(earlyPerformanceEvents)
 
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
@@ -1418,8 +1762,36 @@ local function openLeaveConfirmation()
     animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
 
+-- Small badge with the style you wear (only you ever see it; nothing here reads other players' styles).
+local styleBadge = Instance.new("TextLabel")
+styleBadge.Name = "OwnPlayStyle"
+styleBadge.AnchorPoint = Vector2.new(0, 0)
+styleBadge.Position = UDim2.fromOffset(18, leaveTopInset + 42)
+styleBadge.Size = UDim2.fromOffset(28, 28)
+styleBadge.BackgroundTransparency = 0.35
+styleBadge.BorderSizePixel = 0
+styleBadge.Font = Enum.Font.GothamBlack
+styleBadge.TextSize = 11
+styleBadge.TextColor3 = Color3.fromRGB(255, 255, 255)
+styleBadge.TextTransparency = 0.12
+styleBadge.Visible = false
+styleBadge.ZIndex = 5
+styleBadge.Parent = matchHud
+Instance.new("UICorner", styleBadge).CornerRadius = UDim.new(0, 7)
+local function refreshStyleBadge()
+    local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
+    styleBadge.Text = ""
+    styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+    local old = styleBadge:FindFirstChild("Glyph")
+    if old then old:Destroy() end
+    StyleIcons.draw(styleBadge, style)
+    styleBadge.Visible = ownSlot ~= nil and matchHud.Enabled
+end
+styleState:onChanged(refreshStyleBadge)
+
 local function refreshLeaveVisibility()
     local visible = ownSlot ~= nil and matchHud.Enabled
+    refreshStyleBadge()
     if leaveButton.Visible ~= visible then leaveButton.Visible = visible end
     if not visible and (leaveConfirm.Visible or leaveRequestPending) then
         leaveRequestPending = false
@@ -1471,13 +1843,15 @@ leaveAcceptButton.Activated:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or input.KeyCode ~= Enum.KeyCode.L then return end
+    if gameProcessed or settingsModel.capturing or input.UserInputType ~= Enum.UserInputType.Keyboard
+        or input.KeyCode.Name ~= settingsModel:getBinding("keyboard", "leave") then return end
     openLeaveConfirmation()
 end)
 
 -- Control reminder for keyboard players (touch devices already show their stick and kick button).
 -- It appears once, when the player first takes a slot, and fades away by itself.
 local controlHint = nil
+local controlHintText = nil
 local controlHintShown = false
 local CONTROL_HINT_SECONDS = 8
 if not touchControls then
@@ -1505,8 +1879,9 @@ if not touchControls then
     hintText.Font = Enum.Font.GothamMedium
     hintText.TextSize = 14
     hintText.TextColor3 = Color3.fromRGB(220, 226, 207)
-    hintText.Text = "WASD  mover   ·   X  patear"
+    hintText.Text = settingsModel:controlHint(activeGamepad ~= nil)
     hintText.Parent = controlHint
+    controlHintText = hintText
 end
 local function showControlHint()
     if not controlHint or controlHintShown then
@@ -1569,6 +1944,7 @@ local function acceptSnapshot(s)
 		snapshotAge = 0
 		lastAuthorityAt = os.clock()
 		presentation:push(s, lastAuthorityAt)
+		replay.recorder:push(s)
 	end
 	local slot
 	for i, d in ipairs(s.players or {}) do
@@ -1584,6 +1960,12 @@ local function acceptSnapshot(s)
 		if reset or s.resync or ownSlot ~= slot or netInput.matchId ~= s.matchId or netInput.round ~= s.round then
 			table.clear(delayedInputQueue)
 			resetInputs(s.matchId, s.round, s.players[slot].ack or 0)
+		end
+		if unique or ownSlot ~= slot then
+			-- A restore rebuilds the forecast from this state, so restoring from every state of a burst
+			-- (the network delivers two or three per frame) only to throw the first ones away is wasted
+			-- CPU. Keep the newest and restore once, before the next forecast is drawn.
+			pred.pendingState, pred.pendingSlot = s, slot
 		end
 	elseif netInput.matchId then
 		table.clear(delayedInputQueue)
@@ -1702,7 +2084,8 @@ local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 shopOptions.Renderer = GuiStadiumRenderer
 shopOptions.sceneApi = GuiStadiumScene
-shopOptions.scene = stadiumScene
+-- The shop's fallback scene is separate from the live match so it always stays visually classic.
+shopOptions.scene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
 local function applyTeamTheme()
     currentTeamTheme = player:GetAttribute("SimpleSoccerRoomTheme") or lab:GetAttribute("TeamColorTheme") or "redBlue"
     GuiStadiumScene.applyTeamTheme(stadiumScene, currentTeamTheme)
@@ -1716,6 +2099,16 @@ end
 applyTeamTheme()
 lab:GetAttributeChangedSignal("TeamColorTheme"):Connect(applyTeamTheme)
 player:GetAttributeChangedSignal("SimpleSoccerRoomTheme"):Connect(applyTeamTheme)
+applyMapTheme = function()
+    GuiStadiumScene.applyMapTheme(stadiumScene, currentMapId)
+    if stadiumRenderer and stadiumRenderer.refreshMapTheme then
+        stadiumRenderer:refreshMapTheme()
+    end
+    if updateTeamThemeLabels then
+        updateTeamThemeLabels()
+    end
+end
+applyMapTheme() -- also paints a map announced before the scene existed
 local rendererFailed = false
 local function ensureStadiumRenderer()
     if stadiumRenderer and stadiumRenderer.gui then
@@ -1734,6 +2127,7 @@ local function ensureStadiumRenderer()
         return false
     end
     stadiumRenderer = result
+    stadiumRenderer.aimArc = settingsModel:getFlag("aimArc")
     if stadiumRenderer.gui then
         stadiumRenderer.gui.Enabled = false
     end
@@ -1779,8 +2173,8 @@ do
                 end
             end)
         end
-        lobbyControl.OnClientEvent:Connect(function(kind, value)
-            client:handleControl(kind, value)
+        lobbyControl.OnClientEvent:Connect(function(kind, value, extra)
+            client:handleControl(kind, value, extra)
         end)
         lobbyState.OnClientEvent:Connect(function(bytes)
             client:handleState(bytes)
@@ -1816,6 +2210,7 @@ do
         player = player,
         lobby = lobbyClient,
         LobbyView = LobbyViewModule,
+        LobbyWorld = require(lab:WaitForChild("LobbyWorld")),
         nameOf = nameOfPlayer,
         cosmeticOf = cosmeticOfUser,
         shop = shopPanel,
@@ -1928,19 +2323,38 @@ local function sendCoreInput(move, kick, now)
 	return command
 end
 
+local gamepadStickMove = Vector2.zero
+local gamepadDpad = {}
+local gamepadKickButtons = {}
+local function readGamepadMove()
+	local dx, dy = 0, 0
+	for keyName, down in pairs(gamepadDpad) do
+		if down then
+			local x, y = GamepadInput.dpadDirection(keyName)
+			dx += x
+			dy += y
+		end
+	end
+	local x, y = GamepadInput.direction(gamepadStickMove.X + dx, gamepadStickMove.Y + dy)
+	return Vector2.new(x, y)
+end
+
 -- Keyboard/gamepad move merged with the touch stick (touch wins while a finger is on it).
 local function readMove()
-	local move = readAction(moveAction, Vector2.zero)
-	if typeof(move) ~= "Vector2" then
-		move = Vector2.zero
-	end
 	if touchControls and (touchControls.moveX ~= 0 or touchControls.moveY ~= 0) then
 		return Vector2.new(touchControls.moveX, touchControls.moveY)
 	end
-	return move
+	local gamepadMove = gamepadUiActive() and Vector2.zero or readGamepadMove()
+	if gamepadMove.Magnitude > 0 then
+		return gamepadMove
+	end
+	local move = readAction(moveAction, Vector2.zero)
+	return typeof(move) == "Vector2" and move or Vector2.zero
 end
 local function readKick()
-	return readAction(kickAction, false) == true or (touchControls ~= nil and touchControls.kick)
+	return readAction(kickAction, false) == true
+		or (not gamepadUiActive() and next(gamepadKickButtons) ~= nil)
+		or (touchControls ~= nil and touchControls.kick)
 end
 
 local function onKickEdge(kick)
@@ -1958,7 +2372,145 @@ local function onKickEdge(kick)
 		return
 	end
 	local move = readMove()
-	sendCoreInput(move, kick, os.clock())
+	local command = sendCoreInput(move, kick, os.clock())
+	if command then
+		pred.model:recordKickEdge(command.mask)
+	end
+end
+
+-- Wrapped in a block: the client script is close to Luau's limit of 200 local variables.
+do
+	-- Short vibration on a kick (Xbox and PlayStation pads where the platform allows it; silently skipped otherwise).
+	function rumbleGamepad()
+		if not activeGamepad or not settingsModel:getFlag("rumble") then return end
+		pcall(function()
+			local haptics = game:GetService("HapticService")
+			if not haptics:IsVibrationSupported(activeGamepad) then return end
+			if not haptics:IsMotorSupported(activeGamepad, Enum.VibrationMotor.Small) then return end
+			haptics:SetMotor(activeGamepad, Enum.VibrationMotor.Small, 0.45)
+			task.delay(0.09, function()
+				pcall(function() haptics:SetMotor(activeGamepad, Enum.VibrationMotor.Small, 0) end)
+			end)
+		end)
+	end
+	local function refreshControlHint()
+		if controlHintText then
+			controlHintText.Text = settingsModel:controlHint(activeGamepad ~= nil)
+		end
+	end
+	settingsModel:subscribeBindings(refreshControlHint)
+	local function setGamepadNavigation()
+		local connected = activeGamepad ~= nil
+		pcall(function()
+			GuiService.AutoSelectGuiEnabled = connected
+		end)
+		pcall(function()
+			GuiService.GuiNavigationEnabled = connected
+		end)
+		nextGamepadSelectionAt = 0
+		refreshControlHint()
+	end
+	setGamepadNavigation()
+
+	UserInputService.GamepadConnected:Connect(function(gamepad)
+		if not activeGamepad then
+			activeGamepad = gamepad
+			gamepadStickMove = Vector2.zero
+			table.clear(gamepadDpad)
+			table.clear(gamepadKickButtons)
+			setGamepadNavigation()
+		end
+	end)
+	UserInputService.GamepadDisconnected:Connect(function(gamepad)
+		if activeGamepad ~= gamepad then
+			return
+		end
+		local wasKicking = next(gamepadKickButtons) ~= nil
+		gamepadStickMove = Vector2.zero
+		table.clear(gamepadDpad)
+		table.clear(gamepadKickButtons)
+		activeGamepad = connectedGamepads()[1]
+		setGamepadNavigation()
+		if wasKicking then
+			onKickEdge(readKick())
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not activeGamepad and GamepadInput.isGamepad(input.UserInputType.Name) then
+			activeGamepad = input.UserInputType
+			setGamepadNavigation()
+		end
+		if input.UserInputType ~= activeGamepad or input.KeyCode ~= Enum.KeyCode.Thumbstick1 then
+			return
+		end
+		gamepadStickMove = Vector2.new(input.Position.X, input.Position.Y)
+	end)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not activeGamepad and GamepadInput.isGamepad(input.UserInputType.Name) then
+			activeGamepad = input.UserInputType
+			setGamepadNavigation()
+		end
+		if input.UserInputType ~= activeGamepad then
+			return
+		end
+		local keyName = input.KeyCode.Name
+		if GamepadInput.isBackButton(keyName) then
+			if UserInputService:GetFocusedTextBox() then
+				return
+			end
+			if settingsPanel and settingsPanel.isOpen then
+				settingsPanel:close()
+			elseif shopPanel and shopPanel.opened then
+				shopPanel:close()
+			elseif mainMenu and not mainMenu.closed and mainMenu.back then
+				mainMenu:back()
+			end
+			return
+		end
+		if keyName == settingsModel:getBinding("gamepad", "settings") and not gamepadUiActive() and not processed then
+			if settingsPanel then settingsPanel:open() end
+			return
+		end
+		if gamepadUiActive() or processed or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		local dx, dy = GamepadInput.dpadDirection(keyName)
+		if dx ~= 0 or dy ~= 0 then
+			gamepadDpad[keyName] = true
+			return
+		end
+		if isGamepadKickKey(keyName) then
+			local wasKicking = next(gamepadKickButtons) ~= nil
+			gamepadKickButtons[keyName] = true
+			if not wasKicking then
+				onKickEdge(true)
+				rumbleGamepad()
+			end
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType ~= activeGamepad then
+			return
+		end
+		local keyName = input.KeyCode.Name
+		gamepadDpad[keyName] = nil
+		if isGamepadKickKey(keyName) then
+			local wasKicking = next(gamepadKickButtons) ~= nil
+			gamepadKickButtons[keyName] = nil
+			if wasKicking and next(gamepadKickButtons) == nil then
+				onKickEdge(readKick())
+			end
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		local wasKicking = next(gamepadKickButtons) ~= nil
+		gamepadStickMove = Vector2.zero
+		table.clear(gamepadDpad)
+		table.clear(gamepadKickButtons)
+		if wasKicking then
+			onKickEdge(readKick())
+		end
+	end)
 end
 
 kickAction.Pressed:Connect(function()
@@ -1977,6 +2529,103 @@ end
 -- stadium by the renderer, so teleports after goals glide and walls never reveal empty space.
 local CAMERA_SMOOTHING_SECONDS = 0.1
 local cameraFocus = nil
+
+-- Goal replays ------------------------------------------------------------------------------------------------------
+-- The server judged a goal worth showing and holds the match in its goal pause. We play back the path we recorded
+-- from the authoritative snapshots, with the HUD off, black bars and a camera that closes in on the finish.
+function replay.finish()
+    if not replay.state then
+        return
+    end
+    local state = replay.state
+    replay.state = nil
+    if replay.view then
+        replay.view:hide()
+    end
+    if stadiumRenderer then
+        stadiumRenderer:setZoom(1)
+    end
+    local finished = latest ~= nil and latest.matchPhase == "finished"
+    if matchHud and state.hudWasEnabled and not finished then
+        matchHud.Enabled = true
+    end
+    if touchControls and state.touchWasEnabled and not finished then
+        touchControls:setEnabled(true)
+    end
+end
+function replay.start(info)
+    local frames = replay.recorder:extract(info.startTick, info.goalTick, info.endTick)
+    if not frames then
+        return false
+    end
+    local plan = replay.director.plan(frames, info.startTick, info.goalTick, info.endTick)
+    if not replay.view then
+        local built, view = pcall(function()
+            return require(lab:WaitForChild("ReplayView")).new(player:WaitForChild("PlayerGui"))
+        end)
+        if not built then
+            warn("Simple Soccer replay view unavailable: " .. tostring(view))
+            return false
+        end
+        replay.view = view
+        view:onSkip(function()
+            controlRemote:FireServer("replaySkip")
+        end)
+    end
+    replay.state = {
+        player = replay.director.newPlayer(frames, plan),
+        matchId = latest and latest.matchId,
+        hudWasEnabled = matchHud ~= nil and matchHud.Enabled,
+        touchWasEnabled = touchControls ~= nil and touchControls.enabled ~= false,
+    }
+    if matchHud then
+        matchHud.Enabled = false
+    end
+    if touchControls then
+        touchControls:release()
+        touchControls:setEnabled(false)
+    end
+    cameraFocus = nil -- the first film frame starts on the ball, not where the camera was
+    replay.view:show({ title = info.title, detail = info.detail })
+    return true
+end
+-- Returns the replay poses to draw this frame, or nil when the live match is being shown.
+function replay.update(dt, now)
+    if replay.state then
+        if not latest or latest.matchId ~= replay.state.matchId or latest.matchPhase ~= "goalPause" then
+            replay.finish()
+            return nil
+        end
+        local film = replay.state.player
+        film:advance(dt)
+        film:sample(replay.poses)
+        if stadiumRenderer then
+            stadiumRenderer:setZoom(film:zoom())
+        end
+        if film:done() then
+            replay.finish()
+            return nil
+        end
+        return replay.poses
+    end
+    local pending = replay.pending
+    if not pending then
+        return nil
+    end
+    local phase = latest and latest.matchPhase
+    if not latest or now - pending.at > 6 or phase == "finished" or phase == "kickoff" then
+        replay.pending = nil
+        return nil
+    end
+    -- Wait for the last tick of the clip (the goal celebration) before cutting to the film.
+    if phase == "goalPause" and (replay.recorder:lastTick() or 0) >= pending.info.endTick then
+        replay.pending = nil
+        if replay.start(pending.info) then
+            return replay.update(0, now)
+        end
+    end
+    return nil
+end
 local shownRed, shownBlue = nil, nil
 local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
 local shownDetail = nil
@@ -2072,6 +2721,11 @@ end
 -- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
 roomClient.resetStream = function()
+	-- Menus and previews always show the classic pitch; the next match announces its own.
+	noteMap("normal")
+	replay.pending = nil
+	replay.finish()
+	replay.recorder:clear()
 	clearLeaveControl()
 	ownSlot, latest, bootstrap = nil, nil, nil
 	lastAuthorityAt = 0
@@ -2079,6 +2733,9 @@ roomClient.resetStream = function()
 	lastSentX, lastSentY, lastSentKick = nil, nil, nil
 	resetInputs(nil, nil, 0)
 	presentation = SnapshotBuffer.new()
+	pred.model = NetPrediction.new(pred.options)
+	pred.pendingState, pred.pendingSlot = nil, nil
+	pred.gate:reset()
 	cameraFocus = nil
 end
 
@@ -2181,10 +2838,101 @@ roomClient.openPitch = function(roomId, name)
 	end)
 end
 
+-- Where to draw the player's own disc this frame, or nil to draw it on the shared timeline like everyone else.
+-- The forecast runs ahead of the server by about the round trip (capped by pred.maxLead); the ball and the other
+-- discs are drawn from `poses` (buffered, interpolated). PredictionGate keeps the two timelines from ever being
+-- shown overlapping or in disagreement, so the ball and the opponents never come from the forecast.
+pred.flush = function()
+	local s, slot = pred.pendingState, pred.pendingSlot
+	if not s then
+		return
+	end
+	pred.pendingState, pred.pendingSlot = nil, nil
+	local model = pred.model
+	model:restore(s, slot)
+	if model.correctionSample then
+		networkMetrics:add("playerCorrection", model.correction)
+		networkMetrics:add("ballCorrection", model.ballCorrection)
+		if model.correction > 0.01 then
+			networkMetrics:count("playerCorrections")
+		end
+	end
+end
+
+pred.draw = function(now, dt, move, kick, poses)
+	pred.flush()
+	local model, gate = pred.model, pred.gate
+	local own, ownDisc = poses.players[ownSlot], latest.players[ownSlot]
+	if
+		lab:GetAttribute("PredictionEnabled") == false
+		or not (latest.coreMode and own and ownDisc)
+		or latest.matchPhase ~= "playing"
+	then
+		gate:reset()
+		pred.weight = 0 -- nothing is drawn ahead: the diagnostics must not keep showing the last blend
+		return nil
+	end
+	-- Two different leads. The input lead is the true round trip: the server applies the input sent at client
+	-- time t to the tick est(t) + RTT, so the forecast must replay inputs on exactly that clock or it
+	-- drifts from the server whenever the ping is high. The display lead is how far ahead the disc is drawn,
+	-- and it is capped (pred.maxLead): further ahead means a bigger gap to everything on the shared timeline.
+	local override = lab:GetAttribute("PredictionLeadSeconds")
+	local inputLead = math.clamp(type(override) == "number" and override or (netInput:rttSeconds() or 0), 0, 0.4)
+	local lead = math.min(inputLead, pred.maxLead)
+	local estimatedTick = presentation:estimatedTick(now)
+	model:setTiming(estimatedTick and presentation.offset or nil, inputLead)
+	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
+	if not actor then
+		gate:reset()
+		pred.weight = 0
+		return nil
+	end
+	local drawn = model:visual(actor, ball, dt)
+
+	-- What the shared timeline shows around the disc: the ball and every other occupied disc.
+	local others, count = pred.others, 0
+	for slot, disc in ipairs(latest.players) do
+		local pose = poses.players[slot]
+		if slot ~= ownSlot and disc.ownerUserId ~= nil and pose then
+			count += 1
+			local entry = others[count]
+			if not entry then
+				entry = { x = 0, y = 0, radius = 15 }
+				others[count] = entry
+			end
+			entry.x, entry.y, entry.radius = pose.x, pose.y, disc.radius or 15
+		end
+	end
+	count += 1
+	local ballEntry = others[count]
+	if not ballEntry then
+		ballEntry = { x = 0, y = 0, radius = 10 }
+		others[count] = ballEntry
+	end
+	ballEntry.x, ballEntry.y, ballEntry.radius = poses.ball.x, poses.ball.y, latest.ball.radius or 10
+
+	-- The forecast error is only measured when a state arrives. If the stream stalls the last measurement says
+	-- nothing about the present, and the forecast would keep running ahead of a frozen world (up to half a
+	-- second), so a state older than 0.2 s counts as an unusable forecast: the disc returns to the shared timeline.
+	local errorUnits = model.correction
+	if now - lastAuthorityAt > 0.2 then
+		errorUnits = math.huge
+	end
+	local x, y, weight =
+		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, errorUnits, dt)
+	pred.weight = weight
+	return x, y
+end
+
 RunService.RenderStepped:Connect(function(dt)
+	if updateScoreboard then updateScoreboard(dt) end
 	local move = readMove()
 	local kick = readKick()
 	local now = os.clock()
+	if now >= nextGamepadSelectionAt then
+		nextGamepadSelectionAt = now + 0.25
+		maintainGamepadSelection()
+	end
 	if roomClient.leaveWanted and (not roomClient.model.spectating or roomClient.net:leave()) then
 		roomClient.leaveWanted = false
 	end
@@ -2235,6 +2983,8 @@ RunService.RenderStepped:Connect(function(dt)
 		end)
 		setBootStage("READY", "Conectado · partida 4v4 sincronizada")
 	end
+	-- Goal replay: the match is paused by the server, the HUD goes away and the exact path is filmed again.
+	local replayPoses = replay.update(dt, now)
 	local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"
 	if intermissionActive then
 		if not lobbyModeVisible then
@@ -2307,6 +3057,13 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
+	local ownX, ownY
+	if replayPoses then
+		poses = replayPoses
+		pred.gate:reset()
+	elseif ownSlot then
+		ownX, ownY = pred.draw(now, dt, move, kick, poses)
+	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
 		networkMetrics:add("snapshotAgeMs", snapshotAge * 1000)
@@ -2329,7 +3086,7 @@ RunService.RenderStepped:Connect(function(dt)
 			lab:GetAttribute("ServerStepMsMax") or 0, lab:GetAttribute("ServerBeatMsMax") or 0)
 		frameSumMs, frameMaxMs, frameCount = 0, 0, 0
 		diagnostics.prediction.Text = string.format(
-			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | saltos %d | input delay %d ms",
+			"NET v4 | RTT %.0f ms | state age %.0f ms\nACK p95 %s ms | pending %d | render %.0f FPS | stream %.0f Hz\nHermite buffer %.0f ms | underflows %d | saltos %d | input delay %d ms\nprediction %.0f%% drawn | error p95 %s units",
 			(netInput:rttSeconds() or rtt) * 1000,
 			snapshotAge * 1000,
 			report.samples.ackMs.p95 and string.format("%.0f", report.samples.ackMs.p95) or "--",
@@ -2339,7 +3096,9 @@ RunService.RenderStepped:Connect(function(dt)
 			status and status.delayMs or 0,
 			status and status.underflows or 0,
 			status and status.clockSteps or 0,
-			syntheticInputDelayMs
+			syntheticInputDelayMs,
+			(pred.weight or 0) * 100,
+			report.samples.playerCorrection.p95 and string.format("%.2f", report.samples.playerCorrection.p95) or "--"
 		) .. frameLine
 	end
 	local extraDiscMode = latest.pairMode or latest.crowdMode
@@ -2354,6 +3113,9 @@ RunService.RenderStepped:Connect(function(dt)
 			if occupied then
 				local remotePose = poses.players[slot] or disc
 				local px, py = remotePose.x, remotePose.y
+				if ownX and slot == ownSlot then
+					px, py = ownX, ownY
+				end
 				local actor = playerActorRecords[slot]
 				if not actor then
 					actor = {}
@@ -2422,7 +3184,9 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Follow our own disc; spectators (and a full lobby) follow the ball instead of slot 1.
 	local target = ownSlot and playerActors[ownSlot]
-	if latest.matchPhase == "finished" then
+	if replayPoses then
+		target = replayPoses.ball
+	elseif latest.matchPhase == "finished" then
 		target = zeroFocus
 	elseif not target then
 		target = latest.coreMode and ballPose or poses.player

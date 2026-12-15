@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local TweenService = game:GetService("TweenService")
-local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local MainMenu = {}
@@ -15,6 +14,10 @@ local JOIN_TIMEOUT = 10
 local ROOM_TIMEOUT = 6
 -- The server ignores control requests closer than 15 ticks apart.
 local RETRY_COOLDOWN = 0.35
+
+local function isWhole(value)
+	return type(value) == "number" and value == math.floor(value)
+end
 
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -84,6 +87,9 @@ local function create(className, parent, properties)
 	local object = Instance.new(className)
 	for key, value in pairs(properties) do
 		object[key] = value
+	end
+	if object:IsA("GuiButton") and properties.Selectable == nil then
+		object.Selectable = true
 	end
 	object.Parent = parent
 	return object
@@ -249,22 +255,40 @@ function MainMenu:_buildHubHome()
 	frame(panel, "RedStripe", 0.07, 0.86, 0.14, 0.05, HomeColors.red, 0)
 	frame(panel, "BlueStripe", 0.215, 0.86, 0.14, 0.05, HomeColors.blue, 0)
 
-	-- JUGAR: a flat, deep-green button at the bottom centre (E on a keyboard). It hides while you run on the treadmill.
-	local dock = frame(home, "PlayDock", 0.5, 1, 0.16, 0.075, HomeColors.ink, 1)
+	-- JUEGO RÁPIDO (16:9, deep green; E on a keyboard) and SELECCIONAR SALA (square, list icon) at the bottom centre.
+	-- Quick play joins the best public room straight away; the square button opens the room list. Both hide while
+	-- you run on the treadmill. Sizes are set in pixels by the layout (they keep their shapes on every screen).
+	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.1, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	create("UISizeConstraint", dock, { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(200, 50) })
 	self.playDock = dock
-	-- A keyboard shows the shortcut on the button; a phone or console just says JUGAR.
-	local hasKeyboard = UserInputService.KeyboardEnabled
-	self.playButton = button(dock, "PlayButton", hasKeyboard and "JUGAR  [E]" or "JUGAR", 0.5, 0.5, 1, 1, {
+	self.playButton = button(dock, "PlayButton", "JUEGO\nRÁPIDO", 0, 0.5, 0, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
 		pressed = HomeColors.playPressed,
 	}, HomeColors.text, 20)
+	self.playButton.AnchorPoint = Vector2.new(0, 0.5)
+	-- Keep quick play a true landscape button on every screen and UI scale.
+	self.playButtonAspect = create("UIAspectRatioConstraint", self.playButton, {
+		AspectRatio = 16 / 9,
+		DominantAxis = Enum.DominantAxis.Height,
+	})
 	self.playButton.Font = Enum.Font.GothamBold
 	self.playButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 	outline(self.playButton, HomeColors.playLine, 0.55, 1.5)
 	self.playButton.Activated:Connect(function()
+		self:_quickPlay()
+	end)
+	self.listButton = button(dock, "RoomListButton", "", 1, 0.5, 0, 1, {
+		idle = HomeColors.card,
+		hover = HomeColors.cardHover,
+		pressed = HomeColors.ink,
+	}, HomeColors.text, 20)
+	self.listButton.AnchorPoint = Vector2.new(1, 0.5)
+	self.listButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(self.listButton, HomeColors.text, 0.7, 1.5)
+	local listIcon = UiIcons.make(self.listButton, "list", 30, HomeColors.text)
+	listIcon.Position = UDim2.fromScale(0.5, 0.5)
+	self.listButton.Activated:Connect(function()
 		self:_play()
 	end)
 
@@ -275,8 +299,8 @@ function MainMenu:_buildHubHome()
 	self.playersOnline = online
 	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
 
-	-- Use Roblox's equipped avatar emotes instead of hard-coded animation asset IDs.
-	-- This keeps greetings compatible with each player's own avatar and animation choices.
+	-- GESTOS: a small panel on the left (it leaves the lobby free to move around) with the emoji list. The one you
+	-- pick shows above your disc, for everybody in the lobby.
 	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
 		idle = HomeColors.card,
 		hover = HomeColors.cardHover,
@@ -289,10 +313,9 @@ function MainMenu:_buildHubHome()
 		MaxSize = Vector2.new(148, 44),
 	})
 	outline(gestures, HomeColors.text, 0.78, 1)
+	self:_buildEmotePanel(home)
 	gestures.Activated:Connect(function()
-		pcall(function()
-			GuiService:SetEmotesMenuOpen(true)
-		end)
+		self.emotePanel.Visible = not self.emotePanel.Visible
 	end)
 
 	-- Only speaks when there is something to say (a result, an error).
@@ -357,6 +380,195 @@ function MainMenu:_layoutHubHeader(portrait)
 	end
 end
 
+-- Emoji used so far this session, most recent first (kept across menu rebuilds).
+local EmoteRecents = {}
+local EMOTE_COLUMNS, EMOTE_CELL, EMOTE_GAP, EMOTE_PAD = 6, 36, 4, 8
+local EMOTE_RECENT_SLOTS = 6
+
+function MainMenu:_buildEmotePanel(home)
+	local LobbyWorld = self.options.LobbyWorld
+	local panel = create("Frame", home, {
+		Name = "EmotePanel",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 22, 1, -68),
+		Size = UDim2.new(0, EMOTE_COLUMNS * EMOTE_CELL + (EMOTE_COLUMNS - 1) * EMOTE_GAP + EMOTE_PAD * 2, 0.5, 0),
+		BackgroundColor3 = HomeColors.ink,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 6,
+	})
+	create("UISizeConstraint", panel, { MinSize = Vector2.new(0, 170), MaxSize = Vector2.new(400, 340) })
+	round(panel, 12)
+	outline(panel, HomeColors.text, 0.82, 1)
+	self.emotePanel = panel
+
+	local title = create("TextLabel", panel, {
+		Name = "EmoteTitle",
+		Position = UDim2.new(0, EMOTE_PAD, 0, 6),
+		Size = UDim2.new(1, -EMOTE_PAD * 2 - 28, 0, 18),
+		BackgroundTransparency = 1,
+		Text = "GESTOS",
+		TextColor3 = HomeColors.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 7,
+	})
+	title.TextTransparency = 0.1
+	local close = create("TextButton", panel, {
+		Name = "EmoteClose",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -EMOTE_PAD, 0, 4),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundTransparency = 1,
+		Text = "X",
+		TextColor3 = HomeColors.text,
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 7,
+	})
+	close.Activated:Connect(function()
+		panel.Visible = false
+	end)
+
+	local scroll = create("ScrollingFrame", panel, {
+		Name = "EmoteList",
+		Position = UDim2.new(0, 0, 0, 28),
+		Size = UDim2.new(1, 0, 1, -32),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		ZIndex = 7,
+	})
+	local y = 0
+	local function header(name, text)
+		create("TextLabel", scroll, {
+			Name = name,
+			Position = UDim2.new(0, EMOTE_PAD, 0, y),
+			Size = UDim2.new(1, -EMOTE_PAD * 2, 0, 16),
+			BackgroundTransparency = 1,
+			Text = text,
+			TextColor3 = HomeColors.gold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 8,
+		})
+		y += 18
+	end
+	local function cell(name, column, row, top)
+		local item = create("TextButton", scroll, {
+			Name = name,
+			Position = UDim2.fromOffset(EMOTE_PAD + column * (EMOTE_CELL + EMOTE_GAP), top + row * (EMOTE_CELL + EMOTE_GAP)),
+			Size = UDim2.fromOffset(EMOTE_CELL, EMOTE_CELL),
+			BackgroundColor3 = HomeColors.card,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = "",
+			TextColor3 = HomeColors.text,
+			TextSize = 22,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 8,
+		})
+		round(item, 8)
+		item.MouseEnter:Connect(function()
+			item.BackgroundColor3 = HomeColors.cardHover
+		end)
+		item.MouseLeave:Connect(function()
+			item.BackgroundColor3 = HomeColors.card
+		end)
+		return item
+	end
+
+	header("RecentHeader", "RECIENTES")
+	self.emoteRecentCells = {}
+	for slot = 1, EMOTE_RECENT_SLOTS do
+		local item = cell("Recent" .. slot, slot - 1, 0, y)
+		item.Visible = false
+		item.Activated:Connect(function()
+			self:_pickEmote(item:GetAttribute("EmoteIndex"))
+		end)
+		self.emoteRecentCells[slot] = item
+	end
+	y += EMOTE_CELL + 8
+	self.emoteHint = create("TextLabel", scroll, {
+		Name = "RecentHint",
+		Position = UDim2.new(0, EMOTE_PAD, 0, y - EMOTE_CELL - 8),
+		Size = UDim2.new(1, -EMOTE_PAD * 2, 0, EMOTE_CELL),
+		BackgroundTransparency = 1,
+		Text = "Tus ultimos gestos apareceran aqui",
+		TextColor3 = HomeColors.text,
+		TextTransparency = 0.55,
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		ZIndex = 8,
+	})
+
+	for _, group in ipairs(LobbyWorld.EmoteGroups) do
+		header("Header" .. group.name, group.name)
+		local count = group.last - group.first + 1
+		for offset = 0, count - 1 do
+			local index = group.first + offset
+			local item = cell("Emote" .. index, offset % EMOTE_COLUMNS, offset // EMOTE_COLUMNS, y)
+			item.Text = LobbyWorld.Emotes[index]
+			item.Activated:Connect(function()
+				self:_pickEmote(index)
+			end)
+		end
+		y += math.ceil(count / EMOTE_COLUMNS) * (EMOTE_CELL + EMOTE_GAP) + 6
+	end
+	scroll.CanvasSize = UDim2.fromOffset(0, y)
+	self:_refreshEmoteRecents()
+end
+
+function MainMenu:_refreshEmoteRecents()
+	local LobbyWorld = self.options.LobbyWorld
+	for slot, item in ipairs(self.emoteRecentCells) do
+		local index = EmoteRecents[slot]
+		item.Visible = index ~= nil
+		if index then
+			item.Text = LobbyWorld.Emotes[index]
+			item:SetAttribute("EmoteIndex", index)
+		end
+	end
+	self.emoteHint.Visible = EmoteRecents[1] == nil
+end
+
+-- Saved recents arrive from the server after entering: what was just picked this session stays first.
+function MainMenu:_mergeEmoteRecents(saved)
+	local merged = table.clone(EmoteRecents)
+	for _, index in ipairs(saved) do
+		if not table.find(merged, index) and #merged < EMOTE_RECENT_SLOTS then
+			table.insert(merged, index)
+		end
+	end
+	table.clear(EmoteRecents)
+	for slot, index in ipairs(merged) do
+		EmoteRecents[slot] = index
+	end
+	if self.emotePanel then
+		self:_refreshEmoteRecents()
+	end
+end
+
+-- Picks emoji number `index`: it goes to the server, which shows it above your disc for everybody in the lobby.
+function MainMenu:_pickEmote(index)
+	local lobby = self.options.lobby
+	if self.closed or not lobby or not isWhole(index) or not lobby:requestEmote(index) then
+		return
+	end
+	local at = table.find(EmoteRecents, index)
+	if at then
+		table.remove(EmoteRecents, at)
+	end
+	table.insert(EmoteRecents, 1, index)
+	while #EmoteRecents > EMOTE_RECENT_SLOTS do
+		table.remove(EmoteRecents)
+	end
+	self:_refreshEmoteRecents()
+end
+
 -- JUGAR (button or E): the room list when the rooms service is up, otherwise straight to the team page.
 function MainMenu:_play()
 	if self.closed or self.pendingTeam or self.page ~= "home" or self:_onTreadmill() then
@@ -369,12 +581,90 @@ function MainMenu:_play()
 	end
 end
 
+-- JUEGO RÁPIDO (button or E): joins the best public room without showing the list. The list is refreshed first
+-- (the join must use the rooms as they are now); the choice is RoomBrowserModel:quickPlayChoice. Without the
+-- rooms service, or on a private server, it behaves like the room-list button.
+function MainMenu:_quickPlay()
+	if self.closed or self.pendingTeam or self.page ~= "home" or self:_onTreadmill() or self.quick then
+		return
+	end
+	local rooms = self.rooms
+	if not rooms or rooms.model.private then
+		self:_play()
+		return
+	end
+	self.quick = { revision = rooms.model.listRevision or 0, startedAt = os.clock() }
+	self.wantRoomList = true
+	self:_lobbyNotice("Buscando sala…")
+	self:_ensureRooms()
+end
+
+-- Finishes a quick play: with no room to join (or when something fails) the list opens so the player can choose.
+function MainMenu:_quickPlayFallback(message)
+	self.quick = nil
+	if message then
+		self:_lobbyNotice(message)
+	end
+	self:showBrowser()
+end
+
+function MainMenu:_updateQuickPlay()
+	local quick = self.quick
+	if not quick then
+		return
+	end
+	local model, net = self.rooms.model, self.rooms.net
+	if self.closed or self.pendingTeam or self.page ~= "home" then
+		self.quick = nil
+		return
+	end
+	local now = os.clock()
+	if now - quick.startedAt > 12 then
+		self:_quickPlayFallback("No se pudo entrar a una sala. Elige una de la lista.")
+		return
+	end
+	if quick.joining then
+		if model.pending ~= nil then
+			return -- the answer has not arrived
+		end
+		if model.myRoomId == quick.joining then
+			self.quick = nil
+			self:_lobbyNotice("")
+			-- A running match sends me on to the pitch by itself (model.entry), on the side with fewer people;
+			-- a waiting room is shown here.
+			if model.entry == nil then
+				self:showBrowser()
+			elseif model.entry.team == nil then
+				model.entry.team = quick.side
+			end
+		else
+			self:_quickPlayFallback(model.message)
+		end
+		return
+	end
+	if not self.roomsReady then
+		return
+	end
+	local fresh = (model.listRevision or 0) > quick.revision or now - quick.startedAt > 3
+	if not fresh then
+		return
+	end
+	local roomId, sideOrReason = model:quickPlayChoice()
+	if not roomId then
+		self:_quickPlayFallback(model.messageFor(sideOrReason))
+		return
+	end
+	if net:join(roomId, "player") then
+		quick.joining, quick.side = roomId, sideOrReason
+	end
+end
+
 function MainMenu:_onTreadmill()
 	local lobby = self.options.lobby
 	return lobby ~= nil and lobby.active == true and lobby.onBelt == true
 end
 
--- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUGAR.
+-- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUEGO RÁPIDO.
 function MainMenu:_onKey(input, processed)
 	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then
 		return
@@ -384,7 +674,7 @@ function MainMenu:_onKey(input, processed)
 		if self:_onTreadmill() then
 			lobby:requestBelt(1)
 		else
-			self:_play()
+			self:_quickPlay()
 		end
 	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
 		lobby:requestBelt(-1)
@@ -435,6 +725,9 @@ function MainMenu:_mountLobby()
 		lobby.onBeltLevel = function(level)
 			view:setBeltLevel(level)
 		end
+		lobby.onRecents = function(saved)
+			self:_mergeEmoteRecents(saved)
+		end
 		lobby.onFull = function()
 			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
 		end
@@ -457,6 +750,7 @@ function MainMenu:_unmountLobby()
 	local lobby = self.options.lobby
 	if lobby then
 		lobby.onBeltLevel = nil
+		lobby.onRecents = nil
 		if lobby:isInside() then
 			lobby:leave()
 		end
@@ -807,6 +1101,7 @@ function MainMenu:_updateRooms(dt)
 	if self.wantRoomList and net:requestList() then
 		self.wantRoomList = false
 	end
+	self:_updateQuickPlay()
 	if self.wantUnwatch and not model.watching and net:watch(nil) then
 		self.wantUnwatch = false
 	end
@@ -922,16 +1217,23 @@ function MainMenu:_applyOrientation()
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
 	local gap = short and 6 or 14
 	local lift = short and 26 or 38
-	local dockHeight = short and 44 or 56
+	-- A portrait phone has the kick button at the bottom right: the dock sits above it instead of behind it.
+	if portrait and UserInputService.TouchEnabled then
+		lift += 96
+	end
+	local dockHeight = short and 50 or 66
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
-		self.playDock.Size = UDim2.fromScale(0.46, 0.07)
 	else
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
-		self.playDock.Size = UDim2.fromScale(0.18, short and 0.12 or 0.085)
 	end
+	-- Quick play is constrained to 16:9; the room-list button stays square.
+	local quickWidth = dockHeight * 16 / 9
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight, dockHeight)
+	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
+	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
@@ -1249,6 +1551,37 @@ function MainMenu:showHome()
 	end
 	self:_tweenPage(self.home, UDim2.fromScale(0.5, 0.5), token)
 	self:_tweenPage(self.teams, UDim2.fromScale(1.5, 0.5), token)
+end
+
+-- B / Back navigation for controller users. It only changes the current menu layer;
+-- joining/leaving a room remains an explicit action on that room's own controls.
+function MainMenu:back()
+	if self.closed or self.pendingTeam then
+		return false
+	end
+	if self.privateOpen then
+		self.privateOpen = false
+		if self.rooms and self.rooms.model then
+			self.rooms.model.message = nil
+		end
+		self:_renderRooms()
+		return true
+	end
+	if self.page == "teams" then
+		if self.roomTarget then
+			self:showBrowser()
+		else
+			self:showHome()
+		end
+		return true
+	elseif self.page == "browser" then
+		self:showHome()
+		return true
+	elseif self.page == "lobby" then
+		self:leaveLobby()
+		return true
+	end
+	return false
 end
 
 function MainMenu:chooseTeam(team)

@@ -47,6 +47,7 @@ RoomBrowserModel.Reasons = {
 	["wrong-password"] = "La contraseña no es correcta.",
 	["need-code"] = "Escribe el código de la sala.",
 	["managed-only"] = "Las salas públicas se crean automáticamente. Para jugar con amigos, crea una privada.",
+	["no-room-available"] = "No hay una sala con sitio ahora mismo. Elige una de la lista o prueba en unos segundos.",
 	["already-private"] = "Ya estás en una sala privada.",
 }
 local GENERIC_ERROR = "Algo salió mal. Prueba otra vez."
@@ -117,6 +118,7 @@ local function memberOf(room, userId)
 end
 
 function RoomBrowserModel:applyList(list)
+	self.listRevision = (self.listRevision or 0) + 1 -- lets a caller wait for a list newer than its request
 	local rooms = {}
 	if type(list) == "table" then
 		for _, room in ipairs(list) do
@@ -449,6 +451,68 @@ function RoomBrowserModel:rows()
 		})
 	end
 	return rows
+end
+
+-- Quick play ---------------------------------------------------------------------------------------------
+
+-- People on each side of a room: its member list when the server sent one, otherwise the match roster minus
+-- the bots (a bot gives its seat to a person, so bots never count as people).
+local function humansPerSide(room)
+	if type(room.members) == "table" then
+		local red, blue = 0, 0
+		for _, member in ipairs(room.members) do
+			if member.role == "player" and member.team == "red" then
+				red += 1
+			elseif member.role == "player" and member.team == "blue" then
+				blue += 1
+			end
+		end
+		return red, blue
+	end
+	local roster = room.roster or {}
+	return math.max(0, (roster.red or 0) - (roster.redBots or 0)), math.max(0, (roster.blue or 0) - (roster.blueBots or 0))
+end
+
+-- The public room Juego rápido should send the player to, or nil (with a reason) when none can take them.
+-- A room qualifies when it is public, not finished and has a free seat on a side. Among those:
+--   1. more people (bots do not count: a room of 2 people and 2 bots loses to one with 2 against 2 people),
+--   2. the better balance between the sides once the player has joined the smaller one,
+--   3. the lowest slot, so "Sala 1" wins ties and also when everything is empty.
+-- Returns roomId, side ("red" | "blue": the side with fewer people, red on a tie).
+function RoomBrowserModel:quickPlayChoice()
+	if self.myRoomId then
+		return nil, "already-in-room"
+	end
+	local best, bestKey, bestSide
+	for index, room in ipairs(self.rooms) do
+		if not room.isPrivate and room.status ~= "finished" then
+			local maxPlayers = room.maxPlayers or RoomBrowserModel.MAX_PLAYERS
+			local perSide = math.ceil(maxPlayers / 2)
+			local red, blue = humansPerSide(room)
+			local open = maxPlayers - (room.playerCount or red + blue) - (room.reservedCount or 0)
+			local side = red <= blue and "red" or "blue"
+			local mine, other = side == "red" and red or blue, side == "red" and blue or red
+			if open > 0 and mine < perSide then
+				local key = { -(red + blue), math.abs((mine + 1) - other), room.slot or (1000 + index), index }
+				local better = bestKey == nil
+				if bestKey then
+					for position = 1, #key do
+						if key[position] ~= bestKey[position] then
+							better = key[position] < bestKey[position]
+							break
+						end
+					end
+				end
+				if better then
+					best, bestKey, bestSide = room, key, side
+				end
+			end
+		end
+	end
+	if not best then
+		return nil, "no-room-available"
+	end
+	return best.id, bestSide
 end
 
 return RoomBrowserModel

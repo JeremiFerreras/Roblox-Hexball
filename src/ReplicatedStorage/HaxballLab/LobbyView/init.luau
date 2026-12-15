@@ -1,5 +1,5 @@
 -- Draws the 2D lobby with plain GUI frames (no Parts, no TweenService): a compact football-training plaza
--- seen from above, with a practice court, a treadmill, a player statue and a few tidy decorations.
+-- seen from above on a warm wooden floor, with a practice court, a treadmill, a player statue and a bench.
 -- Everything lives in one room (LobbyWorld.Room) and is placed with scale coordinates inside it, so the room is
 -- built once and never re-laid out. Only View.HEIGHT world units are visible vertically and the
 -- camera follows the local disc. `ui` is injectable so the whole view runs headless in tests.
@@ -30,11 +30,12 @@ local PITCH = {
 }
 -- The plaza around it: a darker training turf, slate walls with advertising boards, grey rubber for the treadmill.
 local PLAZA = {
-	turfA = { 78, 122, 84 },
-	turfB = { 70, 112, 77 },
-	marking = { 188, 222, 182 },
-	wall = { 36, 42, 50 },
-	wallTrim = { 214, 220, 212 },
+	woodA = { 181, 139, 91 },
+	woodB = { 172, 130, 84 },
+	seam = { 128, 92, 58 },
+	marking = { 104, 72, 44 },
+	wall = { 50, 56, 64 },
+	wallTrim = { 110, 76, 48 },
 	shadow = { 18, 28, 20 },
 	mat = { 52, 56, 62 },
 	belt = { 33, 36, 42 },
@@ -55,7 +56,7 @@ local DISC_FILL = { 200, 205, 196 } -- nobody is on a team yet
 
 -- World units visible from top to bottom of the screen: a bit tighter than the old waiting room (229 was
 -- the whole pitch), so discs read well while the room still feels like one place.
-View.HEIGHT = 280
+View.HEIGHT = 320
 local CAMERA_EASE = 7 -- higher follows the player more tightly
 local GOAL_FLASH_SECONDS = 1.2
 -- Belt stripes: spacing in world units and how many world units per second each belt level scrolls.
@@ -205,21 +206,31 @@ end
 
 -- Static scenery ----------------------------------------------------------------------------------------
 
--- Training turf with wide mowing stripes and a big centre-circle emblem where players arrive.
-local function buildFloor(ui, room)
-	rect(ui, room, "LobbyFloor", -ROOM.halfWidth, -ROOM.halfHeight, ROOM.halfWidth, ROOM.halfHeight, PLAZA.turfA, 1)
-	local stripeWidth = 80
-	local index = 0
-	for x = -ROOM.halfWidth, ROOM.halfWidth - stripeWidth, stripeWidth * 2 do
-		index += 1
-		rect(ui, room, "Mow" .. index, x + stripeWidth, -ROOM.halfHeight, x + stripeWidth * 2, ROOM.halfHeight, PLAZA.turfB, 1)
-	end
-	-- Welcome emblem under the waiting spots.
-	disc(ui, room, "WelcomeCircle", 0, -116, 62, nil, 2, { stroke = PLAZA.marking, strokeWidth = 2.4, strokeTransparency = 0.4 })
-	disc(ui, room, "WelcomeDot", 0, -116, 4, PLAZA.marking, 2, { transparency = 0.4 })
+-- Warm wooden floor, as in the old waiting room: long boards in two tones with thin seams and staggered joints.
+local function jitter(n)
+	return ((n * 7919) % 97) / 97
 end
 
--- Dark walls around the walkable floor with a trim line and a row of advertising boards on every side.
+local function buildFloor(ui, room)
+	local walk = LobbyWorld.Walk
+	local top, bottom = walk.maxY, -ROOM.halfHeight
+	rect(ui, room, "LobbyFloor", -ROOM.halfWidth, bottom, ROOM.halfWidth, ROOM.halfHeight, PLAZA.woodA, 1)
+	local rows = 11
+	local rowHeight = (top - bottom) / rows
+	for row = 0, rows - 1 do
+		local rowTop = top - row * rowHeight
+		if row % 2 == 1 then
+			rect(ui, room, "Board" .. row, -ROOM.halfWidth, rowTop - rowHeight, ROOM.halfWidth, rowTop, PLAZA.woodB, 1)
+		end
+		rect(ui, room, "Seam" .. row, -ROOM.halfWidth, rowTop - 0.7, ROOM.halfWidth, rowTop, PLAZA.seam, 1, { transparency = 0.45 })
+		for joint = 1, 2 do
+			local x = -ROOM.halfWidth + (joint - 1 + jitter(row * 3 + joint)) * (WIDTH / 2)
+			rect(ui, room, "Joint" .. row .. "_" .. joint, x, rowTop - rowHeight, x + 0.7, rowTop, PLAZA.seam, 1, { transparency = 0.5 })
+		end
+	end
+end
+
+-- Slate walls around the walkable floor with a wooden trim line.
 local function buildBorder(ui, room)
 	local walk = LobbyWorld.Walk
 	local hw, hh = ROOM.halfWidth, ROOM.halfHeight
@@ -231,16 +242,6 @@ local function buildBorder(ui, room)
 	rect(ui, room, "TrimBottom", walk.minX, walk.minY, walk.maxX, walk.minY + 3, PLAZA.wallTrim, 6, { transparency = 0.4 })
 	rect(ui, room, "TrimLeft", walk.minX, walk.minY, walk.minX + 3, walk.maxY, PLAZA.wallTrim, 6, { transparency = 0.4 })
 	rect(ui, room, "TrimRight", walk.maxX - 3, walk.minY, walk.maxX, walk.maxY, PLAZA.wallTrim, 6, { transparency = 0.4 })
-
-	-- Advertising boards, alternating the two team colours, along the top wall (the bottom edge stays clear for the JUGAR button).
-	local slogans = { "GOL", "SIMPLE SOCCER", "JUEGA", "FUTBOL", "EQUIPO", "CAMPEONES" }
-	local boardWidth, gap = 100, 24
-	local startX = -(#slogans * boardWidth + (#slogans - 1) * gap) / 2
-	for index, slogan in ipairs(slogans) do
-		local x = startX + (index - 1) * (boardWidth + gap)
-		local fill = index % 2 == 1 and PITCH.red or PITCH.blue
-		board(ui, room, "AdTop" .. index, slogan, x, walk.maxY + 7, x + boardWidth, walk.maxY + 29, fill, { 246, 248, 240 }, 6, { corner = 0.2 })
-	end
 end
 
 local function buildCourt(ui, room)
@@ -284,7 +285,6 @@ local function buildCourt(ui, room)
 		disc(ui, room, "PostTop" .. tag, edge, mouthTop, 4, PITCH.post, 13, { stroke = PITCH.rim, strokeWidth = 1.6 })
 		disc(ui, room, "PostBottom" .. tag, edge, mouthBottom, 4, PITCH.post, 13, { stroke = PITCH.rim, strokeWidth = 1.6 })
 	end
-	board(ui, room, "CourtSign", "CANCHA DE PRACTICA", c.minX + 50, c.maxY + 8, c.maxX - 50, c.maxY + 24, PLAZA.wall, PLAZA.paper, 8, { corner = 0.25 })
 	return nets
 end
 
@@ -300,7 +300,7 @@ local function buildTreadmill(ui, room)
 	local length = b.maxX - b.minX
 	local count = math.ceil(length / STRIPE_SPACING) + 1
 	belt.bars = {}
-	-- The belt is marked with "<" arrows that travel towards the rear: it only goes one way.
+	-- The belt is marked with ">" arrows that travel towards the open rear: it only goes one way.
 	for index = 1, count do
 		belt.bars[index] = create(ui, "TextLabel", belt.surface, {
 			Name = "BeltBar" .. index,
@@ -309,7 +309,7 @@ local function buildTreadmill(ui, room)
 			Position = ui.scale(0, 0),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			Text = "<",
+			Text = ">",
 			TextColor3 = rgb(ui, PLAZA.beltBar),
 			TextTransparency = 0.15,
 			TextScaled = true,
@@ -323,57 +323,156 @@ local function buildTreadmill(ui, room)
 	rect(ui, room, "TreadmillRollerR", b.maxX - 8, b.minY - 2, b.maxX + 4, b.maxY + 2, PLAZA.rail, 10, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailTop", b.minX - 10, b.maxY, b.maxX + 10, b.maxY + 6, PLAZA.rail, 9, { corner = 0.5 })
 	rect(ui, room, "TreadmillRailBottom", b.minX - 10, b.minY - 6, b.maxX + 10, b.minY, PLAZA.rail, 9, { corner = 0.5 })
-	-- Closed front: the housing the runner faces. The open end is the rear, marked with a cue on the floor.
-	rect(ui, room, "TreadmillFront", b.maxX, b.minY - 6, b.maxX + 12, b.maxY + 6, PLAZA.wall, 10, { corner = 0.25, stroke = PLAZA.rail, strokeWidth = 1.2 })
-	text(ui, room, "TreadmillEntrance", ">> ENTRADA", b.minX - 6, b.minY - 28, b.minX + 54, b.minY - 16, PLAZA.marking, 3, PLAZA.shadow).TextTransparency = 0.2
+	-- Closed front against the wall: the housing the runner faces. The open end is the rear, marked on the floor.
+	rect(ui, room, "TreadmillFront", b.minX - 12, b.minY - 6, b.minX, b.maxY + 6, PLAZA.wall, 10, { corner = 0.25, stroke = PLAZA.rail, strokeWidth = 1.2 })
+	text(ui, room, "TreadmillEntrance", "ENTRADA <<", b.maxX - 56, b.minY - 28, b.maxX + 4, b.minY - 16, PLAZA.marking, 3, PLAZA.woodA).TextTransparency = 0.1
 
-	-- Console above the belt: title, level, ten LEDs (green, yellow, red) and the keys.
+	-- Small console above the belt: the level and ten LEDs (green, yellow, red). The keys are only shown to
+	-- whoever is on the belt.
 	local signMinX, signMaxX = b.minX, b.maxX
-	local signMinY, signMaxY = b.maxY + 16, b.maxY + 66
-	rect(ui, room, "TreadmillSign", signMinX, signMinY, signMaxX, signMaxY, PLAZA.wall, 8, { corner = 0.1, stroke = PLAZA.rail, strokeWidth = 1.2 })
-	text(ui, room, "TreadmillTitle", "CINTA DE CORRER", signMinX + 8, signMaxY - 16, signMaxX - 62, signMaxY - 4, PLAZA.paper, 9, PLAZA.wall)
-	belt.levelLabel = text(ui, room, "TreadmillLevel", "NIVEL 1/" .. b.levels, signMaxX - 60, signMaxY - 16, signMaxX - 6, signMaxY - 4, PLAZA.ledLow, 9, PLAZA.wall)
+	local signMinY, signMaxY = b.maxY + 14, b.maxY + 42
+	rect(ui, room, "TreadmillSign", signMinX, signMinY, signMaxX, signMaxY, PLAZA.wall, 8, { corner = 0.14, stroke = PLAZA.rail, strokeWidth = 1.2 })
+	belt.levelLabel = text(ui, room, "TreadmillLevel", "NIVEL 1/" .. b.levels, signMinX + 8, signMaxY - 14, signMaxX - 8, signMaxY - 3, PLAZA.ledLow, 9, PLAZA.wall)
 	belt.leds = {}
 	local ledWidth = (signMaxX - signMinX - 16 - (b.levels - 1) * 3) / b.levels
 	for level = 1, b.levels do
 		local x = signMinX + 8 + (level - 1) * (ledWidth + 3)
-		belt.leds[level] = rect(ui, room, "TreadmillLed" .. level, x, signMinY + 18, x + ledWidth, signMinY + 28, PLAZA.ledOff, 9, { corner = 0.25 })
+		belt.leds[level] = rect(ui, room, "TreadmillLed" .. level, x, signMinY + 4, x + ledWidth, signMinY + 12, PLAZA.ledOff, 9, { corner = 0.25 })
 	end
-	text(ui, room, "TreadmillKeys", "E: MAS RAPIDO   Q: MAS LENTO", signMinX + 8, signMinY + 4, signMaxX - 8, signMinY + 14, { 176, 184, 192 }, 9, PLAZA.wall)
+	belt.keys = board(ui, room, "TreadmillKeys", "E: MAS RAPIDO   Q: MAS LENTO", signMinX + 20, signMaxY + 5, signMaxX - 20, signMaxY + 19, PLAZA.wall, { 226, 230, 222 }, 9, { corner = 0.3 })
+	belt.keys.Visible = false
 	return belt
 end
 
--- A football-player statue on a pedestal, a bench, a ball cart and a trophy case: a few tidy things along
--- the walls, nothing lying around.
-local function buildProps(ui, room)
-	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
-		if obstacle.kind == "statue" then
-			local x, y, r = obstacle.x, obstacle.y, obstacle.radius
-			disc(ui, room, "StatueShadow", x + 3, y - 4, r, PLAZA.shadow, 14, { transparency = 0.68 })
-			disc(ui, room, "StatuePedestal", x, y, r, PLAZA.pedestal, 15, { stroke = PITCH.rim, strokeWidth = 2 })
-			disc(ui, room, "StatueRing", x, y, r - 5, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.4 })
-			disc(ui, room, "StatueBody", x, y, 11, PLAZA.gold, 17, { stroke = PITCH.rim, strokeWidth = 1.4 })
-			text(ui, room, "StatueNumber", "10", x - 9, y - 6, x + 9, y + 6, PITCH.ink, 18, PLAZA.gold)
-			board(ui, room, "StatuePlaque", "LA LEYENDA", x - 30, y - r - 17, x + 30, y - r - 5, PLAZA.wall, PLAZA.gold, 15, { corner = 0.25 })
+-- Two national-team football statues on individual pedestals. The room is drawn from above,
+-- so each figure uses a compact, front-facing kit silhouette with its shirt colours and number.
+local STATUE_KIT = {
+	ronaldo = {
+		shirt = { 185, 34, 47 },
+		accent = { 0, 105, 69 },
+		number = { 255, 255, 244 },
+		numberStroke = { 95, 20, 29 },
+	},
+	messi = {
+		shirt = { 247, 247, 239 },
+		accent = { 111, 174, 220 },
+		number = { 31, 53, 89 },
+		numberStroke = { 220, 232, 239 },
+	},
+}
+
+-- Each statue is a player-style disc mounted on a small plinth. No portrait, face or name:
+-- only the national shirt pattern and a large readable shirt number.
+local function buildFootballStatue(ui, room, obstacle)
+	local x, y, r = obstacle.x, obstacle.y, obstacle.radius
+	local kit = STATUE_KIT[obstacle.player]
+	if not kit then return end
+	local prefix = obstacle.player == "ronaldo" and "RonaldoStatue" or "MessiStatue"
+
+	-- Display base and gold ring remain the same size as the original lobby statue.
+	disc(ui, room, prefix .. "Shadow", x + 3, y - 4, r, PLAZA.shadow, 14, { transparency = 0.68 })
+	disc(ui, room, prefix .. "Pedestal", x, y, r, PLAZA.pedestal, 15, { stroke = PITCH.rim, strokeWidth = 2 })
+	disc(ui, room, prefix .. "Ring", x, y, r - 5, nil, 16, { stroke = PLAZA.gold, strokeWidth = 1.4 })
+
+	-- Round shirt disc, with clipping so the kit stripes stay inside its circular silhouette.
+	local discRadius = 12.5
+	local shirtDisc = create(ui, "Frame", room, {
+		Name = prefix .. "Disc",
+		AnchorPoint = ui.vector(0.5, 0.5),
+		Position = ui.scale(fx(x), fy(y)),
+		Size = ui.scale(discRadius * 2 / WIDTH, discRadius * 2 / HEIGHT),
+		BackgroundColor3 = rgb(ui, kit.shirt),
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 18,
+	})
+	create(ui, "UICorner", shirtDisc, { CornerRadius = ui.circleCorner })
+	create(ui, "UIStroke", shirtDisc, {
+		Color = rgb(ui, PITCH.rim),
+		Thickness = 1.8,
+		ApplyStrokeMode = ui.strokeBorder,
+	})
+
+	-- Keep all shirt markings inside a shared inset pattern area. This avoids the strips
+	-- touching the circular rim, and gives both jerseys the same visual alignment grid.
+	local pattern = create(ui, "Frame", shirtDisc, {
+		Name = prefix .. "ShirtPattern",
+		AnchorPoint = ui.vector(0, 0),
+		Position = ui.scale(0.14, 0.14),
+		Size = ui.scale(0.72, 0.72),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 19,
+	})
+	create(ui, "UICorner", pattern, { CornerRadius = ui.circleCorner })
+
+	if obstacle.player == "ronaldo" then
+		-- Portugal: a straight green side panel, inset evenly from top and bottom.
+		create(ui, "Frame", pattern, {
+			Name = prefix .. "ShirtAccent",
+			AnchorPoint = ui.vector(0, 0),
+			Position = ui.scale(0.12, 0.10),
+			Size = ui.scale(0.22, 0.80),
+			BackgroundColor3 = rgb(ui, kit.accent),
+			BorderSizePixel = 0,
+			ZIndex = 20,
+		})
+	else
+		-- Argentina: the two sky-blue stripes are mirrored around the exact centre line.
+		for index, xOffset in ipairs({ 0.20, 0.68 }) do
+			create(ui, "Frame", pattern, {
+				Name = prefix .. "ShirtStripe" .. index,
+				AnchorPoint = ui.vector(0, 0),
+				Position = ui.scale(xOffset, 0.10),
+				Size = ui.scale(0.12, 0.80),
+				BackgroundColor3 = rgb(ui, kit.accent),
+				BorderSizePixel = 0,
+				ZIndex = 20,
+			})
 		end
 	end
 
-	-- Bench with three substitutes waiting, bottom left.
-	rect(ui, room, "BenchSeat", -350, -196, -250, -182, PLAZA.wood, 8, { corner = 0.3, stroke = PITCH.rim, strokeWidth = 1.2 })
+	-- Both shirts share a collar centred on x=0.5 and kept clear of the outer edge.
+	create(ui, "Frame", pattern, {
+		Name = prefix .. "Collar",
+		AnchorPoint = ui.vector(0.5, 0),
+		Position = ui.scale(0.5, 0.06),
+		Size = ui.scale(0.24, 0.12),
+		BackgroundColor3 = rgb(ui, obstacle.player == "ronaldo" and kit.accent or { 32, 56, 94 }),
+		BorderSizePixel = 0,
+		ZIndex = 21,
+	})
+
+	create(ui, "TextLabel", shirtDisc, {
+		Name = prefix .. "Number",
+		AnchorPoint = ui.vector(0.5, 0.5),
+		Position = ui.scale(0.5, 0.56),
+		Size = ui.scale(0.78, 0.68),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = tostring(obstacle.jersey),
+		TextColor3 = rgb(ui, kit.number),
+		TextStrokeColor3 = rgb(ui, kit.numberStroke),
+		TextStrokeTransparency = 0.08,
+		TextScaled = true,
+		Font = ui.boldFont,
+		ZIndex = 22,
+	})
+end
+
+local function buildProps(ui, room)
+	for _, obstacle in ipairs(LobbyWorld.Obstacles) do
+		if obstacle.kind == "statue" then
+			buildFootballStatue(ui, room, obstacle)
+		end
+	end
+
+	-- Bench with three substitutes waiting, along the bottom wall.
+	rect(ui, room, "BenchSeat", -350, -196, -250, -182, PLAZA.woodB, 8, { corner = 0.3, stroke = PITCH.rim, strokeWidth = 1.2 })
 	for index = 1, 3 do
 		disc(ui, room, "BenchPlayer" .. index, -350 + index * 25, -189, 8, index == 2 and PITCH.blue or PITCH.red, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
 	end
-
-	-- Ball cart, bottom right: a frame with four balls.
-	rect(ui, room, "BallCart", 250, -198, 350, -178, PLAZA.pedestal, 8, { corner = 0.2, stroke = PITCH.rim, strokeWidth = 1.2 })
-	for index = 1, 4 do
-		disc(ui, room, "CartBall" .. index, 250 + index * 20, -188, 7, PITCH.ball, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
-	end
-
-	-- Trophy case against the top wall, between the treadmill and the statue.
-	rect(ui, room, "TrophyCase", -140, 150, -80, 196, PLAZA.glass, 8, { transparency = 0.45, corner = 0.1, stroke = PLAZA.rail, strokeWidth = 1.4 })
-	disc(ui, room, "TrophyCup", -110, 176, 9, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.4 })
-	rect(ui, room, "TrophyBase", -119, 158, -101, 164, PLAZA.gold, 9, { stroke = PITCH.rim, strokeWidth = 1.2 })
 end
 
 -- Moving parts ---------------------------------------------------------------------------------------------
@@ -462,7 +561,30 @@ local function buildPlayers(ui, room, Art)
 			Font = ui.boldFont,
 			ZIndex = 31,
 		})
-		tokens[slot] = { shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil, cosmetic = cosmetic }
+		-- Emoji bubble above the disc (hidden until someone uses the GESTOS panel).
+		local bubble = create(ui, "Frame", room, {
+			Name = "EmoteBubble" .. slot,
+			AnchorPoint = ui.vector(0.5, 0.5),
+			BackgroundColor3 = ui.color(250, 246, 236),
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 34,
+		})
+		create(ui, "UICorner", bubble, { CornerRadius = ui.udim(0.3, 0) })
+		create(ui, "UIStroke", bubble, { Color = ui.color(70, 56, 40), Thickness = 1.6, ApplyStrokeMode = ui.strokeBorder })
+		local emoji = create(ui, "TextLabel", bubble, {
+			Name = "Emoji",
+			AnchorPoint = ui.vector(0.5, 0.5),
+			Position = ui.scale(0.5, 0.5),
+			Size = ui.scale(0.82, 0.82),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Text = "",
+			TextScaled = true,
+			Font = ui.boldFont,
+			ZIndex = 35,
+		})
+		tokens[slot] = { bubble = bubble, emoji = emoji, emoteStart = nil, shadow = shadow, kickRing = kickRing, body = body, stroke = stroke, avatar = avatar, tag = tag, name = name, owner = nil, cosmetic = cosmetic }
 	end
 	return tokens
 end
@@ -591,6 +713,42 @@ local function place(frame, ui, x, y, width, height)
 	frame.Size = ui.scale(width / WIDTH, height / HEIGHT)
 end
 
+-- Shows one of LobbyWorld.Emotes above the disc of `userId` (if that player is in the room).
+function View:showEmote(userId, index, now)
+	local glyph = LobbyWorld.Emotes[index]
+	if not glyph then
+		return false
+	end
+	for _, token in ipairs(self.players) do
+		if token.owner == userId then
+			token.emoji.Text = glyph
+			token.emoteStart = now or self.lastNow or 0
+			return true
+		end
+	end
+	return false
+end
+
+-- Keeps a bubble above its disc: pops in, stays EmoteSeconds, then fades out over the last half second.
+local EMOTE_POP, EMOTE_FADE = 0.15, 0.5
+local function updateEmote(self, token, data, now)
+	local bubble = token.bubble
+	local age = token.emoteStart and now - token.emoteStart
+	local life = LobbyWorld.EmoteSeconds
+	if not data or not age or age < 0 or age >= life then
+		bubble.Visible = false
+		token.emoteStart = nil
+		return
+	end
+	local grow = math.min(1, 0.55 + 0.45 * age / EMOTE_POP)
+	local fade = math.clamp((age - (life - EMOTE_FADE)) / EMOTE_FADE, 0, 1)
+	local radius = self.playerRadius
+	place(bubble, self.ui, data.x, data.y + radius + 20, 32 * grow, 28 * grow)
+	bubble.BackgroundTransparency = fade
+	token.emoji.TextTransparency = fade
+	bubble.Visible = true
+end
+
 -- frame: { ball = {x,y}, players = { [slot] = { x, y, ownerUserId, kickHeld } }, lastGoal = { team, tick } or nil }
 function View:render(frame, now)
 	local ui = self.ui
@@ -608,6 +766,7 @@ function View:render(frame, now)
 		else
 			if token.owner ~= owner then
 				token.owner = owner
+				token.emoteStart = nil
 				token.avatar.Image = self.avatarOf(owner)
 				token.name.Text = tostring(self.nameOf(owner))
 			end
@@ -630,8 +789,13 @@ function View:render(frame, now)
 			end
 		end
 	end
+	for slot, token in ipairs(self.players) do
+		updateEmote(self, token, frame.players and frame.players[slot] and token.owner and frame.players[slot] or nil, now)
+	end
 	self:_moveCamera(frame, dt)
 	self:_scrollBelt(dt)
+	local mine = self.localSlot and frame.players and frame.players[self.localSlot]
+	self.belt.keys.Visible = mine ~= nil and LobbyWorld.onBelt(mine.x, mine.y)
 
 	local ball = frame.ball
 	if ball then
@@ -671,7 +835,7 @@ function View:_scrollBelt(dt)
 	belt.phase = (belt.phase + STRIPE_SPEED_PER_LEVEL * self.beltLevel * dt) % STRIPE_SPACING
 	local ui = self.ui
 	for index, bar in ipairs(belt.bars) do
-		local x = (index - 1) * STRIPE_SPACING - belt.phase
+		local x = (index - 2) * STRIPE_SPACING + belt.phase
 		bar.Position = ui.scale(x / belt.length, 0)
 	end
 end

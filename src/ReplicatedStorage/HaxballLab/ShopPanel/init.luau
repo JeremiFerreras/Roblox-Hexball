@@ -11,6 +11,7 @@
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 
 local Panel = {}
@@ -36,6 +37,7 @@ Panel.Colors = Color
 
 local TABS = {
 	{ id = "cosmetics", label = "Cosméticos" },
+	{ id = "styles", label = "Estilos" },
 	{ id = "passes", label = "Pases" },
 }
 
@@ -47,6 +49,9 @@ local function create(className, parent, properties)
 	local object = Instance.new(className)
 	for key, value in pairs(properties or {}) do
 		object[key] = value
+	end
+	if (object:IsA("GuiButton") or object:IsA("TextBox")) and (not properties or properties.Selectable == nil) then
+		object.Selectable = true
 	end
 	object.Parent = parent
 	return object
@@ -194,7 +199,7 @@ function Panel:button(parent, options)
 			ZIndex = (options.ZIndex or 6) + 1,
 		})
 		round(chip, 7)
-		local key = label(chip, "Key", "Z", 15, Color.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+		local key = label(chip, "Key", self.keyLabel and self.keyLabel() or "Z", 15, Color.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
 		key.Size = UDim2.fromScale(1, 1)
 		key.ZIndex = (options.ZIndex or 6) + 2
 	end
@@ -402,6 +407,197 @@ function Panel:_buildPassesPage(body)
 	self.pages.passes = { frame = page }
 end
 
+-- Play styles ("Estilos"): permanent passive traits, one worn at a time, bought once and swapped for free.
+-- The server decides everything; this page only shows the player's own state (StyleState).
+local STYLE_ROW_H, STYLE_GAP = 58, 5
+
+function Panel:_buildStylesPage(body)
+	local Styles = self.options.Styles
+	local page = create("Frame", body, {
+		Name = "Page_styles",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	round(page, 14)
+	stroke(page, Color.edge, 1.4)
+	self.pages.styles = { frame = page }
+	self.styleRows = {}
+	if not Styles then
+		return
+	end
+	local head = label(page, "StylesHint",
+		"Un estilo a la vez. Se compra una sola vez y cambiar es gratis. Solo tú ves cuál llevas.", 14, Color.muted,
+		Enum.Font.GothamBold)
+	head.Position = UDim2.fromOffset(20, 8)
+	head.Size = UDim2.new(1, -40, 0, 26)
+	local scroll = create("ScrollingFrame", page, {
+		Name = "StyleList",
+		Position = UDim2.fromOffset(12, 38),
+		Size = UDim2.new(1, -24, 1, -46),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		CanvasSize = UDim2.fromOffset(0, #Styles.List * (STYLE_ROW_H + STYLE_GAP) + 14),
+	})
+	for index, style in ipairs(Styles.List) do
+		local tint = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+		local slot = create("Frame", scroll, {
+			Name = "Style_" .. style.id,
+			Position = UDim2.fromOffset(10, 8 + (index - 1) * (STYLE_ROW_H + STYLE_GAP)),
+			Size = UDim2.new(1, -28, 0, STYLE_ROW_H),
+			BackgroundTransparency = 1,
+		})
+		-- The hit area sits under the card so hovering anywhere on the row is noticed.
+		local hit = create("TextButton", slot, {
+			Name = "Hit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+			ZIndex = 1,
+		})
+		local row = create("Frame", slot, {
+			Name = "Card",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color.creamLight,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		})
+		round(row, 10)
+		local rowStroke = stroke(row, Color.edge, 1.2)
+		local rowScale = create("UIScale", row, { Scale = 1 })
+		local tile = create("Frame", row, {
+			Name = "Badge",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(32, STYLE_ROW_H / 2),
+			Size = UDim2.fromOffset(42, 42),
+			BackgroundColor3 = tint,
+			BorderSizePixel = 0,
+			ZIndex = 3,
+		})
+		round(tile, 10)
+		local tileScale = create("UIScale", tile, { Scale = 1 })
+		self.options.Icons.draw(tile, style)
+		local name = label(row, "Name", style.name, 18, Color.ink, Enum.Font.GothamBlack)
+		name.Position = UDim2.fromOffset(66, 5)
+		name.Size = UDim2.fromOffset(190, 20)
+		name.ZIndex = 3
+		local blurb = label(row, "Blurb", style.blurb, 12, Color.muted, Enum.Font.GothamMedium)
+		blurb.Position = UDim2.fromOffset(66, 26)
+		blurb.Size = UDim2.fromOffset(250, 26)
+		blurb.TextWrapped = true
+		blurb.TextYAlignment = Enum.TextYAlignment.Top
+		blurb.ZIndex = 3
+		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "Sin ventajas ni desventajas",
+			13, Color.greenDark, Enum.Font.GothamBold)
+		pro.Position = UDim2.fromOffset(330, 6)
+		pro.Size = UDim2.fromOffset(330, 22)
+		pro.TextWrapped = true
+		pro.ZIndex = 3
+		local con = label(row, "Con", style.cons[1] and ("− " .. style.cons[1]) or "", 13, Color.redSoft,
+			Enum.Font.GothamBold)
+		con.Position = UDim2.fromOffset(330, 29)
+		con.Size = UDim2.fromOffset(330, 22)
+		con.TextWrapped = true
+		con.ZIndex = 3
+		local action = create("TextButton", row, {
+			Name = "Action",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -12, 0.5, 0),
+			Size = UDim2.fromOffset(140, 36),
+			BackgroundColor3 = Color.green,
+			BorderSizePixel = 0,
+			Text = "",
+			TextColor3 = Color.white,
+			TextSize = 16,
+			Font = Enum.Font.GothamBlack,
+			AutoButtonColor = false,
+			ZIndex = 4,
+		})
+		round(action, 10)
+		local actionStroke = stroke(action, Color.greenDark, 1.4)
+		local actionScale = create("UIScale", action, { Scale = 1 })
+		action.Activated:Connect(function()
+			self:_activateStyle(style.id)
+		end)
+		local entry = { row = row, action = action, actionStroke = actionStroke, stroke = rowStroke, style = style,
+			over = false, overAction = false }
+		-- Hovering grows the card, pops the icon and nudges the button; the button itself grows further.
+		local function refreshHover()
+			local hovered = entry.over or entry.overAction
+			tween(rowScale, 0.16, { Scale = hovered and 1.03 or 1 }, Enum.EasingStyle.Quint)
+			tween(tileScale, hovered and 0.22 or 0.14, { Scale = hovered and 1.2 or 1 },
+				hovered and Enum.EasingStyle.Back or Enum.EasingStyle.Quint)
+			tween(actionScale, 0.16, { Scale = entry.overAction and 1.14 or (hovered and 1.06 or 1) },
+				Enum.EasingStyle.Quint)
+			tween(rowStroke, 0.16, { Thickness = hovered and 2.2 or 1.2 })
+			if hovered then
+				rowStroke.Color = tint
+			else
+				self:_refreshStyles()
+			end
+		end
+		hit.MouseEnter:Connect(function()
+			entry.over = true
+			refreshHover()
+		end)
+		hit.MouseLeave:Connect(function()
+			entry.over = false
+			refreshHover()
+		end)
+		action.MouseEnter:Connect(function()
+			entry.overAction = true
+			refreshHover()
+		end)
+		action.MouseLeave:Connect(function()
+			entry.overAction = false
+			refreshHover()
+		end)
+		self.styleRows[style.id] = entry
+	end
+	if self.options.styleState then
+		self.options.styleState:onChanged(function()
+			self:_refreshStyles()
+		end)
+	end
+	self:_refreshStyles()
+end
+
+function Panel:_refreshStyles()
+	local state = self.options.styleState
+	local Styles = self.options.Styles
+	if not state or not Styles or not self.styleRows then
+		return
+	end
+	local balance = self:_balance()
+	for id, entry in pairs(self.styleRows) do
+		local style = entry.style
+		local isOwned = Styles.isOwned(id, state.owned)
+		if state.equipped == id then
+			entry.action.Text = "Equipado"
+			entry.action.BackgroundColor3 = Color.creamDeep
+			entry.action.TextColor3 = Color.greenDark
+			entry.actionStroke.Color = Color.green
+			entry.action.BackgroundTransparency = 0
+			entry.stroke.Color = Color.green
+		elseif isOwned then
+			entry.action.Text = "Equipar"
+			entry.action.BackgroundColor3 = Color.blue
+			entry.action.TextColor3 = Color.white
+			entry.actionStroke.Color = Color3.fromRGB(40, 70, 130)
+			entry.action.BackgroundTransparency = 0
+			entry.stroke.Color = Color.edge
+		else
+			entry.action.Text = "$" .. money(self, style.price)
+			entry.action.BackgroundColor3 = Color.green
+			entry.action.TextColor3 = Color.white
+			entry.actionStroke.Color = Color.greenDark
+			entry.action.BackgroundTransparency = balance >= style.price and 0 or 0.45
+			entry.stroke.Color = Color.edge
+		end
+	end
+end
+
 -- Left list ----------------------------------------------------------------------------------------------------------------
 
 function Panel:_buildRow(item)
@@ -490,6 +686,10 @@ function Panel:_buildRow(item)
 
 	hit.MouseEnter:Connect(function()
 		self.hoveredId = item.id
+		-- The last hovered cosmetic becomes the persistent showcase selection.
+		-- MouseLeave only clears the transient hover; _focusId then falls back to
+		-- this selected item instead of reverting the preview to the default headband.
+		self.selectedId = item.id
 		self:_refreshFocus()
 	end)
 	hit.MouseLeave:Connect(function()
@@ -502,6 +702,11 @@ function Panel:_buildRow(item)
 	hit.Activated:Connect(function()
 		self.selectedId = item.id
 		self:_refreshFocus()
+		task.defer(function()
+			if self.opened and action.Parent and action.Visible and action.Selectable then
+				GuiService.SelectedObject = action
+			end
+		end)
 	end)
 	action.MouseEnter:Connect(function()
 		tween(actionScale, 0.1, { Scale = 1.07 })
@@ -675,28 +880,23 @@ function Panel:_buildCosmeticsPage(body)
 		self:_buyWithRobux(self.previewId)
 	end)
 
+	-- Stage is the actual preview viewport. Mount the renderer here directly rather than
+	-- through a second centred 1:1 child frame; that keeps AbsoluteSize, clipping and the
+	-- coordinates used by the renderer tied to the same physical rectangle.
 	local stage = create("Frame", preview, {
 		Name = "Stage",
 		Position = UDim2.fromOffset(10, 104),
 		Size = UDim2.new(1, -20, 1, -148),
-		BackgroundTransparency = 1,
-	})
-	self.pitch = create("Frame", stage, {
-		Name = "PlaybackPitch",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color.grass,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	})
-	round(self.pitch, 12)
-	stroke(self.pitch, Color.edge, 1.4)
-	create("UIAspectRatioConstraint", self.pitch, {
-		AspectRatio = 840 / 400,
-		AspectType = Enum.AspectType.FitWithinMaxSize,
-		DominantAxis = Enum.DominantAxis.Width,
-	})
+	round(stage, 12)
+	stroke(stage, Color.edge, 1.4)
+	self.pitch = stage
+-- Do not constrain the host frame to the field ratio. The renderer fits the complete
+	-- 840x400 stadium into the actual available stage rectangle on every screen aspect ratio.
+	-- This prevents the UI aspect constraint from reducing the host below the size used by its renderer.
 	self.cover = create("Frame", self.pitch, {
 		Name = "PlayFade",
 		Size = UDim2.fromScale(1, 1),
@@ -751,6 +951,7 @@ function Panel:_build()
 	})
 	self.scrim = create("TextButton", self.gui, {
 		Name = "Scrim",
+		Selectable = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(20, 16, 10),
 		BackgroundTransparency = 1,
@@ -798,6 +999,7 @@ function Panel:_build()
 		ClipsDescendants = true,
 	})
 	self:_buildCosmeticsPage(self.body)
+	self:_buildStylesPage(self.body)
 	self:_buildPassesPage(self.body)
 
 	self.toast = create("TextLabel", self.window, {
@@ -848,6 +1050,7 @@ function Panel:_refreshRows()
 	-- State can change before the player ever opens the store. Keep the data hot without
 	-- constructing 1,300+ presentation instances for a window that may never be used.
 	if not self.built then return end
+	self:_refreshStyles()
 	local balance, owned, equipped = self:_balance(), self:_owned(), self:_equipped()
 	self.moneyLabel.Text = "$" .. money(self, balance)
 	for id, row in pairs(self.rows) do
@@ -1040,11 +1243,40 @@ function Panel:_buyWithRobux(id)
 	end
 end
 
+function Panel:_activateStyle(id)
+	local state = self.options.styleState
+	local Styles = self.options.Styles
+	local entry = self.styleRows and self.styleRows[id]
+	if not state or not Styles or not entry then
+		return
+	end
+	if not self.remote then
+		self:_say("La tienda no está disponible.", false)
+		return
+	end
+	if state.equipped == id or (self.pending and os.clock() - self.pending < 1.5) then
+		return
+	end
+	if Styles.isOwned(id, state.owned) then
+		self.pending = os.clock()
+		self.remote:FireServer("equipstyle", id)
+		return
+	end
+	local balance = self:_balance()
+	if balance < entry.style.price then
+		shake(entry.action)
+		self:_say("Te faltan $" .. money(self, entry.style.price - balance), false)
+		return
+	end
+	self.pending = os.clock()
+	self.remote:FireServer("buystyle", id)
+end
+
 local REASONS = {
 	unverified = "La compra todavía no se ha confirmado.",
 	["too-fast"] = "Espera un momento.",
 	funds = "No tienes suficiente dinero.",
-	owned = "Ya tienes este cosmético.",
+	owned = "Ya lo tienes.",
 	loading = "Tu perfil todavía se está cargando.",
 	notowned = "Primero necesitas comprarlo.",
 	unknown = "Ese artículo no existe.",
@@ -1073,6 +1305,12 @@ function Panel:_onReply(kind, id, ok, reason)
 			end)
 		end
 		self.popPending = true
+	elseif kind == "buystyle" and self.options.Styles then
+		local style = self.options.Styles.get(id)
+		self:_say("¡Comprado! Estilo " .. (style and style.name or "") .. " equipado", true)
+	elseif kind == "equipstyle" and self.options.Styles then
+		local style = self.options.Styles.get(id)
+		self:_say("Estilo: " .. (style and style.name or ""), true)
 	elseif kind == "equip" then
 		self:_say(item and ("Equipado: " .. item.name) or "Cosmético quitado", true)
 	end
@@ -1108,6 +1346,7 @@ function Panel:_ensurePreview()
 		self.renderer = options.Renderer.new(options.playerGui, drawn and sealedScene or options.scene, nil,
 			options.sceneApi, self.pitch)
 		self.renderer.fitWholePitch = true
+		self.renderer.fitPadding = 0.94 -- 3% inset on each edge; fit to the real stage viewport.
 	end)
 	if not built then
 		self.show = nil
@@ -1363,6 +1602,8 @@ end
 function Panel.new(options)
 	local self = setmetatable({
 		options = options,
+		keyName = options.keyName,
+		keyLabel = options.keyLabel,
 		player = options.player,
 		catalog = options.Catalog,
 		art = options.Art,
@@ -1389,7 +1630,9 @@ function Panel.new(options)
 	end
 	-- Z toggles the shop on keyboards, only where a shop button is on screen (never mid-match).
 	table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or input.KeyCode ~= Enum.KeyCode.Z or UserInputService:GetFocusedTextBox() then
+		local keyName = self.keyName and self.keyName() or "Z"
+		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode.Name ~= keyName
+			or UserInputService:GetFocusedTextBox() then
 			return
 		end
 		if self.opened or self:isAvailable() then

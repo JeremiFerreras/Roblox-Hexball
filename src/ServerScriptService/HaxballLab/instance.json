@@ -124,7 +124,9 @@
     "ServerScriptService/HaxballLab/DebugState",
     "ServerScriptService/HaxballLab/MatchAudioEvents",
     "ServerScriptService/HaxballLab/KickoffPossessionTimer",
+    "ServerScriptService/HaxballLab/EmoteStore",
     "ServerScriptService/HaxballLab/MatchPerformance",
+    "ServerScriptService/HaxballLab/MatchGoalQuality",
     "ServerScriptService/HaxballLab/LobbyRoom",
     "ServerScriptService/HaxballLab/LobbyServer",
     "ServerScriptService/HaxballLab/MatchBotAI",
@@ -137,10 +139,16 @@
     "ServerScriptService/HaxballLab/PrivateGateway",
     "ServerScriptService/HaxballLab/PrivateRoomService",
     "ServerScriptService/HaxballLab/TeleportGate",
-    "ServerScriptService/HaxballLab/RejoinDirectory"
+    "ServerScriptService/HaxballLab/RejoinDirectory",
+    "ServerScriptService/HaxballLab/SettingsStore",
+    "ServerScriptService/HaxballLab/SettingsServer"
   ],
   "layout": [
     false,
+    true,
+    true,
+    true,
+    true,
     true,
     true,
     true,

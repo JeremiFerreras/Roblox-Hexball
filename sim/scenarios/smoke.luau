@@ -44,10 +44,25 @@ function Scenario.run(sim)
 	local settingsGear = settings and settings:FindFirstChild("Header", true)
 	sim:check("visual: settings dialog gear has nonzero size",
 		gearHasSize(settingsGear and settingsGear:FindFirstChild("Gear")))
+	-- Mostrar ping: off at first; turning it on shows a small see-through white "NN ms" top right.
+	local pingLabel = sim:findGui(a, "PingMeter")
+	sim:check("ping: the readout exists but starts hidden", pingLabel ~= nil and pingLabel.Visible == false)
+	sim:tap(a, "PingButton")
+	sim:run(1.2)
+	pingLabel = sim:findGui(a, "PingMeter")
+	sim:check("ping: the setting button turns the readout on",
+		pingLabel ~= nil and pingLabel.Visible == true and string.match(pingLabel.Text, "^%-?%-?%d* ms$") ~= nil,
+		pingLabel and pingLabel.Text or "missing")
+	sim:check("ping: white, slightly transparent, top-right corner",
+		pingLabel ~= nil and pingLabel.TextColor3.R == 1 and pingLabel.TextColor3.G == 1 and pingLabel.TextColor3.B == 1
+			and pingLabel.TextTransparency > 0 and pingLabel.TextTransparency < 0.6
+			and pingLabel.AnchorPoint.X == 1 and pingLabel.AnchorPoint.Y == 0 and pingLabel.Position.X.Scale == 1)
+	sim:screenshot(a, "02b-ajustes-ping")
 	sim:tap(a, "CloseButton")
 	sim:run(0.8)
+	sim:screenshot(a, "02c-ping-esquina")
 
-	sim:tap(a, "PlayButton")
+	sim:tap(a, "RoomListButton")
 	sim:run(0.9)
 	sim:screenshot(a, "03-room-browser")
 	sim:check("flow: JUGAR opens the room browser", a.menu.page == "browser")
@@ -65,14 +80,16 @@ function Scenario.run(sim)
 		lobbyView ~= nil and lobbyView.Visible == true
 			and lobbyView:FindFirstChild("PracticeCourt", true) ~= nil
 			and lobbyView:FindFirstChild("TreadmillBelt", true) ~= nil
-			and lobbyView:FindFirstChild("StatuePedestal", true) ~= nil)
+			and (lobbyView:FindFirstChild("RonaldoStatuePedestal", true) ~= nil or lobbyView:FindFirstChild("MessiStatuePedestal", true) ~= nil))
 	sim:check("flow: no 3D hub controls are left (no LOBBY button, no team plates)",
 		sim:findGui(a, "LobbyButton") == nil and sim:findGui(a, "RedLobbyPlate") == nil)
 	local dock = a.menu.playDock
-	sim:check("flow: JUGAR is a small green button at the bottom centre",
+	sim:check("flow: JUEGO RÁPIDO is a green 16:9 button at the bottom centre, with a square room-list button beside it",
 		dock ~= nil and dock.Visible == true and dock.AnchorPoint.X == 0.5 and dock.AnchorPoint.Y == 1
 			and a.menu.playButton.BackgroundColor3.G > a.menu.playButton.BackgroundColor3.R
-			and dock.Size.X.Scale <= 0.2)
+			and math.abs(a.menu.playButton.Size.X.Offset / a.menu.playButton.Size.Y.Offset - 16 / 9) < 0.02
+			and a.menu.listButton.Size.X.Offset == a.menu.listButton.Size.Y.Offset
+			and a.menu.listButton:FindFirstChild("Icon_list") ~= nil)
 	local lobby = a.menu.options.lobby
 	sim:check("flow: the player stands in the shared lobby", lobby ~= nil and lobby:isInside())
 	if lobby and lobby.active then
@@ -87,6 +104,28 @@ function Scenario.run(sim)
 		a.menu:update(0)
 		sim:check("flow: off the treadmill JUGAR is back", dock.Visible == true)
 	end
+	-- GESTOS: a small side panel; picking an emoji shows it above your disc and lists it under RECIENTES.
+	local panel = sim:findGui(a, "EmotePanel")
+	sim:check("emotes: the GESTOS panel exists, starts closed and lists the emoji sections",
+		panel ~= nil and panel.Visible == false and sim:findGui(a, "HeaderCARAS") ~= nil and sim:findGui(a, "HeaderFUTBOL") ~= nil)
+	sim:tap(a, "GesturesButton")
+	sim:run(0.5)
+	sim:check("emotes: GESTOS opens the panel without covering the middle of the screen",
+		panel.Visible == true and panel.AbsolutePosition.X + panel.AbsoluteSize.X < 400)
+	sim:screenshot(a, "03c-gestos")
+	sim:tap(a, "Emote3")
+	sim:run(1)
+	local bubble = sim:findGui(a, "EmoteBubble1")
+	sim:check("emotes: the emoji appears above the local disc and goes to RECIENTES",
+		bubble ~= nil and bubble.Visible == true and bubble:FindFirstChild("Emoji").Text == "😂"
+			and sim:findGui(a, "Recent1").Visible == true and sim:findGui(a, "Recent1").Text == "😂")
+	sim:screenshot(a, "03d-emoji")
+	sim:run(3.5)
+	sim:check("emotes: the emoji disappears after a few seconds", sim:findGui(a, "EmoteBubble1").Visible == false)
+	sim:tap(a, "GesturesButton")
+	sim:run(0.2)
+	sim:check("emotes: GESTOS again closes the panel", panel.Visible == false)
+
 	-- The intro texts stay while the player stands still and fade out over a couple of seconds once they move.
 	local title = sim:findGui(a, "GameTitle")
 	local stillShown = title ~= nil and title.TextTransparency < 0.05
