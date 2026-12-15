@@ -2881,7 +2881,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	local lead = math.min(inputLead, pred.maxLead)
 	local estimatedTick = presentation:estimatedTick(now)
 	model:setTiming(estimatedTick and presentation.offset or nil, inputLead)
-	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
+	local actor, ball, remotePoses = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
 	if not actor then
 		gate:reset()
 		pred.weight = 0
@@ -2892,7 +2892,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	-- What the shared timeline shows around the disc: the ball and every other occupied disc.
 	local others, count = pred.others, 0
 	for slot, disc in ipairs(latest.players) do
-		local pose = poses.players[slot]
+		local pose = (predictedRemotePoses and predictedRemotePoses[slot]) or poses.players[slot]
 		if slot ~= ownSlot and disc.ownerUserId ~= nil and pose then
 			count += 1
 			local entry = others[count]
@@ -2921,7 +2921,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	local x, y, weight =
 		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, errorUnits, dt)
 	pred.weight = weight
-	return x, y
+	return x, y, remotePoses
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -3057,12 +3057,12 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
-	local ownX, ownY
+	local ownX, ownY, predictedRemotePoses
 	if replayPoses then
 		poses = replayPoses
 		pred.gate:reset()
 	elseif ownSlot then
-		ownX, ownY = pred.draw(now, dt, move, kick, poses)
+		ownX, ownY, predictedRemotePoses = pred.draw(now, dt, move, kick, poses)
 	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
@@ -3111,7 +3111,7 @@ RunService.RenderStepped:Connect(function(dt)
 				or latest.crowdMode and slot <= 3
 			local occupied = disc.ownerUserId ~= nil or regressionActor == true
 			if occupied then
-				local remotePose = poses.players[slot] or disc
+				local remotePose = (predictedRemotePoses and predictedRemotePoses[slot]) or poses.players[slot] or disc
 				local px, py = remotePose.x, remotePose.y
 				if ownX and slot == ownSlot then
 					px, py = ownX, ownY
