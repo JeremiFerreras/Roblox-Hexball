@@ -3,6 +3,7 @@
 --
 -- options: parent, palette, onTeam(team), onStart(), onLeave(), onEnter()
 local Kit = require(script.Parent:WaitForChild("RoomBrowserView")).Kit
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local create, round, outline, text, button = Kit.create, Kit.round, Kit.outline, Kit.text, Kit.button
 
 local RoomWaitingView = {}
@@ -127,7 +128,11 @@ end
 
 -- view: RoomBrowserModel:myRoom() or nil (hides the panel).
 function RoomWaitingView:render(view, message)
-	self.panel.Visible = view ~= nil
+	local shouldShow = view ~= nil
+	if self.panel.Visible ~= shouldShow then
+		self.panel.Visible = shouldShow
+		UiFeedback.play(shouldShow and "panelOpen" or "panelClose")
+	end
 	if not view then
 		return
 	end
