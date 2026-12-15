@@ -225,15 +225,17 @@ function SettingsPanel:gameButton(parent, position)
 		Name = "SettingsGear",
 		Position = position,
 		Size = UDim2.fromOffset(44, 44),
-		BackgroundColor3 = Color3.fromRGB(25, 27, 29),
-		BackgroundTransparency = 0.3,
+		-- Same fill and outline as the leave and style buttons beside it, so the row reads as one set.
+		BackgroundColor3 = Color3.fromRGB(35, 55, 41),
+		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
 		Text = "",
 		ZIndex = 5,
 	})
 	round(button)
-	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(25, 27, 29))
+	create("UIStroke", button, { Color = Color3.fromRGB(157, 181, 139), Transparency = 0.62, Thickness = 1 })
+	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(35, 55, 41))
 	gear.Position = UDim2.fromScale(0.5, 0.5)
 	gear.Size = UDim2.fromScale(1, 0.52)
 	gear.ZIndex = 6

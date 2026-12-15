@@ -447,6 +447,7 @@ end
 -- replicated Player attribute, so the server and all other players see it on the disc.
 local ShopCatalog = require(lab:WaitForChild("ShopCatalog"))
 local PlayStyles = require(lab:WaitForChild("PlayStyles"))
+local HudInsets = require(lab:WaitForChild("HudInsets"))
 local styleState = require(lab:WaitForChild("StyleState")).new()
 local StyleIcons = require(lab:WaitForChild("StyleIcons"))
 -- Prediction of the player's own disc. Everything else (ball, other discs) stays on the shared interpolated
@@ -1200,17 +1201,20 @@ matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudScale)
 updateHudScale()
 -- Gear to the right of Roblox's topbar cluster (menu, chat, player list), same height.
 do
-    local guiInset = game:GetService("GuiService"):GetGuiInset()
-    local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
-    -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
-    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(238, guiInset.Y + top))
+    -- These ScreenGuis ignore the inset (y = 0 is the window's top), so the gear is centred on Roblox's top bar.
+    local top = HudInsets.rowTop(HudInsets.barHeight(game:GetService("GuiService")))
+    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(238, top))
     -- On a narrow (portrait) screen the scoreboard and timer fill the middle, so the gear goes to the right corner.
+    local barHeight = HudInsets.barHeight(game:GetService("GuiService"))
     local function placeGear()
         local width = matchHud.AbsoluteSize.X
-        if width > 0 and width < 520 then
-            gear.Position = UDim2.new(1, -52, 0, guiInset.Y + top)
+        if width > 0 and width < HudInsets.NarrowWidth then
+            gear.Position = UDim2.new(1, -52, 0, top)
+            gear.Size = UDim2.fromOffset(44, 44)
         else
-            gear.Position = UDim2.fromOffset(238, guiInset.Y + top)
+            local slot = HudInsets.slot(width, barHeight, 2)
+            gear.Position = UDim2.fromOffset(slot.x, slot.y)
+            gear.Size = UDim2.fromOffset(slot.size, slot.size)
         end
     end
     matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGear)
@@ -1473,15 +1477,14 @@ do
 end
 
 do
-    local guiInset = game:GetService("GuiService"):GetGuiInset()
-    local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
-    local lobbyGear = settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(236, guiInset.Y + top))
+    local top = HudInsets.rowTop(HudInsets.barHeight(game:GetService("GuiService")))
+    local lobbyGear = settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(236, top))
     local function placeLobbyGear()
         local width = lobbyGui.AbsoluteSize.X
         if width > 0 and width < 520 then
-            lobbyGear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+            lobbyGear.Position = UDim2.fromOffset(112, top)
         else
-            lobbyGear.Position = UDim2.fromOffset(236, guiInset.Y + top)
+            lobbyGear.Position = UDim2.fromOffset(236, top)
         end
     end
     lobbyGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeLobbyGear)
@@ -1603,17 +1606,27 @@ local CLOCK_STYLE = {
 local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
 -- Compact exit control beside Settings. L opens the same confirmation on keyboard.
-local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y - 44) / 2))
+local leaveTopInset = HudInsets.rowTop(HudInsets.barHeight(game:GetService("GuiService")))
 -- PC: la fila de Roblox (menu, chat, lista) ocupa la izquierda de la barra
 -- superior; SALIR se coloca a la derecha de esa fila. En pantallas estrechas
 -- se queda a la izquierda, como hasta ahora.
 local function leaveRowX()
     local width = matchHud.AbsoluteSize.X
-    return (width > 0 and width < 520) and 12 or 184
+    if width > 0 and width < HudInsets.NarrowWidth then return 12 end
+    return HudInsets.slot(width, HudInsets.barHeight(game:GetService("GuiService")), 1).x
+end
+local function leaveRowSize()
+    local width = matchHud.AbsoluteSize.X
+    return HudInsets.slot(width, HudInsets.barHeight(game:GetService("GuiService")), 1).size
+end
+local function leaveRowY()
+    local width = matchHud.AbsoluteSize.X
+    if width > 0 and width < HudInsets.NarrowWidth then return leaveTopInset end
+    return HudInsets.slot(width, HudInsets.barHeight(game:GetService("GuiService")), 1).y
 end
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
-leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset)
+leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveRowY())
 leaveButton.Size = UDim2.fromOffset(44, 44)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
@@ -1661,7 +1674,7 @@ leaveButtonLabel.Parent = leaveButton
 
 local leaveConfirm = Instance.new("CanvasGroup")
 leaveConfirm.Name = "LeaveMatchConfirm"
-leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40)
+leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 40)
 leaveConfirm.Size = UDim2.fromOffset(218, 86)
 leaveConfirm.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 leaveConfirm.BackgroundTransparency = 0.04
@@ -1752,7 +1765,7 @@ local function hideLeaveConfirmation(instant)
     end
     local close = animateUi(leaveConfirm, 0.16, {
         GroupTransparency = 1,
-        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45),
+        Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 45),
     }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     close.Completed:Once(function()
         if not leaveConfirmOpen then leaveConfirm.Visible = false end
@@ -1769,12 +1782,12 @@ local function openLeaveConfirmation()
     leaveConfirmStatus.Text = "Volverás al HUB."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
-    leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45)
+    leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 45)
     leaveConfirm.GroupTransparency = 1
     leaveConfirmScale.Scale = 0.96
     animateUi(leaveConfirm, 0.2, {
         GroupTransparency = 0,
-        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40),
+        Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 40),
     }, Enum.EasingStyle.Quint)
     animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
@@ -1785,7 +1798,7 @@ styleBadge.Name = "OwnPlayStyle"
 styleBadge.AnchorPoint = Vector2.new(0, 0)
 styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
 styleBadge.Size = UDim2.fromOffset(44, 44)
-styleBadge.BackgroundTransparency = 0.35
+styleBadge.BackgroundTransparency = 0.1
 styleBadge.BorderSizePixel = 0
 styleBadge.Font = Enum.Font.GothamBlack
 styleBadge.TextSize = 11
@@ -1794,6 +1807,11 @@ styleBadge.TextTransparency = 0.12
 styleBadge.Visible = false
 styleBadge.ZIndex = 5
 styleBadge.Parent = matchHud
+local styleBadgeStroke = Instance.new("UIStroke")
+styleBadgeStroke.Color = Color3.fromRGB(157, 181, 139)
+styleBadgeStroke.Transparency = 0.62
+styleBadgeStroke.Thickness = 1
+styleBadgeStroke.Parent = styleBadge
 local styleBadgeCorner = Instance.new("UICorner", styleBadge)
 styleBadgeCorner.CornerRadius = UDim.new(1, 0)
 local function refreshStyleBadge()
@@ -1833,6 +1851,9 @@ local function layoutMatchHudControls()
     local width = matchHud.AbsoluteSize.X
     local narrow = width > 0 and width < 520
     local x = leaveRowX()
+    local barHeight = HudInsets.barHeight(game:GetService("GuiService"))
+    local leaveSlot = HudInsets.slot(width, barHeight, 1)
+    local styleSlot = HudInsets.slot(width, barHeight, 3)
 
     -- Desktop: three equal 44px controls with 10px gutters, all on one baseline.
     -- Narrow screens retain the previous split layout: leave/style left, gear right.
@@ -1850,7 +1871,7 @@ local function layoutMatchHudControls()
         styleBadge.Position = UDim2.fromOffset(x + 6, leaveTopInset + 42)
         styleBadgeCorner.CornerRadius = UDim.new(0, 7)
     else
-        leaveButton.Size = UDim2.fromOffset(44, 44)
+        leaveButton.Size = UDim2.fromOffset(leaveSlot.size, leaveSlot.size)
         leaveKeycap.Position = UDim2.fromOffset(11, 4)
         leaveKeycap.Size = UDim2.fromOffset(22, 20)
         leaveButtonLabel.Position = UDim2.new(0, 0, 0, 27)
@@ -1859,14 +1880,14 @@ local function layoutMatchHudControls()
         leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
         leaveButtonLabel.TextTransparency = 0.12
         leaveButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
-        styleBadge.Size = UDim2.fromOffset(44, 44)
-        styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
+        styleBadge.Size = UDim2.fromOffset(styleSlot.size, styleSlot.size)
+        styleBadge.Position = UDim2.fromOffset(styleSlot.x, styleSlot.y)
         styleBadgeCorner.CornerRadius = UDim.new(1, 0)
     end
 
-    leaveButton.Position = UDim2.fromOffset(x, leaveTopInset)
+    leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveRowY())
     if leaveConfirm.Visible then
-        leaveConfirm.Position = UDim2.fromOffset(x, leaveTopInset + 40)
+        leaveConfirm.Position = UDim2.fromOffset(x, leaveRowY() + 40)
     end
 end
 layoutMatchHudControls()
@@ -1877,7 +1898,7 @@ leaveButton.MouseEnter:Connect(function()
         animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
         animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
     else
-        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(46, 46) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(leaveRowSize() + 2, leaveRowSize() + 2) }, Enum.EasingStyle.Quint)
         animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
     end
 end)
@@ -1886,7 +1907,7 @@ leaveButton.MouseLeave:Connect(function()
         animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
         animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     else
-        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(44, 44) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(leaveRowSize(), leaveRowSize()) }, Enum.EasingStyle.Quint)
         animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0.12 }, Enum.EasingStyle.Quint)
     end
 end)

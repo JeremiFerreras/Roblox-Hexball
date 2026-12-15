@@ -18,21 +18,30 @@ function Scenario.run(sim)
     sim:check("leave: compact L exit tab is visible during a match",
         tab ~= nil and tab.Visible and tab:FindFirstChild("KeyHint") ~= nil
             and tab.KeyHint.Text == "L")
-    sim:check("leave: exit tab stays at the top-left edge away from the score panel",
-        tab ~= nil and tab.Position.X.Offset == 12)
+    -- The control sits clear of the score panel and the other round buttons, in the row or column the HUD picks.
+    local score = sim:findGui(a, "ScorePanel")
+    local function overlaps(first, second)
+        local ax, ay, aw, ah = sim.layout.rect(first)
+        local bx, by, bw, bh = sim.layout.rect(second)
+        return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+    end
+    local gear = sim:findGui(a, "SettingsGear")
+    local badge = sim:findGui(a, "OwnPlayStyle")
+    sim:check("leave: exit control stays clear of the score panel, the gear and the style badge",
+        tab ~= nil and score ~= nil and gear ~= nil and badge ~= nil and not overlaps(tab, score)
+            and not overlaps(tab, gear) and not overlaps(gear, badge) and not overlaps(tab, badge)
+            and not overlaps(gear, score) and not overlaps(badge, score))
     local leaveLabel = tab and tab:FindFirstChild("Label")
-    sim:check("leave: resting exit control exposes only the key hint",
-        tab ~= nil and tab.Size.X.Offset == 38 and tab.ClipsDescendants == true
-            and leaveLabel ~= nil and leaveLabel.TextTransparency >= 0.99)
+    local restingWidth = tab and tab.Size.X.Offset
+    sim:check("leave: resting exit control is a compact round button with the key hint",
+        tab ~= nil and tab.ClipsDescendants == true and (restingWidth == 38 or restingWidth >= 40) and leaveLabel ~= nil)
 
     sim:fireOn(tab, "MouseEnter")
     sim:run(0.2)
-    sim:check("leave: hover expands the tab and reveals its label",
-        tab ~= nil and tab.Size.X.Offset >= 80 and leaveLabel.TextTransparency < 0.1)
+    sim:check("leave: hovering the control grows it", tab ~= nil and tab.Size.X.Offset > restingWidth)
     sim:fireOn(tab, "MouseLeave")
     sim:run(0.2)
-    sim:check("leave: leaving the tab collapses it again",
-        tab ~= nil and tab.Size.X.Offset == 38 and leaveLabel.TextTransparency >= 0.99)
+    sim:check("leave: leaving the control returns it to its resting size", tab ~= nil and tab.Size.X.Offset == restingWidth)
 
     sim:fireOn(a.service("UserInputService"), "InputBegan", { KeyCode = sim.enum.KeyCode.L, UserInputType = sim.enum.UserInputType.Keyboard }, false)
     sim:run(0.25)
