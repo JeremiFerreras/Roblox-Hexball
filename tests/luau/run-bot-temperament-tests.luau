@@ -83,6 +83,13 @@ do
 			[7] = disc(7, "blue", 300, 0, true),
 		}, { x = -96, y = 0 })
 		ai:prepareFrame(f)
+		-- Roles are assigned by decide(), not just by constructing the shared team plan.
+		for slot = 1, 8 do
+			local bot = ai.bots[slot]
+			if bot then
+				ai:decide(f, bot)
+			end
+		end
 		return f
 	end
 	local neutral, flavored = newAI(false), newAI(true)
@@ -149,6 +156,7 @@ do
 		local ai = newAI(true)
 		ai:AddBot(1, "red", 4)
 		local bot = ai.bots[1]
+		bot.temperament = table.clone(bot.temperament)
 		bot.temperament.expressiveness = expressiveness
 		bot.command.flick = "idle"
 		ai:applyMicroFlick(bot, 0, { x = 0, y = 0, kick = false })
