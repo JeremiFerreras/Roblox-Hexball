@@ -55,7 +55,9 @@ def parse(name, log, media, status=0):
             result["videos"].append(video.sheet)
     if media:
         result["fonts"] = media.font_name()
-    result["ok"] = (status == 0 and result["done"]\n                    and not any(check["failed"] for check in result["checks"])\n                    and not result["errors"] and not result["warnings"])
+    result["ok"] = (status == 0 and result["done"]
+                    and not any(check["failed"] for check in result["checks"])
+                    and not result["errors"] and not result["warnings"])
     return result
 
 
