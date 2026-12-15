@@ -8,11 +8,12 @@ function MatchHudStatus.new(options)
     for _, key in ipairs({
         "redScoreLabel", "blueScoreLabel", "redTeamChip", "blueTeamChip",
         "clockPill", "clockLabel", "statusLabel", "teamName",
-        "matchTiming", "timingConfig", "clockStyle",
+        "matchTiming", "timingConfig", "clockStyle", "colorFromRGB",
     }) do
         assert(options[key] ~= nil, "MatchHudStatus missing " .. key)
     end
     assert(type(options.teamName) == "function", "teamName must be a function")
+    assert(type(options.colorFromRGB) == "function", "colorFromRGB must be a function")
 
     return setmetatable({
         options = options,
@@ -40,11 +41,11 @@ function MatchHudStatus:refreshTheme(theme, palette)
 
     if theme == "blackWhite" then
         -- Keep the black side legible on the dark scoreboard while retaining its identity.
-        options.redScoreLabel.TextColor3 = Color3.fromRGB(198, 205, 197)
-        options.blueScoreLabel.TextColor3 = Color3.fromRGB(245, 247, 240)
+        options.redScoreLabel.TextColor3 = options.colorFromRGB(198, 205, 197)
+        options.blueScoreLabel.TextColor3 = options.colorFromRGB(245, 247, 240)
     else
-        options.redScoreLabel.TextColor3 = Color3.fromRGB(213, 139, 128)
-        options.blueScoreLabel.TextColor3 = Color3.fromRGB(143, 172, 210)
+        options.redScoreLabel.TextColor3 = options.colorFromRGB(213, 139, 128)
+        options.blueScoreLabel.TextColor3 = options.colorFromRGB(143, 172, 210)
     end
 
     local redRgb, blueRgb = palette.red, palette.blue

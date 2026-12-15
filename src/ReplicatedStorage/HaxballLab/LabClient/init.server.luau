@@ -2707,6 +2707,7 @@ matchHudStatus = require(lab:WaitForChild("MatchHudStatus")).new({
     clockLabel = clockLabel,
     statusLabel = statusLabel,
     teamName = teamName,
+    colorFromRGB = Color3.fromRGB,
     matchTiming = MatchTiming,
     timingConfig = MATCH_TIMING,
     clockStyle = CLOCK_STYLE,

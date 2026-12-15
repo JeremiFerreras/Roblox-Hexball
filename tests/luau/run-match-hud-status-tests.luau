@@ -43,6 +43,9 @@ local hud = MatchHudStatus.new({
     clockLabel = labels.clockLabel,
     statusLabel = labels.statusLabel,
     teamName = teamName,
+    colorFromRGB = function(r, g, b)
+        return { r = r, g = g, b = b }
+    end,
     matchTiming = MatchTiming,
     timingConfig = timingConfig,
     clockStyle = clockStyle,
