@@ -56,6 +56,30 @@ function Performance.CalculateMoney(record, context)
     }
 end
 
+-- Distance a disc covers per tick at full speed on the default profile (acceleration 0.1, damping 0.96).
+Performance.RunSpeedPerTick = 2.4
+
+-- Thresholds of the rating metrics that are not points: movement, beaten rivals and body duels.
+Performance.Contest = {
+    -- Movement: a gap of more than this many ticks, or a jump faster than this per tick, is a reset or a
+    -- teleport (kickoff, rejoin), never running.
+    MaxSampleGapTicks = 5,
+    MaxSpeedPerTick = 6,
+    -- Body duels: a contact between rivals counts when it happens beside the ball carrier, and is settled
+    -- once DuelWindowTicks have passed by looking at who has the ball.
+    CarrierBallRange = 60,
+    DuelWindowTicks = 48,
+    DuelCooldownTicks = 90,
+    DuelKeepRange = 90,
+    -- Beating a rival: he was within DribbleRange and level or ahead; he ends up DribbleBeatDistance behind.
+    DribbleRange = 45,
+    DribbleBeatDistance = 25,
+    DribbleControlRange = 70,
+    DribbleWindowTicks = 150,
+    DribbleCooldownTicks = 180,
+    DribbleTouchTicks = 60,
+}
+
 local function magnitude(x, y)
     return math.sqrt((x or 0) * (x or 0) + (y or 0) * (y or 0))
 end
@@ -98,6 +122,12 @@ function Performance.new(profile, options)
         dribbles = {},
         cooldowns = {},
         awardSequence = 0,
+        anchors = {},        -- slot -> { x, y, tick }: last accepted position, for movement
+        touchTicks = {},     -- slot -> tick of its last touch of the ball
+        duels = {},          -- "a:b" -> open body duel
+        duelCooldowns = {},  -- "a:b" -> tick when the pair may duel again
+        challenges = {},     -- "carrier:rival" -> open attempt to beat a rival
+        challengeCooldowns = {},
     }, Performance)
 end
 
@@ -130,6 +160,13 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
             keyPasses = 0,
             recoveries = 0,
             progressiveCarries = 0,
+            -- Rating inputs (see RatingInputs); not part of the points or of the snapshot.
+            activeTicks = 0,
+            distance = 0,
+            dribblesWon = 0,
+            dribblesLost = 0,
+            duelsWon = 0,
+            duelsLost = 0,
             playedFullMatch = playedFullMatch == true,
         }
         self.records[userId] = record
@@ -156,6 +193,9 @@ function Performance:UnregisterSlot(slot, userId, removeRecord)
         -- removed, but live state belongs to the slot and must not leak to its
         -- next occupant (which may be a balancing bot).
         self.dribbles[slot] = nil
+        self.anchors[slot] = nil
+        self.touchTicks[slot] = nil
+        self:_dropContests(slot)
         if self.lastPossessionSlot == slot then
             self.lastPossessionSlot = nil
             self.lastPossessionTeam = nil
@@ -204,6 +244,8 @@ function Performance:Reset(roster)
     self.dribbles = {}
     self.cooldowns = {}
     self.awardSequence = 0
+    self.anchors, self.touchTicks = {}, {}
+    self.duels, self.duelCooldowns, self.challenges, self.challengeCooldowns = {}, {}, {}, {}
     for _, player in ipairs(roster or {}) do
         self:RegisterPlayer(player.userId, player.name, player.displayName, player.slot, player.team, player.isBot, true)
     end
@@ -502,6 +544,7 @@ function Performance:_recordGoal(event, tick, awards)
     self.possessionFrontier = nil
     self.lastPossessionX, self.lastPossessionTick, self.lastPossessionSafe = nil, nil, false
     self.dribbles = {}
+    self.duels, self.challenges = {}, {}
 end
 
 function Performance:_observeBallContact(event, slot, state, tick, awards)
@@ -630,6 +673,189 @@ function Performance:_observeBallContact(event, slot, state, tick, awards)
     end
 end
 
+local function otherTeam(team)
+    return team == "red" and "blue" or "red"
+end
+
+-- Distance covered and time on the pitch, per registered human. Only consecutive samples count: a reset,
+-- a rejoin or a kickoff teleport re-anchors instead of adding "running" that never happened.
+function Performance:_trackMovement(players, tick)
+    local contest = Performance.Contest
+    for slot, userId in pairs(self.slotUsers) do
+        local record = self.records[userId]
+        local player = players[slot]
+        if record and not record.isBot and player and type(player.x) == "number" and type(player.y) == "number" then
+            local anchor = self.anchors[slot]
+            if anchor then
+                local gap = tick - anchor.tick
+                local moved = magnitude(player.x - anchor.x, player.y - anchor.y)
+                if gap >= 1 and gap <= contest.MaxSampleGapTicks and moved / gap <= contest.MaxSpeedPerTick then
+                    record.activeTicks += gap
+                    record.distance += moved
+                end
+            end
+            self.anchors[slot] = { x = player.x, y = player.y, tick = tick }
+        end
+    end
+end
+
+-- A player left a slot: whatever duel or attempt involved it is void.
+function Performance:_dropContests(slot)
+    for key, duel in pairs(self.duels) do
+        if duel.carrier == slot or duel.challenger == slot then self.duels[key] = nil end
+    end
+    for key, challenge in pairs(self.challenges) do
+        if challenge.carrier == slot or challenge.rival == slot then self.challenges[key] = nil end
+    end
+end
+
+function Performance:_recordOf(slot)
+    local userId = self.slotUsers[slot]
+    return userId and self.records[userId] or nil
+end
+
+-- Body duels and beaten rivals. Both are judged by what happens to the ball afterwards, never by the contact
+-- alone: bumping a rival who has nothing to do with the ball earns and costs nothing.
+function Performance:_observeContests(result, state, tick, carrierBefore)
+    local contest = Performance.Contest
+    local players = state.players or {}
+    local ball = state.ball
+    if not ball then return end
+    local ballId = ball.id or "ball"
+
+    for _, event in ipairs(result.physicsEvents or {}) do
+        if event.kind == "kick" and event.targetId == ballId and type(event.playerId) == "number" then
+            self.touchTicks[event.playerId] = tick
+        elseif event.kind == "discContact" then
+            local touch = playerSlotForBallContact(event, ballId)
+            if touch then
+                self.touchTicks[touch] = tick
+            elseif carrierBefore and type(event.discA) == "number" and type(event.discB) == "number" then
+                local challengerSlot = event.discA == carrierBefore and event.discB
+                    or event.discB == carrierBefore and event.discA
+                local carrier = players[carrierBefore]
+                local challenger = challengerSlot and players[challengerSlot]
+                if carrier and challenger and carrier.team ~= challenger.team
+                    and magnitude(ball.x - carrier.x, ball.y - carrier.y) <= contest.CarrierBallRange then
+                    local key = math.min(carrierBefore, challengerSlot) .. ":" .. math.max(carrierBefore, challengerSlot)
+                    if not self.duels[key] and tick >= (self.duelCooldowns[key] or 0) then
+                        self.duels[key] = { carrier = carrierBefore, challenger = challengerSlot, team = carrier.team, tick = tick }
+                    end
+                    local attempt = self.challenges[carrierBefore .. ":" .. challengerSlot]
+                    if attempt then attempt.contact = true end
+                end
+            end
+        end
+    end
+
+    -- Settle the duels that have run their course.
+    for key, duel in pairs(self.duels) do
+        if tick - duel.tick >= contest.DuelWindowTicks then
+            self.duels[key] = nil
+            self.duelCooldowns[key] = tick + contest.DuelCooldownTicks
+            local carrier = players[duel.carrier]
+            local carrierWon
+            if self.lastPossessionTeam == duel.team then
+                local keptBall = (self.lastPossessionTick or -math.huge) >= duel.tick
+                    or (carrier ~= nil and magnitude(ball.x - carrier.x, ball.y - carrier.y) <= contest.DuelKeepRange)
+                if keptBall then carrierWon = true end
+            elseif self.lastPossessionTeam == otherTeam(duel.team) then
+                carrierWon = false
+            end
+            if carrierWon ~= nil then
+                local carrierRecord, challengerRecord = self:_recordOf(duel.carrier), self:_recordOf(duel.challenger)
+                if carrierRecord then
+                    if carrierWon then carrierRecord.duelsWon += 1 else carrierRecord.duelsLost += 1 end
+                end
+                if challengerRecord then
+                    if carrierWon then challengerRecord.duelsLost += 1 else challengerRecord.duelsWon += 1 end
+                end
+            end
+        end
+    end
+
+    -- Open an attempt to beat a rival: the carrier controls the ball with a rival close, level or ahead of him.
+    local holder = self.lastPossessionSlot
+    local holderPlayer = holder and players[holder]
+    if holderPlayer and magnitude(ball.x - holderPlayer.x, ball.y - holderPlayer.y) <= contest.CarrierBallRange then
+        local direction = holderPlayer.team == "red" and 1 or -1
+        for rivalSlot, rival in pairs(players) do
+            if rival.team ~= holderPlayer.team and type(rivalSlot) == "number"
+                and magnitude(rival.x - holderPlayer.x, rival.y - holderPlayer.y) <= contest.DribbleRange
+                and (holderPlayer.x - rival.x) * direction < 10 then
+                local key = holder .. ":" .. rivalSlot
+                if not self.challenges[key] and tick >= (self.challengeCooldowns[key] or 0) then
+                    self.challenges[key] = { carrier = holder, rival = rivalSlot, team = holderPlayer.team, tick = tick, contact = false }
+                end
+            end
+        end
+    end
+
+    -- Settle the attempts: the rival got the ball (lost), the carrier left him behind with the ball still
+    -- his team's (won), or neither happened in time (nothing).
+    for key, attempt in pairs(self.challenges) do
+        local carrier, rival = players[attempt.carrier], players[attempt.rival]
+        local direction = attempt.team == "red" and 1 or -1
+        if not carrier or not rival then
+            self.challenges[key] = nil
+        elseif self.lastPossessionTeam ~= attempt.team and (self.lastPossessionTick or -math.huge) > attempt.tick then
+            self.challenges[key] = nil
+            self.challengeCooldowns[key] = tick + contest.DribbleCooldownTicks
+            local record = not attempt.contact and self:_recordOf(attempt.carrier)
+            if record then record.dribblesLost += 1 end
+        elseif tick - attempt.tick > contest.DribbleWindowTicks then
+            self.challenges[key] = nil
+        elseif self.lastPossessionTeam == attempt.team
+            and (carrier.x - rival.x) * direction >= contest.DribbleBeatDistance
+            and magnitude(ball.x - carrier.x, ball.y - carrier.y) <= contest.DribbleControlRange
+            and (self.lastPossessionSlot == attempt.carrier
+                or tick - (self.touchTicks[attempt.carrier] or -math.huge) <= contest.DribbleTouchTicks) then
+            self.challenges[key] = nil
+            self.challengeCooldowns[key] = tick + contest.DribbleCooldownTicks
+            local record = self:_recordOf(attempt.carrier)
+            if record then record.dribblesWon += 1 end
+        end
+    end
+end
+
+-- What PlayerRatings needs, per registered player (bots included, flagged): the match as numbers.
+function Performance:RatingInputs()
+    local list = {}
+    local fullSpeed = Performance.RunSpeedPerTick
+    for _, record in pairs(self.records) do
+        local activeTicks = record.activeTicks or 0
+        local ratio = activeTicks > 0 and (record.distance or 0) / (activeTicks * fullSpeed) or 0
+        table.insert(list, {
+            userId = record.userId,
+            isBot = record.isBot == true,
+            team = record.team,
+            playedFullMatch = record.playedFullMatch == true,
+            inputs = {
+                activeSeconds = activeTicks / self.tickRate,
+                activityRatio = ratio,
+                goals = record.goals,
+                shotsOnTarget = record.shotsOnTarget or 0,
+                passes = record.passes,
+                keyPasses = record.keyPasses,
+                assists = record.assists,
+                preAssists = record.preAssists,
+                losses = record.losses,
+                interceptions = record.interceptions,
+                defensiveActions = record.defensiveActions,
+                recoveries = record.recoveries,
+                ownGoals = record.ownGoals,
+                progressiveCarries = record.progressiveCarries,
+                dribblesWon = record.dribblesWon or 0,
+                dribblesLost = record.dribblesLost or 0,
+                duelsWon = record.duelsWon or 0,
+                duelsLost = record.duelsLost or 0,
+            },
+        })
+    end
+    table.sort(list, function(a, b) return a.userId < b.userId end)
+    return list
+end
+
 function Performance:Observe(result, state)
     local awards = {}
     if type(result) ~= "table" or type(state) ~= "table" then return awards end
@@ -640,8 +866,15 @@ function Performance:Observe(result, state)
 
     -- Goal confirmation is emitted on the transition into goalPause. All other
     -- non-playing phases (kickoff, intermission, finished) are deliberately scoreless.
+    if result.phase ~= "playing" then
+        -- Positions are re-anchored after every pause: a kickoff reset is not running.
+        self.anchors = {}
+    end
     if result.phase ~= "playing" and result.phase ~= "goalPause" then
         return awards
+    end
+    if result.phase == "playing" then
+        self:_trackMovement(players, tick)
     end
 
     if self.pendingPass and tick - self.pendingPass.tick > self.tickRate * 4 then
@@ -782,6 +1015,10 @@ function Performance:Observe(result, state)
                 end
             end
         end
+    end
+
+    if result.phase == "playing" then
+        self:_observeContests(result, state, tick, previousPossessionSlot)
     end
 
     for _, event in ipairs(result.ruleEvents or {}) do
