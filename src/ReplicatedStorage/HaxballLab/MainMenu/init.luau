@@ -3,6 +3,7 @@
 -- Presentation only. The server still decides whether a slot is available.
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -92,6 +93,9 @@ local function create(className, parent, properties)
 		object.Selectable = true
 	end
 	object.Parent = parent
+	if object:IsA("GuiButton") then
+		UiFeedback.bindButton(object)
+	end
 	return object
 end
 
@@ -1140,6 +1144,7 @@ function MainMenu:showBrowser()
 	end
 	self.pendingBrowser = false
 	self.page = "browser"
+	UiFeedback.play("slide")
 	self.pageChangedAt = os.clock()
 	if self.roomTarget then
 		self.roomTarget = nil
@@ -1517,6 +1522,7 @@ function MainMenu:showTeams(roomId)
 	local token = self:_beginPageTransition()
 	self:_hideRooms(-0.5, token)
 	self.page = "teams"
+	UiFeedback.play("slide")
 	self.pageChangedAt = os.clock()
 	self.status.Text = ""
 	self.teams.Visible = true
@@ -1544,6 +1550,7 @@ function MainMenu:showHome()
 	local token = self:_beginPageTransition()
 	self:_hideRooms(1.5, token)
 	self.page = "home"
+	UiFeedback.play("back")
 	self.pageChangedAt = os.clock()
 	if self.roomTarget then
 		self.roomTarget = nil
