@@ -4,8 +4,8 @@ import json
 PREFIX = "@@"
 
 
-def parse(name, log, media):
-    result = {"name": name, "checks": [], "metrics": [], "traffic": [], "notes": [], "warnings": [], "errors": [],
+def parse(name, log, media, status=0):
+    result = {"name": name, "status": status, "checks": [], "metrics": [], "traffic": [], "notes": [], "warnings": [], "errors": [],
               "sounds": [], "shots": [], "videos": [], "plots": [], "api": None, "done": False}
     videos = {}
     with open(log, encoding="utf-8", errors="replace") as stream:
@@ -55,7 +55,7 @@ def parse(name, log, media):
             result["videos"].append(video.sheet)
     if media:
         result["fonts"] = media.font_name()
-    result["ok"] = result["done"] and not any(check["failed"] for check in result["checks"])
+    result["ok"] = (status == 0 and result["done"]\n                    and not any(check["failed"] for check in result["checks"])\n                    and not result["errors"] and not result["warnings"])
     return result
 
 
