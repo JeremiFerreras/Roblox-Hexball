@@ -29,7 +29,10 @@ local function count(log, name, first)
 end
 
 -- Stubs for the modules that need Roblox's `script.Parent`.
-local stub = { resets = {}, restores = {}, kicks = 0, advanced = 0, pushed = 0 }
+local stub = {
+	resets = {}, restores = {}, kicks = 0, advanced = 0, pushed = 0,
+	remotePoses = { [1] = { x = 101, y = 202 } },
+}
 local NetInputClient = { new = function()
 	local self = { matchId = nil, round = nil, pending = {} }
 	function self:reset(matchId, round, ack) self.matchId, self.round = matchId, round; table.insert(stub.resets, { matchId, round, ack }) end
@@ -43,7 +46,10 @@ local NetPrediction = { new = function(options)
 	local self = { world = {} }
 	function self:restore(s, slot) table.insert(stub.restores, { s.tick, slot }) end
 	function self:recordKickEdge() stub.kicks += 1 end
-	function self:advance() stub.advanced += 1; return stub.actor or { x = -123, y = 45 }, { x = 9, y = 8 } end
+	function self:advance()
+		stub.advanced += 1
+		return stub.actor or { x = -123, y = 45 }, { x = 9, y = 8 }, stub.remotePoses
+	end
 	function self:visual(actor, ball) return actor, ball end
 	return self
 end }
@@ -118,7 +124,7 @@ local frame = rendered[#rendered]
 check("update renders every owned player, hides empty slots",
 	frame.players[mySlot] ~= nil and frame.players[1] ~= nil and frame.players[3] == nil and frame.players[8] == nil)
 check("the local disc uses the predicted position", frame.players[mySlot].x == -123 and frame.players[mySlot].y == 45)
-check("remote discs use the interpolated position", frame.players[1].x == 1 and frame.players[1].y == -1)
+check("remote discs use the predicted world pose", frame.players[1].x == 101 and frame.players[1].y == 202)
 check("the ball uses the predicted ball", frame.ball.x == 9 and frame.ball.y == 8)
 check("input is streamed to the lobby input remote", count(log, "input") >= 1)
 client:onKickEdge({ X = 0, Y = 0 }, true)
@@ -127,7 +133,10 @@ check("a kick edge is sent at once and recorded for prediction", stub.kicks == 1
 -- Staleness: ask the server to resend the roster.
 clock += 2
 client:update(0.016, { X = 0, Y = 0 }, false)
+local staleFrame = rendered[#rendered]
 check("a silent server triggers a 'ready' request", count(log, "control", "ready") == 1)
+check("stale lobby snapshots fall back to the shared remote timeline",
+	staleFrame.players[1].x == 1 and staleFrame.players[1].y == -1)
 
 -- Treadmill ------------------------------------------------------------------------------------------------------
 do
