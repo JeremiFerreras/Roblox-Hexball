@@ -242,7 +242,9 @@ function Prediction:restore(s, slot)
 	for i, d in ipairs(s.players) do
 		if i ~= slot then
 			local carry = self.discOffsets[i]
-			if previous and previous.px and previous.px[i] and s.matchPhase == "playing" then
+			if s.matchPhase ~= "playing" then
+				self.discOffsets[i] = nil
+			elseif previous and previous.px and previous.px[i] then
 				local dx, dy = previous.px[i] - d.x, previous.py[i] - d.y
 				if dx * dx + dy * dy < SNAP_DISTANCE * SNAP_DISTANCE then
 					local ox, oy = dx + (carry and carry.x or 0), dy + (carry and carry.y or 0)
