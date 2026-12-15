@@ -326,7 +326,6 @@ local StadiumAudio = require(lab:WaitForChild("StadiumAudio"))
 local SettingsModel = require(lab:WaitForChild("SettingsModel"))
 local MatchTiming = require(lab:WaitForChild("MatchTiming"))
 local SettingsPanel = require(lab:WaitForChild("SettingsPanel"))
-local UiFeedback = require(lab:WaitForChild("UiFeedback"))
 local CrowdChantDirector = require(lab:WaitForChild("CrowdChantDirector"))
 -- Developer tooling (debug panel, probes and status attributes) exists only behind this flag.
 local showDiagnostics = lab:GetAttribute("EnableSimpleSoccerDiagnostics") == true
@@ -1625,7 +1624,6 @@ leaveButton.Text = ""
 leaveButton.Visible = false
 leaveButton.ZIndex = 30
 leaveButton.Parent = matchHud
-UiFeedback.bind(leaveButton, "tap")
 Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(1, 0)
 local leaveButtonStroke = Instance.new("UIStroke")
 leaveButtonStroke.Color = Color3.fromRGB(157, 181, 139)
@@ -1721,7 +1719,6 @@ leaveCancelButton.TextSize = 10
 leaveCancelButton.Font = Enum.Font.GothamBold
 leaveCancelButton.ZIndex = 33
 leaveCancelButton.Parent = leaveConfirm
-UiFeedback.bind(leaveCancelButton, "select")
 Instance.new("UICorner", leaveCancelButton).CornerRadius = UDim.new(0, 6)
 
 local leaveAcceptButton = Instance.new("TextButton")
@@ -1737,7 +1734,6 @@ leaveAcceptButton.TextSize = 10
 leaveAcceptButton.Font = Enum.Font.GothamBlack
 leaveAcceptButton.ZIndex = 33
 leaveAcceptButton.Parent = leaveConfirm
-UiFeedback.bind(leaveAcceptButton, "select")
 Instance.new("UICorner", leaveAcceptButton).CornerRadius = UDim.new(0, 6)
 
 local leaveConfirmOpen = false
