@@ -88,6 +88,44 @@ function Instances.newSystem(types, enum, scheduler)
 		return false
 	end
 
+	local function collectSubtree(inst)
+		local out = { inst }
+		local function walk(node)
+			for _, child in ipairs(state[node].children) do
+				out[#out + 1] = child
+				walk(child)
+			end
+		end
+		walk(inst)
+		return out
+	end
+
+	local function inDataModel(inst)
+		local node = inst
+		while node do
+			if state[node].class == "DataModel" then
+				return true
+			end
+			node = state[node].parent
+		end
+		return false
+	end
+
+	local function reindexSubtree(nodes, oldPaths)
+		local world = state[nodes[1]].world
+		for index, node in ipairs(nodes) do
+			local oldPath = oldPaths[index]
+			if oldPath and world.paths[oldPath] == node then
+				world.paths[oldPath] = nil
+			end
+		end
+		for _, node in ipairs(nodes) do
+			if inDataModel(node) then
+				world.paths[fullName(node)] = node
+			end
+		end
+	end
+
 	local function setParent(inst, parent)
 		local rec = state[inst]
 		if rec.parent == parent then
@@ -98,14 +136,27 @@ function Instances.newSystem(types, enum, scheduler)
 		end
 		if parent ~= nil then
 			assert(state[parent], "Parent must be an Instance")
+			assert(state[parent].world == rec.world, "Parent must belong to the same world")
 			assert(parent ~= inst and not isDescendantOf(parent, inst), "Attempt to set parent would create a cycle")
 		end
+
+		local moved = collectSubtree(inst)
+		local oldPaths = {}
+		for index, node in ipairs(moved) do
+			if inDataModel(node) then
+				oldPaths[index] = fullName(node)
+			end
+		end
+
 		local old = rec.parent
 		if old then
-			local ancestor = old
-			while ancestor do
-				fire(state[ancestor], "DescendantRemoving", inst)
-				ancestor = state[ancestor].parent
+			-- Every node in a moved subtree stops being a descendant of the old ancestors.
+			for _, descendant in ipairs(moved) do
+				local ancestor = old
+				while ancestor do
+					fire(state[ancestor], "DescendantRemoving", descendant)
+					ancestor = state[ancestor].parent
+				end
 			end
 			local siblings = state[old].children
 			for i, child in ipairs(siblings) do
@@ -116,15 +167,24 @@ function Instances.newSystem(types, enum, scheduler)
 			end
 			fire(state[old], "ChildRemoved", inst)
 		end
+
 		rec.parent = parent
 		if parent then
 			local p = state[parent]
 			p.children[#p.children + 1] = inst
+		end
+		reindexSubtree(moved, oldPaths)
+
+		if parent then
+			local p = state[parent]
 			fire(p, "ChildAdded", inst)
-			local ancestor = parent
-			while ancestor do
-				fire(state[ancestor], "DescendantAdded", inst)
-				ancestor = state[ancestor].parent
+			-- All nodes in the moved subtree become descendants of the new ancestors.
+			for _, descendant in ipairs(moved) do
+				local ancestor = parent
+				while ancestor do
+					fire(state[ancestor], "DescendantAdded", descendant)
+					ancestor = state[ancestor].parent
+				end
 			end
 			local waiting = p.waiters[rec.name]
 			if waiting then
@@ -137,7 +197,11 @@ function Instances.newSystem(types, enum, scheduler)
 				end
 			end
 		end
-		fire(rec, "AncestryChanged", inst, parent)
+		-- Ancestry changes propagate to descendants even though their direct Parent is unchanged.
+		for _, descendant in ipairs(moved) do
+			local descendantRec = state[descendant]
+			fire(descendantRec, "AncestryChanged", descendant, descendantRec.parent)
+		end
 	end
 
 	-- Property writes ------------------------------------------------------------
@@ -404,7 +468,21 @@ function Instances.newSystem(types, enum, scheduler)
 			setParent(self, value)
 		elseif key == "Name" then
 			assert(type(value) == "string", "Name must be a string")
-			rec.name = value
+			if rec.name ~= value then
+				local moved = collectSubtree(self)
+				local oldPaths = {}
+				for index, node in ipairs(moved) do
+					if inDataModel(node) then
+						oldPaths[index] = fullName(node)
+					end
+				end
+				rec.name = value
+				reindexSubtree(moved, oldPaths)
+					if rec.propertySignals.Name then
+						rec.propertySignals.Name:Fire()
+					end
+					fire(rec, "Changed", "Name")
+			end
 		elseif rec.def.props[key] ~= nil then
 			setProperty(self, key, value)
 		elseif key == "OnInvoke" then
