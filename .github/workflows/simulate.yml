@@ -80,7 +80,8 @@ jobs:
           fi
           "$compiler" src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau >/dev/null
           "$compiler" src/ReplicatedStorage/HaxballLab/MatchHudStatus/init.luau >/dev/null
-          echo "PASS: client and HUD module compile with Luau"
+          "$compiler" src/ReplicatedStorage/HaxballLab/SettingsPanel/init.luau >/dev/null
+          echo "PASS: client, HUD and settings UI modules compile with Luau"
 
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
