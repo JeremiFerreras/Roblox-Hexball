@@ -205,9 +205,60 @@ function Instances.newSystem(types, enum, scheduler)
 	end
 
 	-- Property writes ------------------------------------------------------------
+	-- Nil-default properties need an explicit contract: their default does not carry a
+	-- runtime type, so accepting arbitrary values here would silently weaken validation.
+	local NIL_PROPERTY_TYPES = {
+		["Workspace.CurrentCamera"] = "Camera",
+		["Camera.CameraSubject"] = "Instance",
+		["Camera.CFrame"] = "CFrame",
+		["BindableFunction.OnInvoke"] = "function",
+		["InputAction.Type"] = "Enum.InputActionType",
+		["InputBinding.KeyCode"] = "Enum.KeyCode",
+		["InputBinding.Up"] = "Enum.KeyCode",
+		["InputBinding.Down"] = "Enum.KeyCode",
+		["InputBinding.Left"] = "Enum.KeyCode",
+		["InputBinding.Right"] = "Enum.KeyCode",
+		["Players.LocalPlayer"] = "Player",
+		["Player.Character"] = "Model",
+		["PlayerGui.ScreenOrientation"] = "Enum.ScreenOrientation",
+		["PlayerGui.CurrentScreenOrientation"] = "Enum.ScreenOrientation",
+		["GuiService.SelectedObject"] = "GuiObject",
+		["Sound.SoundGroup"] = "SoundGroup",
+	}
+
+	local function checkNilDefault(rec, key, value)
+		if value == nil then
+			return
+		end
+		local expected = NIL_PROPERTY_TYPES[rec.class .. "." .. key]
+		assert(expected, string.format("simulator has no type contract for %s.%s", rec.class, key))
+		local got = typeOf(value)
+		if string.sub(expected, 1, 5) == "Enum." then
+			local enumName = string.sub(expected, 6)
+			if got ~= "EnumItem" or value.EnumType ~= enumName then
+				error(string.format("%s.%s expects %s, got %s", rec.class, key, expected, tostring(value)), 3)
+			end
+		elseif expected == "CFrame" or expected == "function" then
+			if got ~= expected then
+				error(string.format("invalid argument for %s.%s (%s expected, got %s)",
+					rec.class, key, expected, got), 3)
+			end
+		else
+			if got ~= "Instance" then
+				error(string.format("invalid argument for %s.%s (Instance expected, got %s)",
+					rec.class, key, got), 3)
+			end
+			local reference = state[value]
+			if expected ~= "Instance" and not reference.def.isa[expected] then
+				error(string.format("%s.%s expects %s, got %s", rec.class, key, expected, reference.class), 3)
+			end
+		end
+	end
+
 	local function check(rec, key, value)
 		local default = rec.def.props[key]
-		if default == NONE or value == nil and default == NONE then
+		if default == NONE then
+			checkNilDefault(rec, key, value)
 			return
 		end
 		local expected, got = typeOf(default), typeOf(value)
