@@ -64,7 +64,9 @@ function MatchSession.new(config)
 	-- is ignored and never touches the score, the rewards or the rules. The latest verdict is kept in
 	-- `session.lastGoalQuality`, and `hooks.goalQuality(verdict)` is called for each one (for the replay).
 	local goalQualityJudge = deps.MatchGoalQuality and deps.MatchGoalQuality.new(StadiumProfile2D) or nil
-	local botController = MatchBotAI.new(StadiumProfile2D)
+	-- Each bot keeps a stable temperament (frio, impulsivo, lider, sombra, metronomo, relampago):
+	-- same team plan, same physics, different ways of playing the same role.
+	local botController = MatchBotAI.new(StadiumProfile2D, { temperaments = true })
 	local botInputsBuffer = {}
 	local localMatch
 	local matchAudioEvents
