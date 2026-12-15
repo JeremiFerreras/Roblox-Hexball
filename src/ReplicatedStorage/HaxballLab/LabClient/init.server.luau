@@ -1179,7 +1179,7 @@ local function teamName(team)
     end
     return team == "red" and "ROJO" or "AZUL"
 end
-local updateTeamThemeLabels
+local matchHudStatus
 local hudPanel = Instance.new("Frame")
 hudPanel.Name = "ScorePanel"
 hudPanel.AnchorPoint = Vector2.new(0.5, 0)
@@ -1198,19 +1198,19 @@ end
 hudScale.Parent = hudPanel
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudScale)
 updateHudScale()
--- Gear beside Roblox's own chat icon (top-left, same height as the topbar buttons).
+-- Gear to the right of Roblox's topbar cluster (menu, chat, player list), same height.
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
-    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, guiInset.Y + top))
+    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(238, guiInset.Y + top))
     -- On a narrow (portrait) screen the scoreboard and timer fill the middle, so the gear goes to the right corner.
     local function placeGear()
         local width = matchHud.AbsoluteSize.X
         if width > 0 and width < 520 then
             gear.Position = UDim2.new(1, -52, 0, guiInset.Y + top)
         else
-            gear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+            gear.Position = UDim2.fromOffset(238, guiInset.Y + top)
         end
     end
     matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGear)
@@ -1475,7 +1475,17 @@ end
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
-    settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, guiInset.Y + top))
+    local lobbyGear = settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(236, guiInset.Y + top))
+    local function placeLobbyGear()
+        local width = lobbyGui.AbsoluteSize.X
+        if width > 0 and width < 520 then
+            lobbyGear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+        else
+            lobbyGear.Position = UDim2.fromOffset(236, guiInset.Y + top)
+        end
+    end
+    lobbyGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeLobbyGear)
+    placeLobbyGear()
 end
 -- Shop button of the intermission waiting room, above the cash label (Z also opens it on keyboards).
 if shopPanel then
@@ -1525,7 +1535,7 @@ local redScoreLabel = makeHudLabel("RedScore", teamName("red") .. "  0", UDim2.f
 local scoreDivider = makeHudLabel("ScoreDivider", ":", UDim2.fromOffset(161, 5), UDim2.fromOffset(28, 34), Color3.fromRGB(220, 226, 207), 21)
 local blueScoreLabel = makeHudLabel("BlueScore", "0  " .. teamName("blue"), UDim2.fromOffset(226, 5), UDim2.fromOffset(112, 34), currentTeamTheme == "blackWhite" and Color3.fromRGB(245, 247, 240) or Color3.fromRGB(143, 172, 210), 19)
 -- Thin team-colour bars at both ends of the scoreboard tie it to the pitch. Their colour is painted
--- from the scene palette (see updateTeamThemeLabels), so it always matches the discs and goals.
+-- from the scene palette (see MatchHudStatus:refreshTheme), so it always matches the discs and goals.
 local function makeTeamChip(name, x)
     local chip = Instance.new("Frame")
     chip.Name = name
@@ -1594,10 +1604,17 @@ local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
 -- Compact exit control beside Settings. L opens the same confirmation on keyboard.
 local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y - 44) / 2))
+-- PC: la fila de Roblox (menu, chat, lista) ocupa la izquierda de la barra
+-- superior; SALIR se coloca a la derecha de esa fila. En pantallas estrechas
+-- se queda a la izquierda, como hasta ahora.
+local function leaveRowX()
+    local width = matchHud.AbsoluteSize.X
+    return (width > 0 and width < 520) and 12 or 184
+end
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
-leaveButton.Position = UDim2.fromOffset(12, leaveTopInset)
-leaveButton.Size = UDim2.fromOffset(38, 34)
+leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset)
+leaveButton.Size = UDim2.fromOffset(44, 44)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
 leaveButton.BorderSizePixel = 0
@@ -1607,7 +1624,7 @@ leaveButton.Text = ""
 leaveButton.Visible = false
 leaveButton.ZIndex = 30
 leaveButton.Parent = matchHud
-Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(0, 9)
+Instance.new("UICorner", leaveButton).CornerRadius = UDim.new(1, 0)
 local leaveButtonStroke = Instance.new("UIStroke")
 leaveButtonStroke.Color = Color3.fromRGB(157, 181, 139)
 leaveButtonStroke.Transparency = 0.62
@@ -1616,8 +1633,8 @@ leaveButtonStroke.Parent = leaveButton
 
 local leaveKeycap = Instance.new("TextLabel")
 leaveKeycap.Name = "KeyHint"
-leaveKeycap.Position = UDim2.fromOffset(6, 6)
-leaveKeycap.Size = UDim2.fromOffset(22, 22)
+leaveKeycap.Position = UDim2.fromOffset(11, 4)
+leaveKeycap.Size = UDim2.fromOffset(22, 20)
 leaveKeycap.BackgroundColor3 = Color3.fromRGB(238, 232, 210)
 leaveKeycap.BorderSizePixel = 0
 leaveKeycap.Font = Enum.Font.GothamBlack
@@ -1630,21 +1647,21 @@ Instance.new("UICorner", leaveKeycap).CornerRadius = UDim.new(0, 6)
 
 local leaveButtonLabel = Instance.new("TextLabel")
 leaveButtonLabel.Name = "Label"
-leaveButtonLabel.Position = UDim2.fromOffset(34, 0)
-leaveButtonLabel.Size = UDim2.fromOffset(48, 34)
+leaveButtonLabel.Position = UDim2.new(0, 0, 0, 27)
+leaveButtonLabel.Size = UDim2.new(1, 0, 0, 12)
 leaveButtonLabel.BackgroundTransparency = 1
 leaveButtonLabel.Font = Enum.Font.GothamBold
 leaveButtonLabel.Text = "SALIR"
-leaveButtonLabel.TextSize = 10
+leaveButtonLabel.TextSize = 8
+leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
 leaveButtonLabel.TextColor3 = Color3.fromRGB(222, 231, 214)
 leaveButtonLabel.TextTransparency = 1
-leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
 leaveButtonLabel.ZIndex = 31
 leaveButtonLabel.Parent = leaveButton
 
 local leaveConfirm = Instance.new("CanvasGroup")
 leaveConfirm.Name = "LeaveMatchConfirm"
-leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 40)
+leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40)
 leaveConfirm.Size = UDim2.fromOffset(218, 86)
 leaveConfirm.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 leaveConfirm.BackgroundTransparency = 0.04
@@ -1735,7 +1752,7 @@ local function hideLeaveConfirmation(instant)
     end
     local close = animateUi(leaveConfirm, 0.16, {
         GroupTransparency = 1,
-        Position = UDim2.fromOffset(12, leaveTopInset + 45),
+        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45),
     }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     close.Completed:Once(function()
         if not leaveConfirmOpen then leaveConfirm.Visible = false end
@@ -1752,12 +1769,12 @@ local function openLeaveConfirmation()
     leaveConfirmStatus.Text = "Volverás al HUB."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
-    leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 45)
+    leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45)
     leaveConfirm.GroupTransparency = 1
     leaveConfirmScale.Scale = 0.96
     animateUi(leaveConfirm, 0.2, {
         GroupTransparency = 0,
-        Position = UDim2.fromOffset(12, leaveTopInset + 40),
+        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40),
     }, Enum.EasingStyle.Quint)
     animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
@@ -1766,8 +1783,8 @@ end
 local styleBadge = Instance.new("TextLabel")
 styleBadge.Name = "OwnPlayStyle"
 styleBadge.AnchorPoint = Vector2.new(0, 0)
-styleBadge.Position = UDim2.fromOffset(18, leaveTopInset + 42)
-styleBadge.Size = UDim2.fromOffset(28, 28)
+styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
+styleBadge.Size = UDim2.fromOffset(44, 44)
 styleBadge.BackgroundTransparency = 0.35
 styleBadge.BorderSizePixel = 0
 styleBadge.Font = Enum.Font.GothamBlack
@@ -1777,7 +1794,8 @@ styleBadge.TextTransparency = 0.12
 styleBadge.Visible = false
 styleBadge.ZIndex = 5
 styleBadge.Parent = matchHud
-Instance.new("UICorner", styleBadge).CornerRadius = UDim.new(0, 7)
+local styleBadgeCorner = Instance.new("UICorner", styleBadge)
+styleBadgeCorner.CornerRadius = UDim.new(1, 0)
 local function refreshStyleBadge()
     local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
     styleBadge.Text = ""
@@ -1811,14 +1829,66 @@ local function clearLeaveControl()
     leaveAcceptButton.Text = "SALIR"
 end
 
+local function layoutMatchHudControls()
+    local width = matchHud.AbsoluteSize.X
+    local narrow = width > 0 and width < 520
+    local x = leaveRowX()
+
+    -- Desktop: three equal 44px controls with 10px gutters, all on one baseline.
+    -- Narrow screens retain the previous split layout: leave/style left, gear right.
+    if narrow then
+        leaveButton.Size = UDim2.fromOffset(38, 34)
+        leaveKeycap.Position = UDim2.fromOffset(6, 6)
+        leaveKeycap.Size = UDim2.fromOffset(22, 22)
+        leaveButtonLabel.Position = UDim2.fromOffset(34, 0)
+        leaveButtonLabel.Size = UDim2.fromOffset(48, 34)
+        leaveButtonLabel.TextSize = 10
+        leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
+        leaveButtonLabel.TextTransparency = 1
+        leaveButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 9)
+        styleBadge.Size = UDim2.fromOffset(28, 28)
+        styleBadge.Position = UDim2.fromOffset(x + 6, leaveTopInset + 42)
+        styleBadgeCorner.CornerRadius = UDim.new(0, 7)
+    else
+        leaveButton.Size = UDim2.fromOffset(44, 44)
+        leaveKeycap.Position = UDim2.fromOffset(11, 4)
+        leaveKeycap.Size = UDim2.fromOffset(22, 20)
+        leaveButtonLabel.Position = UDim2.new(0, 0, 0, 27)
+        leaveButtonLabel.Size = UDim2.new(1, 0, 0, 12)
+        leaveButtonLabel.TextSize = 8
+        leaveButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
+        leaveButtonLabel.TextTransparency = 0.12
+        leaveButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+        styleBadge.Size = UDim2.fromOffset(44, 44)
+        styleBadge.Position = UDim2.fromOffset(292, leaveTopInset)
+        styleBadgeCorner.CornerRadius = UDim.new(1, 0)
+    end
+
+    leaveButton.Position = UDim2.fromOffset(x, leaveTopInset)
+    if leaveConfirm.Visible then
+        leaveConfirm.Position = UDim2.fromOffset(x, leaveTopInset + 40)
+    end
+end
+layoutMatchHudControls()
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutMatchHudControls)
 leaveButton.Activated:Connect(openLeaveConfirmation)
 leaveButton.MouseEnter:Connect(function()
-    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
-    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    if matchHud.AbsoluteSize.X > 0 and matchHud.AbsoluteSize.X < 520 then
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    else
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(46, 46) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+    end
 end)
 leaveButton.MouseLeave:Connect(function()
-    animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
-    animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    if matchHud.AbsoluteSize.X > 0 and matchHud.AbsoluteSize.X < 520 then
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(38, 34) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    else
+        animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(44, 44) }, Enum.EasingStyle.Quint)
+        animateUi(leaveButtonLabel, 0.14, { TextTransparency = 0.12 }, Enum.EasingStyle.Quint)
+    end
 end)
 leaveCancelButton.Activated:Connect(function()
     if not leaveRequestPending then hideLeaveConfirmation(false) end
@@ -2092,8 +2162,8 @@ local function applyTeamTheme()
     if stadiumRenderer and stadiumRenderer.refreshTeamTheme then
         stadiumRenderer:refreshTeamTheme()
     end
-    if updateTeamThemeLabels then
-        updateTeamThemeLabels()
+    if matchHudStatus then
+        matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
     end
 end
 applyTeamTheme()
@@ -2104,8 +2174,8 @@ applyMapTheme = function()
     if stadiumRenderer and stadiumRenderer.refreshMapTheme then
         stadiumRenderer:refreshMapTheme()
     end
-    if updateTeamThemeLabels then
-        updateTeamThemeLabels()
+    if matchHudStatus then
+        matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
     end
 end
 applyMapTheme() -- also paints a map announced before the scene existed
@@ -2626,10 +2696,24 @@ function replay.update(dt, now)
     end
     return nil
 end
-local shownRed, shownBlue = nil, nil
-local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
-local shownDetail = nil
-local shownTheme = nil
+-- HUD status and score state live in their own ModuleScript. Keeping these caches out of
+-- this already large client chunk avoids Luau's 200-local limit without changing match logic.
+matchHudStatus = require(lab:WaitForChild("MatchHudStatus")).new({
+    redScoreLabel = redScoreLabel,
+    blueScoreLabel = blueScoreLabel,
+    redTeamChip = redTeamChip,
+    blueTeamChip = blueTeamChip,
+    clockPill = clockPill,
+    clockLabel = clockLabel,
+    statusLabel = statusLabel,
+    teamName = teamName,
+    colorFromRGB = Color3.fromRGB,
+    matchTiming = MatchTiming,
+    timingConfig = MATCH_TIMING,
+    clockStyle = CLOCK_STYLE,
+})
+matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
+
 -- Reuse render payloads and actor records. The renderer consumes them synchronously and never
 -- retains them, so this removes per-frame garbage without changing the presented state.
 local playerActors = {}
@@ -2648,75 +2732,6 @@ local debugLineRecords = {
     { color = { 255, 110, 90 } },
 }
 local zeroFocus = { x = 0, y = 0 }
-updateTeamThemeLabels = function()
-    redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
-    blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
-    if currentTeamTheme == "blackWhite" then
-        -- Keep the black side legible on the dark scoreboard while retaining its identity.
-        redScoreLabel.TextColor3 = Color3.fromRGB(198, 205, 197)
-        blueScoreLabel.TextColor3 = Color3.fromRGB(245, 247, 240)
-    else
-        redScoreLabel.TextColor3 = Color3.fromRGB(213, 139, 128)
-        blueScoreLabel.TextColor3 = Color3.fromRGB(143, 172, 210)
-    end
-    local redRgb, blueRgb = stadiumScene.palette.red, stadiumScene.palette.blue
-    redTeamChip.BackgroundColor3 = Color3.fromRGB(redRgb[1], redRgb[2], redRgb[3])
-    blueTeamChip.BackgroundColor3 = Color3.fromRGB(blueRgb[1], blueRgb[2], blueRgb[3])
-end
-updateTeamThemeLabels()
-local function matchStatusText(phase, team, seconds, detail)
-	local name = team and teamName(team)
-	if phase == "finished" then
-		if not name then
-			return "FINAL · EMPATE"
-		end
-		return "FINAL · GANA " .. name .. (detail == "mercy" and " POR GOLEADA" or "")
-	elseif phase == "goalPause" then
-		return name and ("¡GOL DEL " .. name .. "!") or "¡GOL!"
-	elseif phase == "kickoff" then
-		return string.format("SAQUE %s EN %d", name or "-", seconds)
-	end
-	if detail == "overtime" then
-		return "GOL DE ORO · EL PRIMERO GANA"
-	end
-	return name and ("SACA " .. name) or "EN JUEGO"
-end
-local clockSecond, clockPhase, clockTied, clockOvertime = nil, nil, nil, false
--- Rewritten only when something visible changes, not on every rendered frame.
-local function updateStatus(s)
-	local phase = s.matchPhase
-	local team = s.kickoffTeam
-	if phase == "finished" then
-		team = s.winner
-	elseif phase == "goalPause" then
-		team = s.lastGoal and s.lastGoal.team
-	end
-	local seconds = phase == "kickoff" and math.ceil(s.pauseTicksRemaining / 60) or 0
-	local elapsed = s.elapsedMatchTicks or 0
-	-- The clock only changes with the whole second, the phase or a tie being made or broken.
-	local second, tied = elapsed // 60, s.score.red == s.score.blue
-	if second ~= clockSecond or phase ~= clockPhase or tied ~= clockTied then
-		clockSecond, clockPhase, clockTied = second, phase, tied
-		local clock = MatchTiming.clock(elapsed, phase, s.score, MATCH_TIMING)
-		clockOvertime = clock.overtime
-		local style = CLOCK_STYLE[clock.mode]
-		clockPill.BackgroundColor3 = style.fill
-		clockLabel.TextColor3 = style.text
-		clockLabel.Text = clock.suffix ~= "" and string.format('%s <font size="14" color="%s">%s</font>', clock.main, style.soft, clock.suffix) or clock.main
-	end
-	-- A finished match ended by the mercy rule if time was still left on the clock.
-	local detail = nil
-	if phase == "finished" and elapsed < MATCH_TIMING.timeLimitTicks then
-		detail = "mercy"
-	elseif phase ~= "finished" and clockOvertime then
-		detail = "overtime"
-	end
-	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail or currentTeamTheme ~= shownTheme then
-		shownPhase, shownTeam, shownSeconds, shownDetail, shownTheme = phase, team, seconds, detail, currentTeamTheme
-		matchStatus = matchStatusText(phase, team, seconds, detail)
-		statusLabel.Text = matchStatus
-	end
-end
 
 -- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
@@ -2881,7 +2896,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	local lead = math.min(inputLead, pred.maxLead)
 	local estimatedTick = presentation:estimatedTick(now)
 	model:setTiming(estimatedTick and presentation.offset or nil, inputLead)
-	local actor, ball = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
+	local actor, ball, remotePoses = model:advance((estimatedTick or latest.tick) + lead * 60, NetCodec.mask(move.X, move.Y, kick))
 	if not actor then
 		gate:reset()
 		pred.weight = 0
@@ -2892,7 +2907,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	-- What the shared timeline shows around the disc: the ball and every other occupied disc.
 	local others, count = pred.others, 0
 	for slot, disc in ipairs(latest.players) do
-		local pose = poses.players[slot]
+		local pose = (remotePoses and remotePoses[slot]) or poses.players[slot]
 		if slot ~= ownSlot and disc.ownerUserId ~= nil and pose then
 			count += 1
 			local entry = others[count]
@@ -2916,12 +2931,14 @@ pred.draw = function(now, dt, move, kick, poses)
 	-- second), so a state older than 0.2 s counts as an unusable forecast: the disc returns to the shared timeline.
 	local errorUnits = model.correction
 	if now - lastAuthorityAt > 0.2 then
+		-- A stale authority stream invalidates every forecast, not just our own disc.
 		errorUnits = math.huge
+		remotePoses = nil
 	end
 	local x, y, weight =
 		gate:resolve(drawn.x, drawn.y, own.x, own.y, ownDisc.radius or 15, others, count, errorUnits, dt)
 	pred.weight = weight
-	return x, y
+	return x, y, remotePoses
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -3057,12 +3074,12 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local poses, status = presentation:sample(now)
-	local ownX, ownY
+	local ownX, ownY, predictedRemotePoses
 	if replayPoses then
 		poses = replayPoses
 		pred.gate:reset()
 	elseif ownSlot then
-		ownX, ownY = pred.draw(now, dt, move, kick, poses)
+		ownX, ownY, predictedRemotePoses = pred.draw(now, dt, move, kick, poses)
 	end
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
@@ -3111,7 +3128,7 @@ RunService.RenderStepped:Connect(function(dt)
 				or latest.crowdMode and slot <= 3
 			local occupied = disc.ownerUserId ~= nil or regressionActor == true
 			if occupied then
-				local remotePose = poses.players[slot] or disc
+				local remotePose = (predictedRemotePoses and predictedRemotePoses[slot]) or poses.players[slot] or disc
 				local px, py = remotePose.x, remotePose.y
 				if ownX and slot == ownSlot then
 					px, py = ownX, ownY
@@ -3218,15 +3235,7 @@ RunService.RenderStepped:Connect(function(dt)
             lab:SetAttribute("ClientBootReady", true)
         end
     end
-	updateStatus(latest)
-	if latest.score.red ~= shownRed then
-		shownRed = latest.score.red
-		redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed)
-	end
-	if latest.score.blue ~= shownBlue then
-		shownBlue = latest.score.blue
-		blueScoreLabel.Text = string.format("%d  %s", shownBlue, teamName("blue"))
-	end
+	matchHudStatus:update(latest, currentTeamTheme)
 
 	-- The diagnostics text is expensive to build; skip it entirely unless it is visible.
 	if diagnostics and latest.metrics then
@@ -3298,7 +3307,7 @@ RunService.RenderStepped:Connect(function(dt)
 				m.maxCollisionSubsteps,
 				m.regressionRan and string.format("%d/%d", m.regressionPassed, m.regressionTotal) or "pendiente"
 			)
-		local matchLine = string.format("Score %s %d - %d %s | %s", teamName("red"), latest.score.red, latest.score.blue, teamName("blue"), matchStatus)
+		local matchLine = string.format("Score %s %d - %d %s | %s", teamName("red"), latest.score.red, latest.score.blue, teamName("blue"), matchHudStatus:getStatus())
 		diagnostics.label.Text = string.format(
 			"Simple Soccer | WASD move | X kick\nTick: %d | t=%.2f s | %s\n%s\nKicks: %d attempts / %d accepted (last %d)\nP1: (%.2f, %.2f) speed %.2f\n%s\n%s\n%s\n%s\n%s | samples %d",
 			latest.tick,

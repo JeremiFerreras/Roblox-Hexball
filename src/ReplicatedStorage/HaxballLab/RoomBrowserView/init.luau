@@ -9,6 +9,7 @@
 --   onPlay(roomId), onWatch(roomId), onCreate(), onBack(), onPrivate()
 -- The page starts hidden (Visible = false); the menu shows it behind "Jugar".
 local TweenService = game:GetService("TweenService")
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 
 local RoomBrowserView = {}
 RoomBrowserView.__index = RoomBrowserView
@@ -23,6 +24,9 @@ local function create(className, parent, properties)
 		object.Selectable = true
 	end
 	object.Parent = parent
+	if object:IsA("GuiButton") then
+		UiFeedback.bindButton(object)
+	end
 	return object
 end
 

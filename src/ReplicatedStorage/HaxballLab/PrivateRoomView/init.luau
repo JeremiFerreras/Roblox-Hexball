@@ -4,6 +4,7 @@
 -- options: parent, palette, onCreate(friendsOnly, password), onJoin(code, password), onBack()
 -- The page starts hidden.
 local view = require(script.Parent:WaitForChild("RoomBrowserView"))
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local Kit = view.Kit
 local create, round, outline, text, button = Kit.create, Kit.round, Kit.outline, Kit.text, Kit.button
 
@@ -134,7 +135,11 @@ function PrivateRoomView:prefill(code)
 end
 
 function PrivateRoomView:setVisible(visible)
-	self.page.Visible = visible == true
+	local shouldShow = visible == true
+	if self.page.Visible ~= shouldShow then
+		self.page.Visible = shouldShow
+		UiFeedback.play(shouldShow and "panelOpen" or "panelClose")
+	end
 end
 
 function PrivateRoomView:render(model)
