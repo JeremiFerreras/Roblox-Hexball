@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
 
 local SettingsPanel = {}
@@ -32,6 +33,9 @@ local function create(className, parent, properties)
 	end
 	if (object:IsA("GuiButton") or object:IsA("TextBox")) and properties.Selectable == nil then
 		object.Selectable = true
+	end
+	if object:IsA("GuiButton") then
+		UiFeedback.bind(object, "select")
 	end
 	object.Parent = parent
 	return object
@@ -190,6 +194,7 @@ function SettingsPanel:menuButton(parent, x, y, width, height)
 		ZIndex = 3,
 	})
 	round(button, 12)
+	UiFeedback.bind(button, "open")
 	create("UIStroke", button, {
 		Color = Palette.line,
 		Transparency = 0.7,
@@ -229,6 +234,7 @@ function SettingsPanel:gameButton(parent, position)
 		ZIndex = 5,
 	})
 	round(button)
+	UiFeedback.bind(button, "open")
 	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(25, 27, 29))
 	gear.Position = UDim2.fromScale(0.5, 0.5)
 	gear.Size = UDim2.fromScale(1, 0.52)
