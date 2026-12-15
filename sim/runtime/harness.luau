@@ -199,7 +199,7 @@ function Harness:hook(world, name, module)
 		module.advance = function(prediction, targetTick, mask)
 			local before = prediction.world and prediction.world.tick or 0
 			local started = os.clock()
-			local actor, ball = advance(prediction, targetTick, mask)
+			local actor, ball, remotePoses = advance(prediction, targetTick, mask)
 			local pred = world.pred
 			if prediction.tickOffset ~= nil then
 				pred.costs[#pred.costs + 1] = (os.clock() - started) * 1e6
@@ -212,7 +212,7 @@ function Harness:hook(world, name, module)
 			else
 				pred.last = nil
 			end
-			return actor, ball
+			return actor, ball, remotePoses
 		end
 		local restore = module.restore
 		module.restore = function(prediction, ...)
