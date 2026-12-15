@@ -1179,7 +1179,7 @@ local function teamName(team)
     end
     return team == "red" and "ROJO" or "AZUL"
 end
-local updateTeamThemeLabels
+local matchHudStatus
 local hudPanel = Instance.new("Frame")
 hudPanel.Name = "ScorePanel"
 hudPanel.AnchorPoint = Vector2.new(0.5, 0)
@@ -2162,8 +2162,8 @@ local function applyTeamTheme()
     if stadiumRenderer and stadiumRenderer.refreshTeamTheme then
         stadiumRenderer:refreshTeamTheme()
     end
-    if updateTeamThemeLabels then
-        updateTeamThemeLabels()
+    if matchHudStatus then
+        matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
     end
 end
 applyTeamTheme()
@@ -2174,8 +2174,8 @@ applyMapTheme = function()
     if stadiumRenderer and stadiumRenderer.refreshMapTheme then
         stadiumRenderer:refreshMapTheme()
     end
-    if updateTeamThemeLabels then
-        updateTeamThemeLabels()
+    if matchHudStatus then
+        matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
     end
 end
 applyMapTheme() -- also paints a map announced before the scene existed
@@ -2696,10 +2696,23 @@ function replay.update(dt, now)
     end
     return nil
 end
-local shownRed, shownBlue = nil, nil
-local shownPhase, shownTeam, shownSeconds, matchStatus = nil, nil, nil, ""
-local shownDetail = nil
-local shownTheme = nil
+-- HUD status and score state live in their own ModuleScript. Keeping these caches out of
+-- this already large client chunk avoids Luau's 200-local limit without changing match logic.
+matchHudStatus = require(lab:WaitForChild("MatchHudStatus")).new({
+    redScoreLabel = redScoreLabel,
+    blueScoreLabel = blueScoreLabel,
+    redTeamChip = redTeamChip,
+    blueTeamChip = blueTeamChip,
+    clockPill = clockPill,
+    clockLabel = clockLabel,
+    statusLabel = statusLabel,
+    teamName = teamName,
+    matchTiming = MatchTiming,
+    timingConfig = MATCH_TIMING,
+    clockStyle = CLOCK_STYLE,
+})
+matchHudStatus:refreshTheme(currentTeamTheme, stadiumScene.palette)
+
 -- Reuse render payloads and actor records. The renderer consumes them synchronously and never
 -- retains them, so this removes per-frame garbage without changing the presented state.
 local playerActors = {}
@@ -2718,75 +2731,6 @@ local debugLineRecords = {
     { color = { 255, 110, 90 } },
 }
 local zeroFocus = { x = 0, y = 0 }
-updateTeamThemeLabels = function()
-    redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed or 0)
-    blueScoreLabel.Text = string.format("%d  %s", shownBlue or 0, teamName("blue"))
-    if currentTeamTheme == "blackWhite" then
-        -- Keep the black side legible on the dark scoreboard while retaining its identity.
-        redScoreLabel.TextColor3 = Color3.fromRGB(198, 205, 197)
-        blueScoreLabel.TextColor3 = Color3.fromRGB(245, 247, 240)
-    else
-        redScoreLabel.TextColor3 = Color3.fromRGB(213, 139, 128)
-        blueScoreLabel.TextColor3 = Color3.fromRGB(143, 172, 210)
-    end
-    local redRgb, blueRgb = stadiumScene.palette.red, stadiumScene.palette.blue
-    redTeamChip.BackgroundColor3 = Color3.fromRGB(redRgb[1], redRgb[2], redRgb[3])
-    blueTeamChip.BackgroundColor3 = Color3.fromRGB(blueRgb[1], blueRgb[2], blueRgb[3])
-end
-updateTeamThemeLabels()
-local function matchStatusText(phase, team, seconds, detail)
-	local name = team and teamName(team)
-	if phase == "finished" then
-		if not name then
-			return "FINAL · EMPATE"
-		end
-		return "FINAL · GANA " .. name .. (detail == "mercy" and " POR GOLEADA" or "")
-	elseif phase == "goalPause" then
-		return name and ("¡GOL DEL " .. name .. "!") or "¡GOL!"
-	elseif phase == "kickoff" then
-		return string.format("SAQUE %s EN %d", name or "-", seconds)
-	end
-	if detail == "overtime" then
-		return "GOL DE ORO · EL PRIMERO GANA"
-	end
-	return name and ("SACA " .. name) or "EN JUEGO"
-end
-local clockSecond, clockPhase, clockTied, clockOvertime = nil, nil, nil, false
--- Rewritten only when something visible changes, not on every rendered frame.
-local function updateStatus(s)
-	local phase = s.matchPhase
-	local team = s.kickoffTeam
-	if phase == "finished" then
-		team = s.winner
-	elseif phase == "goalPause" then
-		team = s.lastGoal and s.lastGoal.team
-	end
-	local seconds = phase == "kickoff" and math.ceil(s.pauseTicksRemaining / 60) or 0
-	local elapsed = s.elapsedMatchTicks or 0
-	-- The clock only changes with the whole second, the phase or a tie being made or broken.
-	local second, tied = elapsed // 60, s.score.red == s.score.blue
-	if second ~= clockSecond or phase ~= clockPhase or tied ~= clockTied then
-		clockSecond, clockPhase, clockTied = second, phase, tied
-		local clock = MatchTiming.clock(elapsed, phase, s.score, MATCH_TIMING)
-		clockOvertime = clock.overtime
-		local style = CLOCK_STYLE[clock.mode]
-		clockPill.BackgroundColor3 = style.fill
-		clockLabel.TextColor3 = style.text
-		clockLabel.Text = clock.suffix ~= "" and string.format('%s <font size="14" color="%s">%s</font>', clock.main, style.soft, clock.suffix) or clock.main
-	end
-	-- A finished match ended by the mercy rule if time was still left on the clock.
-	local detail = nil
-	if phase == "finished" and elapsed < MATCH_TIMING.timeLimitTicks then
-		detail = "mercy"
-	elseif phase ~= "finished" and clockOvertime then
-		detail = "overtime"
-	end
-	if phase ~= shownPhase or team ~= shownTeam or seconds ~= shownSeconds or detail ~= shownDetail or currentTeamTheme ~= shownTheme then
-		shownPhase, shownTeam, shownSeconds, shownDetail, shownTheme = phase, team, seconds, detail, currentTeamTheme
-		matchStatus = matchStatusText(phase, team, seconds, detail)
-		statusLabel.Text = matchStatus
-	end
-end
 
 -- The match is over: the server took us out of it. Drop the match view and go back to the lobby.
 -- Forgets everything about the match on screen; the next state received starts from scratch.
@@ -3290,15 +3234,7 @@ RunService.RenderStepped:Connect(function(dt)
             lab:SetAttribute("ClientBootReady", true)
         end
     end
-	updateStatus(latest)
-	if latest.score.red ~= shownRed then
-		shownRed = latest.score.red
-		redScoreLabel.Text = string.format("%s  %d", teamName("red"), shownRed)
-	end
-	if latest.score.blue ~= shownBlue then
-		shownBlue = latest.score.blue
-		blueScoreLabel.Text = string.format("%d  %s", shownBlue, teamName("blue"))
-	end
+	matchHudStatus:update(latest, currentTeamTheme)
 
 	-- The diagnostics text is expensive to build; skip it entirely unless it is visible.
 	if diagnostics and latest.metrics then
@@ -3370,7 +3306,7 @@ RunService.RenderStepped:Connect(function(dt)
 				m.maxCollisionSubsteps,
 				m.regressionRan and string.format("%d/%d", m.regressionPassed, m.regressionTotal) or "pendiente"
 			)
-		local matchLine = string.format("Score %s %d - %d %s | %s", teamName("red"), latest.score.red, latest.score.blue, teamName("blue"), matchStatus)
+		local matchLine = string.format("Score %s %d - %d %s | %s", teamName("red"), latest.score.red, latest.score.blue, teamName("blue"), matchHudStatus:getStatus())
 		diagnostics.label.Text = string.format(
 			"Simple Soccer | WASD move | X kick\nTick: %d | t=%.2f s | %s\n%s\nKicks: %d attempts / %d accepted (last %d)\nP1: (%.2f, %.2f) speed %.2f\n%s\n%s\n%s\n%s\n%s | samples %d",
 			latest.tick,
