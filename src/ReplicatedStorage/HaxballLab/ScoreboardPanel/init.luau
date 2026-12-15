@@ -180,6 +180,15 @@ function ScoreboardPanel:_input(input, processed, down)
 	if input.KeyCode == nil or input.UserInputType == nil then
 		return
 	end
+	-- A release always forgets its key, even if the binding changed while it was held (rebinding in Ajustes),
+	-- so the panel can never be left open by a key that no longer belongs to it.
+	if not down and self.held[input.KeyCode.Name] then
+		self.held[input.KeyCode.Name] = nil
+		if next(self.held) == nil then
+			self:hide()
+		end
+		return
+	end
 	local bindings = self.options.bindings()
 	if not ScoreboardPanel.matches(bindings, input.KeyCode.Name, input.UserInputType.Name) then
 		return

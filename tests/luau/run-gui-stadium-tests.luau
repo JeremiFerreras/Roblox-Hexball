@@ -1405,29 +1405,20 @@ do
 end
 
 do
-	-- Aim arc: the heading comes from the disc's own movement.
-	local token = {}
-	local hx, hy = Renderer.updateHeading(token, 0, 0)
-	check("heading: unknown before the disc moves", hx == nil and hy == nil)
-	hx, hy = Renderer.updateHeading(token, 0, 0)
-	check("heading: standing still stays unknown", hx == nil)
-	hx, hy = Renderer.updateHeading(token, 3, 0)
-	check("heading: first step points the way it moved", math.abs(hx - 1) < 1e-9 and math.abs(hy) < 1e-9)
-	local sx, sy = Renderer.updateHeading(token, 3, 0)
-	check("heading: stopping keeps the last heading", sx == 1 and sy == 0)
-	local ux, uy = Renderer.updateHeading(token, 3, 3)
-	local length = math.sqrt(ux * ux + uy * uy)
-	check("heading: turning eases towards the new direction without flipping", uy > 0 and ux > 0 and ux < 1 and math.abs(length - 1) < 1e-9)
-	for _ = 1, 12 do
-		ux, uy = Renderer.updateHeading(token, token.lastX, token.lastY + 3)
-	end
-	check("heading: keeps turning until it matches", uy > 0.99)
-	local tx, ty = Renderer.updateHeading(token, 400, 200)
-	check("heading: a teleport forgets the old direction", tx == nil and ty == nil and token.headingX == nil)
-	local jitter = {}
-	Renderer.updateHeading(jitter, 0, 0)
-	Renderer.updateHeading(jitter, 0.05, 0)
-	check("heading: sub-pixel jitter is ignored", jitter.headingX == nil)
+	-- Aim arc: it only exists while the ball is within reach and points from your disc to the ball, which is
+	-- the direction the physics kicks in.
+	local dx, dy, state = Renderer.kickAim(0, 0, 15, 27, 0, 10) -- gap 2: inside the kick range
+	check("kick aim: the ball in range gives the disc-to-ball direction", dx == 1 and dy == 0 and state == "ready")
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 0, -35, 10) -- gap 10: about to be in range
+	check("kick aim: a ball almost in range lights the arc softly", dx == 0 and dy == -1 and state == "near")
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 200, 0, 10)
+	check("kick aim: a far ball shows nothing", dx == nil and dy == nil and state == nil)
+	dx, dy = Renderer.kickAim(10, 10, 15, 10, 10, 10)
+	check("kick aim: a ball exactly on the disc has no direction", dx == nil)
+	dx, dy, state = Renderer.kickAim(0, 0, 15, 18, 18, 10)
+	check("kick aim: the direction is a unit vector", state == "ready" and math.abs(dx * dx + dy * dy - 1) < 1e-9)
+	check("kick aim: the range matches the physics extra reach", Renderer.kickAim(0, 0, 15, 15 + 10 + 3.9, 0, 10) == 1
+		and select(3, Renderer.kickAim(0, 0, 15, 15 + 10 + 4.1, 0, 10)) == "near")
 end
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))
