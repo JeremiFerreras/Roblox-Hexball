@@ -75,8 +75,8 @@ def main():
     for name in chosen:
         print("== %s" % name, flush=True)
         log, status, seconds = run_scenario(name, work, shlex.split(args.luau), args.timeout)
-        result = report.parse(name, log, None if args.no_render else render.Media(out))
-        result["status"], result["wall"] = status, seconds
+        result = report.parse(name, log, None if args.no_render else render.Media(out), status=status)
+        result["wall"] = seconds
         if status != 0 or not result["done"]:
             tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
             result["crash"] = "\n".join(line[:300] for line in tail if not line.startswith("@@FRAME"))
