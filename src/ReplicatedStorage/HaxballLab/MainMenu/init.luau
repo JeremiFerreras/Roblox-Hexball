@@ -3,7 +3,6 @@
 -- Presentation only. The server still decides whether a slot is available.
 local Players = game:GetService("Players")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
-local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -91,9 +90,6 @@ local function create(className, parent, properties)
 	end
 	if object:IsA("GuiButton") and properties.Selectable == nil then
 		object.Selectable = true
-	end
-	if object:IsA("GuiButton") then
-		UiFeedback.bind(object, "tap")
 	end
 	object.Parent = parent
 	return object
