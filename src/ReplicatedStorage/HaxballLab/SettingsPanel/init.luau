@@ -7,6 +7,7 @@ local GuiService = game:GetService("GuiService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 
 local SettingsPanel = {}
 SettingsPanel.__index = SettingsPanel
@@ -34,6 +35,9 @@ local function create(className, parent, properties)
 		object.Selectable = true
 	end
 	object.Parent = parent
+	if object:IsA("GuiButton") then
+		UiFeedback.bindButton(object)
+	end
 	return object
 end
 local activeTweens = setmetatable({}, { __mode = "k" })
@@ -327,6 +331,7 @@ local function makeSlider(self, parent, id, label, order, custom)
 			dragging = false
 			self.scroll.ScrollingEnabled = true
 			tween(knobScale, 0.12, { Scale = 1 })
+			UiFeedback.play("release")
 		end
 	end))
 	-- A selected slider can be adjusted in small steps from a controller without dragging.
@@ -1133,6 +1138,7 @@ function SettingsPanel:open()
 		end
 	end
 	self.isOpen = true
+	UiFeedback.play("panelOpen")
 	self.token += 1
 	self.gui.Enabled = true
 	self:_layout()
@@ -1151,6 +1157,7 @@ function SettingsPanel:close()
 	end
 	self:_stopCapture()
 	self.isOpen = false
+	UiFeedback.play("panelClose")
 	self.token += 1
 	local mine = self.token
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })
