@@ -1198,19 +1198,19 @@ end
 hudScale.Parent = hudPanel
 matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudScale)
 updateHudScale()
--- Gear beside Roblox's own chat icon (top-left, same height as the topbar buttons).
+-- Gear to the right of Roblox's topbar cluster (menu, chat, player list), same height.
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
     -- These ScreenGuis start at -GetGuiInset(). Add it back so the gear stays on-screen.
-    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(112, guiInset.Y + top))
+    local gear = settingsPanel:gameButton(matchHud, UDim2.fromOffset(236, guiInset.Y + top))
     -- On a narrow (portrait) screen the scoreboard and timer fill the middle, so the gear goes to the right corner.
     local function placeGear()
         local width = matchHud.AbsoluteSize.X
         if width > 0 and width < 520 then
             gear.Position = UDim2.new(1, -52, 0, guiInset.Y + top)
         else
-            gear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+            gear.Position = UDim2.fromOffset(236, guiInset.Y + top)
         end
     end
     matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGear)
@@ -1475,7 +1475,17 @@ end
 do
     local guiInset = game:GetService("GuiService"):GetGuiInset()
     local top = math.max(4, math.floor((guiInset.Y - 44) / 2))
-    settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(112, guiInset.Y + top))
+    local lobbyGear = settingsPanel:gameButton(lobbyGui, UDim2.fromOffset(236, guiInset.Y + top))
+    local function placeLobbyGear()
+        local width = lobbyGui.AbsoluteSize.X
+        if width > 0 and width < 520 then
+            lobbyGear.Position = UDim2.fromOffset(112, guiInset.Y + top)
+        else
+            lobbyGear.Position = UDim2.fromOffset(236, guiInset.Y + top)
+        end
+    end
+    lobbyGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeLobbyGear)
+    placeLobbyGear()
 end
 -- Shop button of the intermission waiting room, above the cash label (Z also opens it on keyboards).
 if shopPanel then
@@ -1594,9 +1604,16 @@ local MATCH_TIMING = MatchTiming.config(StadiumProfile2D.MatchRules)
 local statusLabel = makeHudLabel("MatchStatus", "PREPARANDO PARTIDA", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 19), Color3.fromRGB(196, 211, 181), 11, Enum.Font.GothamMedium)
 -- Compact exit control beside Settings. L opens the same confirmation on keyboard.
 local leaveTopInset = awardGuiInset.Y + math.max(4, math.floor((awardGuiInset.Y - 44) / 2))
+-- PC: la fila de Roblox (menu, chat, lista) ocupa la izquierda de la barra
+-- superior; SALIR se coloca a la derecha de esa fila. En pantallas estrechas
+-- se queda a la izquierda, como hasta ahora.
+local function leaveRowX()
+    local width = matchHud.AbsoluteSize.X
+    return (width > 0 and width < 520) and 12 or 184
+end
 local leaveButton = Instance.new("TextButton")
 leaveButton.Name = "LeaveMatchButton"
-leaveButton.Position = UDim2.fromOffset(12, leaveTopInset)
+leaveButton.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset)
 leaveButton.Size = UDim2.fromOffset(38, 34)
 leaveButton.BackgroundColor3 = Color3.fromRGB(35, 55, 41)
 leaveButton.BackgroundTransparency = 0.1
@@ -1644,7 +1661,7 @@ leaveButtonLabel.Parent = leaveButton
 
 local leaveConfirm = Instance.new("CanvasGroup")
 leaveConfirm.Name = "LeaveMatchConfirm"
-leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 40)
+leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40)
 leaveConfirm.Size = UDim2.fromOffset(218, 86)
 leaveConfirm.BackgroundColor3 = Color3.fromRGB(27, 43, 33)
 leaveConfirm.BackgroundTransparency = 0.04
@@ -1735,7 +1752,7 @@ local function hideLeaveConfirmation(instant)
     end
     local close = animateUi(leaveConfirm, 0.16, {
         GroupTransparency = 1,
-        Position = UDim2.fromOffset(12, leaveTopInset + 45),
+        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45),
     }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     close.Completed:Once(function()
         if not leaveConfirmOpen then leaveConfirm.Visible = false end
@@ -1752,12 +1769,12 @@ local function openLeaveConfirmation()
     leaveConfirmStatus.Text = "Volverás al HUB."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
-    leaveConfirm.Position = UDim2.fromOffset(12, leaveTopInset + 45)
+    leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 45)
     leaveConfirm.GroupTransparency = 1
     leaveConfirmScale.Scale = 0.96
     animateUi(leaveConfirm, 0.2, {
         GroupTransparency = 0,
-        Position = UDim2.fromOffset(12, leaveTopInset + 40),
+        Position = UDim2.fromOffset(leaveRowX(), leaveTopInset + 40),
     }, Enum.EasingStyle.Quint)
     animateUi(leaveConfirmScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint)
 end
@@ -1766,7 +1783,7 @@ end
 local styleBadge = Instance.new("TextLabel")
 styleBadge.Name = "OwnPlayStyle"
 styleBadge.AnchorPoint = Vector2.new(0, 0)
-styleBadge.Position = UDim2.fromOffset(18, leaveTopInset + 42)
+styleBadge.Position = UDim2.fromOffset(leaveRowX() + 6, leaveTopInset + 42)
 styleBadge.Size = UDim2.fromOffset(28, 28)
 styleBadge.BackgroundTransparency = 0.35
 styleBadge.BorderSizePixel = 0
@@ -1811,6 +1828,15 @@ local function clearLeaveControl()
     leaveAcceptButton.Text = "SALIR"
 end
 
+matchHud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    local x = leaveRowX()
+    leaveButton.Position = UDim2.fromOffset(x, leaveTopInset)
+    if leaveConfirm.Visible then
+        leaveConfirm.Position = UDim2.fromOffset(x, leaveTopInset + 40)
+    end
+    -- The badge is a sibling of the button, so keep it attached on live resizes too.
+    styleBadge.Position = UDim2.fromOffset(x + 6, leaveTopInset + 42)
+end)
 leaveButton.Activated:Connect(openLeaveConfirmation)
 leaveButton.MouseEnter:Connect(function()
     animateUi(leaveButton, 0.16, { Size = UDim2.fromOffset(86, 34) }, Enum.EasingStyle.Quint)
