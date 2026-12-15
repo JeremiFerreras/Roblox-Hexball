@@ -2892,7 +2892,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	-- What the shared timeline shows around the disc: the ball and every other occupied disc.
 	local others, count = pred.others, 0
 	for slot, disc in ipairs(latest.players) do
-		local pose = (predictedRemotePoses and predictedRemotePoses[slot]) or poses.players[slot]
+		local pose = (remotePoses and remotePoses[slot]) or poses.players[slot]
 		if slot ~= ownSlot and disc.ownerUserId ~= nil and pose then
 			count += 1
 			local entry = others[count]
