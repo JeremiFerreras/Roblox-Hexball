@@ -166,10 +166,14 @@
     "ReplicatedStorage/HaxballLab/PredictionGate",
     "ReplicatedStorage/HaxballLab/UiFeedback",
     "ReplicatedStorage/HaxballLab/MatchHudStatus",
-    "ReplicatedStorage/HaxballLab/HudInsets"
+    "ReplicatedStorage/HaxballLab/HudInsets",
+    "ReplicatedStorage/HaxballLab/ChangelogData",
+    "ReplicatedStorage/HaxballLab/ChangelogPanel"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,
