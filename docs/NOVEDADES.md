@@ -1,6 +1,18 @@
 # Simple Soccer Game: novedades
 
-Versión actual: **0.21.4**. Aquí está todo lo que ha cambiado en el juego, de lo más nuevo a lo más viejo.
+Versión actual: **0.22.0**. Aquí está todo lo que ha cambiado en el juego, de lo más nuevo a lo más viejo.
+
+---
+
+## 0.22.0: Perfiles de jugador
+*16 dic 2026*
+
+Mira tus estadísticas y las de los demás desde el lobby.
+
+**Novedades**
+- Botón PERFIL en el lobby: estadísticas, país, mapa de actividad y mapa de goles.
+- Toca dos veces el disco de otro jugador para ver su perfil.
+- Puedes darle un Me gusta a cada perfil.
 
 ---
 

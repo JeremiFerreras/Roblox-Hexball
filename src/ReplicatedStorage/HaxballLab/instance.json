@@ -168,10 +168,14 @@
     "ReplicatedStorage/HaxballLab/MatchHudStatus",
     "ReplicatedStorage/HaxballLab/HudInsets",
     "ReplicatedStorage/HaxballLab/ChangelogData",
-    "ReplicatedStorage/HaxballLab/ChangelogPanel"
+    "ReplicatedStorage/HaxballLab/ChangelogPanel",
+    "ReplicatedStorage/HaxballLab/ProfilePanel",
+    "ReplicatedStorage/HaxballLab/CountryFlags"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,

@@ -419,6 +419,12 @@ function Services.install(system, types, enum, scheduler, layout)
 			return wrapInBraces == false and value or ("{" .. value .. "}")
 		end,
 	}
+	methods.LocalizationService = {
+		GetCountryRegionForPlayerAsync = function(_, player)
+			assert(player ~= nil and player.ClassName == "Player", "GetCountryRegionForPlayerAsync needs a Player")
+			return "DO"
+		end,
+	}
 	methods.DataStoreService = {
 		GetDataStore = function(self, name)
 			assert(type(name) == "string" and name ~= "", "DataStore name must be a non-empty string")

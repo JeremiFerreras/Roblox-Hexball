@@ -144,10 +144,16 @@
     "ServerScriptService/HaxballLab/RejoinDirectory",
     "ServerScriptService/HaxballLab/SettingsStore",
     "ServerScriptService/HaxballLab/SettingsServer",
-    "ServerScriptService/HaxballLab/UserCommandConfig"
+    "ServerScriptService/HaxballLab/UserCommandConfig",
+    "ServerScriptService/HaxballLab/ProfileData",
+    "ServerScriptService/HaxballLab/LikeStore",
+    "ServerScriptService/HaxballLab/ProfileService"
   ],
   "layout": [
     false,
+    true,
+    true,
+    true,
     true,
     true,
     true,

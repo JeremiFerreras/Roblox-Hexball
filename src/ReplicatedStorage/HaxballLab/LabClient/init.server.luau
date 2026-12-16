@@ -188,7 +188,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 -- These are assigned as their modules are constructed below; keeping them forward-declared lets
 -- controller navigation follow the active menu/modal without coupling input to UI internals.
-local mainMenu, settingsPanel, shopPanel = nil, nil, nil
+local mainMenu, settingsPanel, shopPanel, profilePanel = nil, nil, nil, nil
 local rumbleGamepad
 local nextGamepadSelectionAt = 0
 local function connectedGamepads()
@@ -202,6 +202,7 @@ local function gamepadUiActive()
     return (mainMenu ~= nil and not mainMenu.closed)
         or (settingsPanel ~= nil and settingsPanel.isOpen)
         or (shopPanel ~= nil and shopPanel.opened)
+        or (profilePanel ~= nil and profilePanel.isOpen)
 end
 local maintainGamepadSelection
 do
@@ -2295,6 +2296,21 @@ do
         return
     end
 
+    do
+        local ok, result = pcall(function()
+            return require(lab:WaitForChild("ProfilePanel")).new({
+                playerGui = playerGui,
+                remote = remotes:WaitForChild("Profile", 10),
+                userId = player.UserId,
+            })
+        end)
+        if ok then
+            profilePanel = result
+        else
+            warn("Simple Soccer profiles unavailable: " .. tostring(result))
+        end
+    end
+
     local MainMenu = require(lab:WaitForChild("MainMenu"))
     createMainMenu = function()
     mainMenu = MainMenu.new({
@@ -2305,6 +2321,7 @@ do
         nameOf = nameOfPlayer,
         cosmeticOf = cosmeticOfUser,
         shop = shopPanel,
+        profile = profilePanel,
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
@@ -2555,6 +2572,8 @@ do
 				settingsPanel:close()
 			elseif shopPanel and shopPanel.opened then
 				shopPanel:close()
+			elseif profilePanel and profilePanel.isOpen then
+				profilePanel:close()
 			elseif mainMenu and not mainMenu.closed and mainMenu.back then
 				mainMenu:back()
 			end

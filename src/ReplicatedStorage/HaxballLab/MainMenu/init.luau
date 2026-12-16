@@ -342,6 +342,20 @@ function MainMenu:_buildHubHome()
 		end)
 	end
 
+	-- PERFIL: under the header row, out of the way of the play button and the touch controls.
+	if self.options.profile then
+		self.profileButton = button(home, "ProfileButton", "PERFIL", 1, 0, 0.1, 0.05, {
+			idle = HomeColors.card,
+			hover = HomeColors.cardHover,
+			pressed = HomeColors.ink,
+		}, HomeColors.text, 16)
+		round(self.profileButton, 8)
+		outline(self.profileButton, HomeColors.text, 0.78, 1)
+		self.profileButton.Activated:Connect(function()
+			self.options.profile:open(self.options.player.UserId)
+		end)
+	end
+
 	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	UiIcons.beside(self.lobbyMoney, "cash", 24)
@@ -379,8 +393,10 @@ function MainMenu:_layoutHubHeader(portrait)
 	pin(self.shopButton, 206, top, 126, 42)
 	if portrait then
 		pin(self.lobbyMoney, 24, top + 48, 110, 28)
+		pin(self.profileButton, 142, top + 48, 100, 30)
 	else
 		pin(self.lobbyMoney, 344, top + 6, 100, 30)
+		pin(self.profileButton, 24, top + 50, 126, 38)
 	end
 end
 
@@ -670,7 +686,8 @@ end
 
 -- E / Q on a keyboard: on the treadmill they change its speed, elsewhere E presses JUEGO RÁPIDO.
 function MainMenu:_onKey(input, processed)
-	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox() then
+	if processed or self.closed or self.page ~= "home" or self.pendingTeam or UserInputService:GetFocusedTextBox()
+		or (self.options.profile and self.options.profile.isOpen) then
 		return
 	end
 	local lobby = self.options.lobby
@@ -720,6 +737,11 @@ function MainMenu:_mountLobby()
 	local ok, failure = pcall(function()
 		local view = self.options.LobbyView.new(self.lobbyHost, {
 			nameOf = self.options.nameOf,
+			onSelect = self.options.profile and function(userId)
+				if self.page == "home" then
+					self.options.profile:open(userId)
+				end
+			end or nil,
 			cosmeticOf = self.options.cosmeticOf,
 			playerRadius = lobby.playerRadius,
 			ballRadius = lobby.ballRadius,
@@ -1661,6 +1683,9 @@ function MainMenu:close(onCovered)
 		return
 	end
 	self.closed = true
+	if self.options.profile then
+		self.options.profile:close()
+	end
 	self:_beginPageTransition()
 	if self.unsubscribeRooms then
 		self.unsubscribeRooms()
