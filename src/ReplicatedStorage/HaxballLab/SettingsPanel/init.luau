@@ -8,6 +8,7 @@ local GuiService = game:GetService("GuiService")
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
 local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
+local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
 
 local SettingsPanel = {}
 SettingsPanel.__index = SettingsPanel
@@ -1087,7 +1088,26 @@ function SettingsPanel:_build()
 	headerGear.Size = UDim2.fromScale(1, 0.5)
 	local title = text(header, "Title", "Configuración", 20, Palette.text, Enum.Font.GothamBlack)
 	title.Position = UDim2.fromOffset(64, 0)
-	title.Size = UDim2.new(1, -130, 1, 0)
+	title.Size = UDim2.new(1, -180, 1, 0)
+	-- Novedades: a notepad in the header strip itself (not inside a section), left of the close button.
+	local notes = create("TextButton", header, {
+		Name = "ChangelogButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -58, 0.5, 0),
+		Size = UDim2.fromOffset(38, 38),
+		BackgroundColor3 = Palette.quiet,
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+	})
+	round(notes)
+	hoverable(notes, 1.12)
+	local notesIcon = UiIcons.make(notes, "notepad", 22, Palette.text, Palette.quiet)
+	notesIcon.Position = UDim2.fromScale(0.5, 0.5)
+	notes.Activated:Connect(function()
+		self:openChangelog()
+	end)
 	local close = create("TextButton", header, {
 		Name = "CloseButton",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -1200,10 +1220,35 @@ function SettingsPanel:open()
 	end
 end
 
+-- Novedades window, built the first time the notepad is pressed.
+function SettingsPanel:openChangelog()
+	if not self.changelog then
+		local ok, Changelog = pcall(function()
+			return require(script.Parent:WaitForChild("ChangelogPanel"))
+		end)
+		if not ok then
+			warn("Simple Soccer changelog could not load: " .. tostring(Changelog))
+			return false
+		end
+		self.changelog = Changelog.new({ playerGui = self.playerGui })
+	end
+	return self.changelog:open()
+end
+
+-- Closes the Novedades window if it is the top layer. Returns true when it did (used by the back button).
+function SettingsPanel:closeChangelog()
+	if self.changelog and self.changelog.isOpen then
+		self.changelog:close()
+		return true
+	end
+	return false
+end
+
 function SettingsPanel:close()
 	if not self.isOpen then
 		return
 	end
+	self:closeChangelog()
 	self:_stopCapture()
 	self.isOpen = false
 	UiFeedback.play("panelClose")
