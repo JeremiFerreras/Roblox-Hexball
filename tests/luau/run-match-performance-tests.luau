@@ -507,4 +507,140 @@ do
         and awardHas(slow, "Despeje", 101, 5))
 end
 
+-- Rating inputs: movement, beaten rivals and body duels.
+do
+    local function inputsOf(performance, userId)
+        for _, entry in ipairs(performance:RatingInputs()) do
+            if entry.userId == userId then return entry.inputs end
+        end
+    end
+    local function stateAt(tick, ball, positions)
+        return state(tick, ball[1], ball[2], 0, 0, positions)
+    end
+
+    -- Movement: running at full speed vs standing still, measured over consecutive ticks.
+    local runner = newPerformance()
+    for tick = 1, 120 do
+        observe(runner, tick, {}, nil, stateAt(tick, { 0, 0 }, { [1] = { tick * 2.4 - 400, 0 }, [2] = { 0, 200 }, [5] = { 340, 0 } }))
+    end
+    local run, idle = inputsOf(runner, 101), inputsOf(runner, 102)
+    check("a full-speed runner has an activity ratio near 1", run.activityRatio > 0.95 and run.activityRatio <= 1.01)
+    check("time on the pitch is counted in seconds", math.abs(run.activeSeconds - 119 / 60) < 0.05)
+    check("a static player has an activity ratio of 0", idle.activityRatio == 0)
+
+    -- A kickoff teleport is not running
+    local teleport = newPerformance()
+    observe(teleport, 1, {}, nil, stateAt(1, { 0, 0 }, { [1] = { -300, 0 } }))
+    observe(teleport, 2, {}, nil, stateAt(2, { 0, 0 }, { [1] = { 300, 0 } }))
+    check("a jump across the pitch adds no distance", inputsOf(teleport, 101).activityRatio == 0)
+
+    -- Pauses re-anchor: nothing is counted across a goal pause
+    local paused = newPerformance()
+    observe(paused, 1, {}, nil, stateAt(1, { 0, 0 }, { [1] = { -300, 0 } }))
+    paused:Observe({ physicsEvents = {}, ruleEvents = {}, phase = "kickoff" }, stateAt(2, { 0, 0 }, { [1] = { -300, 0 } }))
+    observe(paused, 3, {}, nil, stateAt(3, { 0, 0 }, { [1] = { -299, 0 } }))
+    check("a pause breaks the movement chain", inputsOf(paused, 101).activeSeconds == 0)
+
+    -- Sub-stat inputs: how fast, how far, and where the player was while his team had the ball.
+    local shots = newPerformance()
+    local pos = { [1] = { 200, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }
+    observe(shots, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))      -- 160 from the goal line: long
+    observe(shots, 400, { kick(1) }, nil, state(400, 330, 0, 8, 0, pos))      -- 40 from it: close
+    local shotInputs = inputsOf(shots, 101)
+    check("every on-target shot adds its ball speed", shotInputs.shotPowerCount == 2 and math.abs(shotInputs.shotPowerSum - 14) < 1e-9)
+    check("only the shot from far counts as a long shot", shotInputs.longShotsOnTarget == 1)
+    local scored = newPerformance()
+    observe(scored, 100, { kick(1) }, nil, state(100, 210, 0, 6, 0, pos))
+    observe(scored, 130, {}, { { kind = "goalScored", team = "red", tick = 130, lastTouch = { playerId = 1, team = "red" } } }, state(130, 370, 0, 6, 0, pos))
+    check("a goal from a long shot is a long goal", inputsOf(scored, 101).longGoals == 1)
+    local closeGoal = newPerformance()
+    observe(closeGoal, 100, { kick(1) }, nil, state(100, 330, 0, 8, 0, pos))
+    observe(closeGoal, 130, {}, { { kind = "goalScored", team = "red", tick = 130, lastTouch = { playerId = 1, team = "red" } } }, state(130, 370, 0, 8, 0, pos))
+    check("a close goal is not a long goal", inputsOf(closeGoal, 101).longGoals == 0)
+
+    local attack = newPerformance()
+    observe(attack, 1, { kick(1) }, nil, stateAt(1, { 0, 0 }, { [1] = { 150, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }))
+    for tick = 2, 61 do
+        observe(attack, tick, {}, nil, stateAt(tick, { 0, 0 }, { [1] = { 150 + tick * 0.5, 0 }, [2] = { 0, 0 }, [5] = { 340, 0 } }))
+    end
+    local up, back, rival = inputsOf(attack, 101), inputsOf(attack, 102), inputsOf(attack, 105)
+    check("a player in the attacking zone while his team has the ball is credited", up.possessionSeconds > 0.9 and up.attackSeconds == up.possessionSeconds)
+    check("a teammate further back shares the possession time but not the attack", back.possessionSeconds == up.possessionSeconds and back.attackSeconds == 0)
+    check("the rival has no possession time", rival.possessionSeconds == 0)
+    check("moving time counts only real movement", up.movingSeconds > 0.9 and back.movingSeconds == 0)
+
+    -- Bots do not accumulate rating inputs
+    local withBot = Performance.new(Profile)
+    withBot:Reset({
+        { userId = 101, name = "A", displayName = "A", slot = 1, team = "red" },
+        { userId = -1, name = "BOT", displayName = "BOT", slot = 5, team = "blue", isBot = true },
+    })
+    for tick = 1, 10 do
+        observe(withBot, tick, {}, nil, stateAt(tick, { 0, 0 }, { [1] = { tick, 0 }, [5] = { 300 + tick, 0 } }))
+    end
+    local botFlag
+    for _, entry in ipairs(withBot:RatingInputs()) do if entry.userId == -1 then botFlag = entry end end
+    check("a bot is flagged and never moves the distance counters", botFlag.isBot and botFlag.inputs.activeSeconds == 0)
+
+    -- Beating a rival: carrier takes the ball past a defender who was level with him
+    local beat = newPerformance()
+    local ball = { 0, 0 }
+    observe(beat, 100, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(100, ball, { [1] = { 0, 0 }, [5] = { 30, 0 } }))
+    for tick = 101, 130 do
+        observe(beat, tick, {}, nil, stateAt(tick, { (tick - 100) * 3, 0 }, { [1] = { (tick - 100) * 3, 0 }, [5] = { 30, 0 } }))
+    end
+    observe(beat, 131, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(131, { 90, 0 }, { [1] = { 90, 0 }, [5] = { 30, 0 } }))
+    check("leaving a close rival behind counts as a beaten rival", inputsOf(beat, 101).dribblesWon == 1)
+    check("the beaten rival is not penalised in his own stats", inputsOf(beat, 105).dribblesLost == 0)
+
+    -- Losing the ball to the rival without a body duel
+    local lost = newPerformance()
+    observe(lost, 100, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(100, { 0, 0 }, { [1] = { 0, 0 }, [5] = { 30, 0 } }))
+    observe(lost, 110, {}, nil, stateAt(110, { 0, 0 }, { [1] = { 0, 0 }, [5] = { 30, 0 } }))
+    observe(lost, 120, { { kind = "kick", targetId = "ball", playerId = 5 } }, nil, stateAt(120, { 20, 0 }, { [1] = { 0, 0 }, [5] = { 30, 0 } }))
+    check("a rival taking the ball counts as a lost dribble", inputsOf(lost, 101).dribblesLost == 1)
+
+    -- A rival far away is never a challenge
+    local far = newPerformance()
+    observe(far, 100, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(100, { 0, 0 }, { [1] = { 0, 0 }, [5] = { 300, 0 } }))
+    for tick = 101, 140 do
+        observe(far, tick, {}, nil, stateAt(tick, { (tick - 100) * 3, 0 }, { [1] = { (tick - 100) * 3, 0 }, [5] = { 300, 0 } }))
+    end
+    check("passing nobody close is not beating a rival", inputsOf(far, 101).dribblesWon == 0)
+
+    -- Body duels, judged by the ball
+    local function duel(winner)
+        local d = newPerformance()
+        local pos = { [1] = { 0, 0 }, [5] = { 22, 0 } }
+        observe(d, 100, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(100, { 5, 0 }, pos))
+        observe(d, 101, { { kind = "discContact", discA = 1, discB = 5 } }, nil, stateAt(101, { 5, 0 }, pos))
+        -- repeated contact in the same duel must not multiply it
+        observe(d, 102, { { kind = "discContact", discA = 5, discB = 1 } }, nil, stateAt(102, { 5, 0 }, pos))
+        if winner == 5 then
+            observe(d, 120, { { kind = "kick", targetId = "ball", playerId = 5 } }, nil, stateAt(120, { 20, 0 }, pos))
+        end
+        observe(d, 160, {}, nil, stateAt(160, { 5, 0 }, pos))
+        return d
+    end
+    local kept = duel(1)
+    check("keeping the ball after a contact wins the duel", inputsOf(kept, 101).duelsWon == 1 and inputsOf(kept, 105).duelsLost == 1)
+    local stolen = duel(5)
+    check("taking the ball after a contact wins the duel", inputsOf(stolen, 105).duelsWon == 1 and inputsOf(stolen, 101).duelsLost == 1)
+    check("repeated contacts count one duel", inputsOf(kept, 101).duelsWon + inputsOf(kept, 101).duelsLost == 1)
+    check("a duel with a lost ball is not also a lost dribble", inputsOf(stolen, 101).dribblesLost == 0)
+
+    -- A bump with the ball far away is not a duel
+    local away = newPerformance()
+    local pos = { [1] = { 0, 0 }, [5] = { 22, 0 } }
+    observe(away, 100, { { kind = "kick", targetId = "ball", playerId = 1 } }, nil, stateAt(100, { 5, 0 }, pos))
+    observe(away, 101, { { kind = "discContact", discA = 2, discB = 5 } }, nil, stateAt(101, { 5, 0 }, { [1] = { 0, 0 }, [2] = { 200, 0 }, [5] = { 222, 0 } }))
+    observe(away, 160, {}, nil, stateAt(160, { 5, 0 }, pos))
+    check("a bump beside nobody with the ball is not a duel", inputsOf(away, 102).duelsWon == 0 and inputsOf(away, 102).duelsLost == 0)
+
+    check("rating inputs are separate from the network snapshot", (function()
+        local record = runner:Snapshot().players[1]
+        return record.duelsWon == nil and record.distance == nil and record.activeTicks == nil
+    end)())
+end
+
 print(string.format("PASS %d match performance checks", passed))

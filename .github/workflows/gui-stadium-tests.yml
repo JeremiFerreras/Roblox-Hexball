@@ -44,6 +44,8 @@ on:
       - "src/ServerScriptService/HaxballLab/KickoffPossessionTimer/**"
       - "tests/luau/run-stadium-audio-tests.luau"
       - "tests/luau/run-match-performance-tests.luau"
+      - "tests/luau/run-player-ratings-tests.luau"
+      - "tests/luau/run-ratings-keeper-tests.luau"
       - "tests/luau/run-goal-quality-tests.luau"
       - "src/ServerScriptService/HaxballLab/LabServer/**"
       - "src/ServerScriptService/HaxballLab/MatchSession/**"
@@ -333,6 +335,8 @@ jobs:
           luau tests/luau/run-map-theme-tests.luau
           luau tests/luau/run-stadium-audio-tests.luau
           luau tests/luau/run-match-performance-tests.luau
+          luau tests/luau/run-player-ratings-tests.luau
+          luau tests/luau/run-ratings-keeper-tests.luau
           luau tests/luau/run-goal-quality-tests.luau
           luau tests/luau/run-match-bot-tests.luau
           luau tests/luau/run-admin-command-tests.luau

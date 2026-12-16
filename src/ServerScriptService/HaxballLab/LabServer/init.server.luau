@@ -45,6 +45,9 @@ local StadiumProfile2D = require(lab:WaitForChild("StadiumReference2D"))
 local MapCatalog = require(lab:WaitForChild("GuiStadiumScene"))
 local MatchPerformance = require(script.Parent:WaitForChild("MatchPerformance"))
 local MatchGoalQuality = require(script.Parent:WaitForChild("MatchGoalQuality"))
+local PlayerRatings = require(script.Parent:WaitForChild("PlayerRatings"))
+local RatingsKeeper = require(script.Parent:WaitForChild("RatingsKeeper"))
+local SettingsStore = require(script.Parent:WaitForChild("SettingsStore"))
 -- GetDataStore itself throws in Studio when the place is unpublished / not opened with Edit
 -- or when API access is off. An uncaught error here killed this whole script before
 -- SimpleSoccerServerReady was set, so the client waited forever. Fall back to session-only wallets.
@@ -55,6 +58,23 @@ if not walletStoreOk then
     warn("Simple Soccer wallet DataStore unavailable; wallets are session-only: " .. tostring(walletStore))
     walletStore = nil
 end
+-- Stat ratings (40-99 per stat) are kept between matches. Studio runs session-only, like the settings store:
+-- it could otherwise write to the live experience's data.
+local ratingsDataStore
+if not RunService:IsStudio() then
+    local ratingsOk, ratingsResult = pcall(function()
+        return DataStoreService:GetDataStore("SimpleSoccerRatings_v1")
+    end)
+    if ratingsOk then
+        ratingsDataStore = ratingsResult
+    else
+        warn("Stat ratings persistence unavailable; ratings are session-only: " .. tostring(ratingsResult))
+    end
+end
+local ratingsKeeper = RatingsKeeper.new({
+    ratings = PlayerRatings,
+    store = SettingsStore.new({ store = ratingsDataStore, sanitize = PlayerRatings.sanitize }),
+})
 local walletProfiles = {}
 local walletWaitingForId = {}
 local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
@@ -637,6 +657,7 @@ game:BindToClose(function()
     if RunService:IsStudio() then
         return
     end
+    ratingsKeeper:flushAll()
     local deadline = os.clock() + 20
     for userId, profile in pairs(walletProfiles) do
         if profile.persistent and #profile.pendingRewards > 0 then
@@ -728,6 +749,22 @@ local function buildSession(id, overrides)
         end,
         hooks = {
             awardWallet = awardWallet,
+            -- Match finished: rate every human (their own thread, the read can yield).
+            applyRatings = function(entries)
+                for _, entry in ipairs(entries) do
+                    local profile = not entry.isBot and walletProfiles[entry.userId] or nil
+                    entry.style = profile and profile.styleEquipped or nil
+                end
+                task.spawn(function()
+                    ratingsKeeper:applyMatch(entries)
+                    -- Players who already left have nothing more to wait for: save and forget them.
+                    for _, entry in ipairs(entries) do
+                        if not entry.isBot and not Players:GetPlayerByUserId(entry.userId) then
+                            ratingsKeeper:release(entry.userId)
+                        end
+                    end
+                end)
+            end,
             -- Authoritative play style of a human (PlayStyles id); bots never have one.
             styleOf = function(userId)
                 local profile = walletProfiles[userId]
@@ -1049,6 +1086,9 @@ for _, player in Players:GetPlayers() do
 end
 
 Players.PlayerRemoving:Connect(function(player)
+    task.spawn(function()
+        ratingsKeeper:release(player.UserId)
+    end)
     walletWaitingForId[player] = nil
     shopCooldowns[player] = nil
     adminGrantAt[player.UserId] = nil

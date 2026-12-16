@@ -12,7 +12,7 @@
 --   remotes       { snapshot, stateStream, stadiumEvent, stadiumCue, control }
 --   debugEnabled  developer diagnostics (broadcast for the primary session only)
 --   serverSessionId  string used to build idempotent wallet transaction ids
---   hooks         { awardWallet(userId, amount, transactionId), onRosterChanged(session, counts),
+--   hooks         { awardWallet(userId, amount, transactionId), applyRatings(inputs), onRosterChanged(session, counts),
 --                   onThemeChanged(session, theme|nil), onMemberJoined(player, session),
 --                   onMemberLeft(player, session), onMatchFinished(session, result) }
 local MatchSession = {}
@@ -1328,6 +1328,16 @@ function MatchSession.new(config)
 			return
 		end
 		session._paidTransactions[transactionId] = true
+
+		-- Stat ratings: the match as numbers, once per match (the transaction guard above). The hook runs in
+		-- its own thread and can never break the end of the match.
+		if hooks.applyRatings then
+			local inputs = matchPerformance:RatingInputs()
+			local ok, failure = pcall(hooks.applyRatings, inputs)
+			if not ok then
+				warn("Stat ratings hook failed: " .. tostring(failure))
+			end
+		end
 
 		local standings = matchPerformance:Snapshot().players
 		local topRecord = standings[1]
