@@ -12,6 +12,7 @@
 local Core = require(script.Parent:WaitForChild("PhysicsCore2D"))
 local Profile = require(script.Parent:WaitForChild("StadiumReference2D"))
 local Geometry = require(script.Parent:WaitForChild("ClassicReference230"))
+local PlayStyles = require(script.Parent:WaitForChild("PlayStyles"))
 local Prediction = {}
 Prediction.__index = Prediction
 
@@ -38,6 +39,9 @@ local PLAYER_KEYS = { "x", "y", "vx", "vy", "kickHeld", "kickArmed", "kickCooldo
 -- world.discs[1 + playerBase + slot]; without options this is the 4v4 match.
 -- options.beforeStep(world) (optional) runs right before every predicted tick: the waiting room uses it for the
 -- treadmill, so the prediction pushes the disc exactly like the server does.
+-- options.styleOf() (optional) returns the play style id this client is wearing. It is read when the player takes the
+-- slot or a new match starts, which is when the server applies it, and not when the shop changes it later: the server
+-- keeps the old style until then. Other players' styles are secret, so they are predicted as Equilibrado.
 function Prediction.new(options)
 	local self = setmetatable({
 		world = nil,
@@ -65,10 +69,15 @@ function Prediction.new(options)
 		visualBall = { x = 0, y = 0 },
 		inputBuffer = {},
 		inputRecords = {},
+		discOffsets = {}, -- fading reconciliation residual of each remote disc, [slot] = { x, y }; the local slot uses offsetX/Y
+		prevRX = {},
+		prevRY = {},
+		remotePoses = {}, -- drawn pose of every remote slot from the predicted timeline, valid until the next advance()
 	}, Prediction)
 	self.build = options and options.build or nil
 	self.playerBase = options and options.playerBase or #Geometry.posts
 	self.beforeStep = options and options.beforeStep or nil
+	self.styleOf = options and options.styleOf or nil
 	return self
 end
 function Prediction:_world()
@@ -178,7 +187,14 @@ function Prediction:restore(s, slot)
 		or self.epochRound ~= s.round
 		or self.epochSlot ~= slot
 	then
+		-- The server applies the style when the slot is taken or a match starts, never in the middle of a round.
+		if not self.world or self.epochMatch ~= s.matchId or self.epochSlot ~= slot then
+			self.worldStyle = self.styleOf and self.styleOf() or nil
+		end
 		self.world = self:_world()
+		if self.worldStyle ~= nil then
+			PlayStyles.apply(self.world.discs[1 + self.playerBase + slot], self.worldStyle)
+		end
 		self.history = {}
 		self.forecasts = {}
 		self.transitions = {}
@@ -188,6 +204,8 @@ function Prediction:restore(s, slot)
 		self.lastKickEdgeTick = nil
 		self.offsetX, self.offsetY = 0, 0
 		self.ballOffsetX, self.ballOffsetY = 0, 0
+		self.discOffsets = {}
+		self.remotePoses = {}
 	end
 	local previous = self.forecasts[s.tick]
 	self.correctionSample = previous ~= nil and self.lastMeasuredTick ~= s.tick
@@ -219,6 +237,32 @@ function Prediction:restore(s, slot)
 			end
 		end
 	end
+	-- The same carry and fade for every other disc: the drawn pose of a remote player glides to the
+	-- server's answer instead of jumping at every snapshot. The local slot is handled above.
+	for i, d in ipairs(s.players) do
+		if i ~= slot then
+			local carry = self.discOffsets[i]
+			if s.matchPhase ~= "playing" then
+				self.discOffsets[i] = nil
+			elseif previous and previous.px and previous.px[i] then
+				local dx, dy = previous.px[i] - d.x, previous.py[i] - d.y
+				if dx * dx + dy * dy < SNAP_DISTANCE * SNAP_DISTANCE then
+					local ox, oy = dx + (carry and carry.x or 0), dy + (carry and carry.y or 0)
+					if ox * ox + oy * oy < SNAP_DISTANCE * SNAP_DISTANCE then
+						if not carry then
+							carry = { x = 0, y = 0 }
+							self.discOffsets[i] = carry
+						end
+						carry.x, carry.y = ox, oy
+					else
+						self.discOffsets[i] = nil
+					end
+				else
+					self.discOffsets[i] = nil
+				end
+			end
+		end
+	end
 	self.reconciliations += 1
 	self.slot = slot
 	self.phase = s.matchPhase
@@ -244,6 +288,7 @@ function Prediction:restore(s, slot)
 		p.enabled = d.ownerUserId ~= nil
 		lastMasks[i] = d.inputMask or 0
 		release[i] = d.needsKickRelease == true
+		self.prevRX[i], self.prevRY[i] = d.x, d.y
 	end
 	local actor = self.world.discs[1 + self.playerBase + slot]
 	self.prevAX, self.prevAY, self.prevBX, self.prevBY = actor.x, actor.y, ball.x, ball.y
@@ -296,6 +341,10 @@ function Prediction:advance(targetTick, mask)
 	while world.tick < goal do
 		local tick = world.tick + 1
 		self.prevAX, self.prevAY, self.prevBX, self.prevBY = actor.x, actor.y, ballBody.x, ballBody.y
+		for i = 1, Profile.PlayerCount do
+			local d = world.discs[1 + self.playerBase + i]
+			self.prevRX[i], self.prevRY[i] = d.x, d.y
+		end
 		local localMask
 		if clocked then
 			localMask = maskAt(transitions, (tick - offset) / RATE - lead, baseMask)
@@ -343,7 +392,14 @@ function Prediction:advance(targetTick, mask)
 				end
 			end
 		end
-		self.forecasts[world.tick] = { x = actor.x, y = actor.y, ballX = ballBody.x, ballY = ballBody.y }
+		local forecast = { x = actor.x, y = actor.y, ballX = ballBody.x, ballY = ballBody.y }
+		local px, py = {}, {}
+		for i = 1, Profile.PlayerCount do
+			local d = world.discs[1 + self.playerBase + i]
+			px[i], py[i] = d.x, d.y
+		end
+		forecast.px, forecast.py = px, py
+		self.forecasts[world.tick] = forecast
 	end
 	-- Draw between the last two simulated ticks: stepping to whole ticks would make the local disc
 	-- and ball advance 0, 1 or 2 ticks per rendered frame and read as stutter.
@@ -353,6 +409,22 @@ function Prediction:advance(targetTick, mask)
 	pose.y = self.prevAY + (actor.y - self.prevAY) * alpha
 	ballPose.x = self.prevBX + (ballBody.x - self.prevBX) * alpha
 	ballPose.y = self.prevBY + (ballBody.y - self.prevBY) * alpha
+	-- The same interpolation for every other disc, each carrying its own fading reconciliation
+	-- residual, so the whole room can be drawn from one timeline.
+	local remotePoses = self.remotePoses
+	for i = 1, Profile.PlayerCount do
+		if i ~= self.slot then
+			local d = world.discs[1 + self.playerBase + i]
+			local prevX, prevY = self.prevRX[i] or d.x, self.prevRY[i] or d.y
+			local remote = remotePoses[i]
+			if not remote then
+				remote = { x = 0, y = 0 }
+				remotePoses[i] = remote
+			end
+			remote.x = prevX + (d.x - prevX) * alpha
+			remote.y = prevY + (d.y - prevY) * alpha
+		end
+	end
 	local dx, dy = actor.x - ballBody.x, actor.y - ballBody.y
 	local reach = (actor.radius or 15) + (ballBody.radius or 10) + INVOLVE_MARGIN
 	if dx * dx + dy * dy <= reach * reach or bit32.band(mask, 16) ~= 0 then
@@ -369,6 +441,18 @@ function Prediction:visual(actor, ball, dt)
 	self.offsetY = (self.offsetY or 0) * factor
 	self.ballOffsetX = (self.ballOffsetX or 0) * factor
 	self.ballOffsetY = (self.ballOffsetY or 0) * factor
+	for slot, offset in pairs(self.discOffsets) do
+		offset.x = offset.x * factor
+		offset.y = offset.y * factor
+		local remote = self.remotePoses[slot]
+		if remote then
+			remote.x += offset.x
+			remote.y += offset.y
+		end
+		if math.abs(offset.x) + math.abs(offset.y) < 1e-4 then
+			self.discOffsets[slot] = nil
+		end
+	end
 	local drawnActor, drawnBall = self.visualActor, self.visualBall
 	drawnActor.x, drawnActor.y = actor.x + self.offsetX, actor.y + self.offsetY
 	drawnBall.x, drawnBall.y = ball.x + self.ballOffsetX, ball.y + self.ballOffsetY
@@ -380,6 +464,6 @@ function Prediction:visual(actor, ball, dt)
 		current = math.max(target, current - dt / BLEND_DOWN_SECONDS)
 	end
 	self.ballBlend = current
-	return drawnActor, drawnBall, current
+	return drawnActor, drawnBall, current, self.remotePoses
 end
 return Prediction

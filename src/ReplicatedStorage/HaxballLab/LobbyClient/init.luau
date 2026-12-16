@@ -309,13 +309,16 @@ function Client:update(dt, move, kick)
 	self:_send(move, kick, now)
 
 	local poses = self.presentation:sample(now)
-	local predictedActor, predictedBall
+	local predictedActor, predictedBall, predictedRemotePoses
 	if self.prediction.world then
 		local targetTick = latest.tick + math.floor(math.max(0, now - self.lastAuthorityAt) * 60)
 		local mask = self.deps.Codec.mask(move.X, move.Y, kick)
-		local actor, ball = self.prediction:advance(targetTick, mask)
+		local actor, ball, remotePoses = self.prediction:advance(targetTick, mask)
 		if actor and ball then
 			predictedActor, predictedBall = self.prediction:visual(actor, ball, dt)
+			if now - self.lastAuthorityAt <= 0.2 then
+				predictedRemotePoses = remotePoses
+			end
 		end
 	end
 	-- Where our own disc is drawn this frame: it decides whether E/Q drive the treadmill (and hide JUGAR).
@@ -328,7 +331,7 @@ function Client:update(dt, move, kick)
 		local players = {}
 		for slot, disc in ipairs(latest.players) do
 			if disc.ownerUserId then
-				local pose = poses.players[slot] or disc
+				local pose = (predictedRemotePoses and predictedRemotePoses[slot]) or poses.players[slot] or disc
 				local x, y = pose.x, pose.y
 				if predictedActor and slot == self.slot then
 					x, y = predictedActor.x, predictedActor.y

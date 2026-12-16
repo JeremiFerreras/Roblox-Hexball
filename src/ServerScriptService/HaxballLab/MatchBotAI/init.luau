@@ -152,6 +152,80 @@ local FLICK_RUN_GAP = { 50, 140 }      -- ticks between wobbles while running in
 local FLICK_JINK_GAP = { 100, 220 }    -- ticks between side taps of a free dribbler
 local ATTENTION_LAPSE = 0.04           -- chance that a calm bot repeats its previous order once
 
+-- Who this bot is. A temperament changes HOW a role is played, never WHICH role the team plan
+-- assigns, and never the physics: the shared plan, press assignment and skill band stay unchanged.
+-- Every trade is compensated so a mixed team keeps the same strength curve.
+-- Enabled only when the session asks for it; deterministic suites remain neutral without the flag.
+local TEMPERAMENT_ORDER = { "frio", "impulsivo", "lider", "sombra", "metronomo", "relampago" }
+local TEMPERAMENTS = {
+	frio = {
+		name = "frio",
+		patience = 26,         -- ticks added before a tackle lunge: contests fewer balls
+		composure = 0.80,      -- steadier aim under pressure
+		passEagerness = -4,    -- releases the simple ball earlier
+		shotPatience = 12,     -- needs a cleaner look before shooting
+		creativity = 0.70,     -- less solo drift and jinking
+		expressiveness = 0.45, -- rarer micro-twitches
+		react = 0.85,          -- adapts to the scoreline a touch slower
+		humanHelp = 1.0,
+	},
+	impulsivo = {
+		name = "impulsivo",
+		patience = -14,        -- lunges sooner: wins more balls, leaves more space behind
+		composure = 1.25,      -- scattergun aim when rushed
+		passEagerness = 4,     -- holds the ball a little longer than it should
+		shotPatience = -10,    -- shoots from worse looks
+		creativity = 1.20,
+		expressiveness = 1.45,
+		react = 1.15,
+		humanHelp = 1.0,
+	},
+	lider = {
+		name = "lider",
+		patience = 4,
+		composure = 0.95,
+		passEagerness = -2,
+		shotPatience = 4,
+		creativity = 0.95,
+		expressiveness = 0.80,
+		react = 1.0,
+		humanHelp = 1.8,       -- feeds an active human noticeably earlier
+	},
+	sombra = {
+		name = "sombra",
+		patience = 12,
+		composure = 1.05,
+		passEagerness = 0,
+		shotPatience = 6,
+		creativity = 1.35,     -- wide off-ball drift, frequent jinks
+		expressiveness = 0.90,
+		react = 0.90,
+		humanHelp = 1.0,
+	},
+	metronomo = {
+		name = "metronomo",
+		patience = 8,
+		composure = 0.90,
+		passEagerness = 0,
+		shotPatience = 2,
+		creativity = 0.55,     -- almost no drift: metronomic positioning
+		expressiveness = 0.25,
+		react = 1.0,
+		humanHelp = 1.0,
+	},
+	relampago = {
+		name = "relampago",
+		patience = -8,
+		composure = 1.15,
+		passEagerness = -3,    -- vertical: releases the early ball
+		shotPatience = -6,
+		creativity = 1.10,
+		expressiveness = 1.30,
+		react = 1.35,          -- the scoreline moves it fastest (inside the same band)
+		humanHelp = 1.0,
+	},
+}
+
 local function clamp(v, lo, hi)
 	return math.max(lo, math.min(hi, v))
 end
@@ -287,7 +361,7 @@ local function teamSlotIndex(slot)
 	return ((slot - 1) % 4) + 1
 end
 
--- deps (optional): { PhysicsCore2D = ..., ClassicStadium2D = ..., analyticTrajectory = true }.
+-- deps (optional): { PhysicsCore2D = ..., ClassicStadium2D = ..., analyticTrajectory = true, temperaments = true }.
 -- Without them the sibling modules are loaded; if that is impossible (or analyticTrajectory is
 -- set) free-ball forecasts use a light analytic model with the same walls and goal mouth.
 function BotAI.new(profile, deps)
@@ -334,6 +408,7 @@ function BotAI.new(profile, deps)
 	return setmetatable({
 		profile = profile,
 		useKeeper = deps.useKeeper == true,
+		temperaments = deps.temperaments == true,
 		bots = {},
 		history = {},
 		nextTeamThink = 0,
@@ -375,6 +450,10 @@ function BotAI:AddBot(slot, team, identity)
 		team = team,
 		seed = seed,
 		skill = 0.50,
+		-- Stable for the same identity and roster slot across matches.
+		temperament = self.temperaments
+			and TEMPERAMENTS[TEMPERAMENT_ORDER[(seed + slot) % #TEMPERAMENT_ORDER + 1]]
+			or nil,
 		pressure = 0.25,
 		nextKick = 0,
 		pending = {},
@@ -437,7 +516,8 @@ function BotAI:aimError(bot, scale)
 	local base = (2.4 + (0.58 - bot.skill) * 48) * (scale or 1)
 	local gap = bot.rivalGap or 200
 	local heat = clamp((70 - gap) / 70, 0, 1)
-	local amplitude = base * (1 + heat * 1.3)
+	local composure = bot.temperament and bot.temperament.composure or 1
+	local amplitude = base * (1 + heat * 1.3) * composure
 	return (self:random(bot) - 0.5) * 2 * amplitude
 end
 
@@ -2297,7 +2377,7 @@ function BotAI:passTravelTicks(distance)
 	return PASS_FLIGHT_LIMIT
 end
 
-function BotAI:findPass(frame, me, mates, attack)
+function BotAI:findPass(frame, me, mates, attack, bot)
 	local best, bestScore
 	for _, mate in ipairs(mates) do
 		if mate.slot ~= me.slot then
@@ -2350,10 +2430,11 @@ function BotAI:findPass(frame, me, mates, attack)
 					local humanSpeed = dist(mate.vx or 0, mate.vy or 0)
 					local movingIntoPocket = humanSpeed >= 0.5
 						and (mate.vx or 0) * humanUx + (mate.vy or 0) * humanUy >= 0.25
+					local humanHelp = bot and bot.temperament and bot.temperament.humanHelp or 1
 					if movingIntoPocket and space >= 42 and laneClearance >= -5 then
-						score += 5
+						score += 5 * humanHelp
 					elseif space >= 78 and laneClearance >= 24 then
-						score += 2
+						score += 2 * humanHelp
 					end
 				end
 				if space < 38 then
@@ -2453,7 +2534,7 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 	local goalX = attack == 1 and self.profile.Goals.rightX or self.profile.Goals.leftX
 	local goalDistance = math.abs(goalX - ball.x)
 	local shotY, shotClearance, shotScore, shotGoalX = self:selectShot(frame, me, attack, opponents, bot)
-	local pass, passScore = self:findPass(frame, me, mates, attack)
+	local pass, passScore = self:findPass(frame, me, mates, attack, bot)
 	local shotLimit = (self.profile.Goals.halfHeight or 64) - (self.profile.Goals.postRadius or 8) - ball.radius - 3
 	local otherTeam = me.team == "red" and "blue" or "red"
 	local lead = (frame.score[me.team] or 0) - (frame.score[otherTeam] or 0)
@@ -2504,7 +2585,9 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 		end
 		local heldFor = frame.tick - (bot.possessionSince or frame.tick)
 		local pressured = rivalGap < 78
-		local passThreshold = stuck and 25 or pressured and 28 or heldFor > 36 and 33 or 39
+		local temperament = bot.temperament
+		local passThreshold = (stuck and 25 or pressured and 28 or heldFor > 36 and 33 or 39)
+			+ (temperament and temperament.passEagerness or 0)
 		local shouldPass = pass and passScore
 			and passScore > passThreshold
 			and (stuck or goalDistance > 185 or shotClearance <= 8 or shotScore < 8)
@@ -2521,9 +2604,11 @@ function BotAI:attack(frame, me, bot, attack, mates, opponents)
 				noiseX = self:aimError(bot, 0.35),
 				noiseY = self:aimError(bot, 0.35),
 			}
-		elseif goalDistance <= shotRange and shotClearance > 12 then
+		elseif goalDistance <= shotRange
+			and shotClearance > 12 + (temperament and temperament.shotPatience or 0) then
 			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
-		elseif goalDistance <= 155 and shotClearance > -12 then
+		elseif goalDistance <= 155
+			and shotClearance > -12 + (temperament and temperament.shotPatience or 0) then
 			bot.attackIntent = { kind = "shot", y = clamp(shotY + self:aimError(bot, 1), -shotLimit, shotLimit) }
 		else
 			local preferredSide = stuck and intent and intent.kind == "dribble"
@@ -2699,6 +2784,7 @@ function BotAI:pressOpponent(frame, me, bot, attack, carrier, plan)
 	if not bot.markSince then
 		bot.markSince = tick
 		bot.markPatience = MARK_PATIENCE_MIN + math.floor(self:random(bot) * MARK_PATIENCE_SPREAD)
+			+ (bot.temperament and bot.temperament.patience or 0)
 	end
 	local loose = carrier == nil
 		or dist(ball.x - carrier.x, ball.y - carrier.y) > carrier.radius + ball.radius + 12
@@ -3015,7 +3101,7 @@ function BotAI:decide(frame, bot)
 	-- Skill adapts very gently and never grants a speed/physics advantage.
 	local desiredSkill = clamp(0.50 + (scoreAgainst - scoreFor) * 0.018
 		+ (bot.pressure - 0.25) * 0.10, 0.42, 0.58)
-	bot.skill += (desiredSkill - bot.skill) * 0.045
+	bot.skill += (desiredSkill - bot.skill) * 0.045 * (bot.temperament and bot.temperament.react or 1)
 
 	self:shapeTarget(frame, me, bot, plan)
 
@@ -3141,7 +3227,7 @@ function BotAI:wander(bot, tick, target, amplitude)
 		bot.wanderB = self:random(bot) * 6.2832
 	end
 	local calm = clamp(((bot.rivalGap or 200) - 45) / 60, 0, 1)
-	local amp = amplitude * calm
+	local amp = amplitude * calm * ((bot.temperament and bot.temperament.creativity) or 1)
 	local t = tick / 60
 	return {
 		x = target.x + math.sin(t * 0.83 + bot.wanderA) * amp + math.sin(t * 1.91 + bot.wanderB) * amp * 0.35,
@@ -3197,7 +3283,8 @@ function BotAI:applyMicroFlick(bot, tick, input)
 	end
 	bot.flickUntil = nil
 	if bot.nextFlick == nil then
-		bot.nextFlick = tick + 25 + math.floor(self:random(bot) * 70)
+		local expr = (bot.temperament and bot.temperament.expressiveness) or 1
+		bot.nextFlick = tick + 25 + math.floor(self:random(bot) * 70 / expr)
 	end
 	if tick < bot.nextFlick then
 		return
@@ -3244,7 +3331,10 @@ function BotAI:applyMicroFlick(bot, tick, input)
 	vx, vy = digitalize(vx, vy)
 	bot.flickX, bot.flickY = vx, vy
 	bot.flickUntil = tick + duration - 1
-	bot.nextFlick = tick + duration + gap[1] + math.floor(self:random(bot) * (gap[2] - gap[1]))
+	local expr = (bot.temperament and bot.temperament.expressiveness) or 1
+	-- Higher expressiveness means shorter intervals; low values (e.g. Metronomo) twitch less.
+	bot.nextFlick = tick + duration + math.floor(gap[1] / expr)
+		+ math.floor(self:random(bot) * (gap[2] - gap[1]) / expr)
 	input.x, input.y = vx, vy
 end
 -- Read-only snapshot of what a bot is doing and why.
@@ -3254,6 +3344,7 @@ function BotAI:describe(slot)
 		return nil
 	end
 	return {
+		temperament = bot.temperament and bot.temperament.name or nil,
 		role = bot.role, teamRole = bot.teamRole, subRole = bot.subRole, formation = bot.formation,
 		intent = bot.attackIntent and bot.attackIntent.kind or nil,
 		engaged = bot.engaged, swingSide = bot.swingSide, chargeUntil = bot.chargeUntil,

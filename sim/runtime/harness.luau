@@ -47,6 +47,8 @@ function Harness.new(bundle, options)
 	self.frame = 0
 	self.checks, self.checkOrder = {}, {}
 	self.history = {}
+	self.truth = {}
+	self.truthCollisions = 0
 	self.stats = {
 		goals = 0, kicks = 0, ownGoals = 0, finished = 0, overtimes = 0, serverSteps = 0, ballMaxSpeed = 0,
 		playerMaxSpeed = 0, phases = {}, serverCpu = 0, clientCpu = 0, ruleEvents = {},
@@ -164,7 +166,67 @@ function Harness:hook(world, name, module)
 			world.menu = new(...)
 			return world.menu
 		end
+	elseif world.kind == "client" and name == "PredictionGate" then
+		-- Observes what is drawn for the player's own disc; never changes it.
+		local resolve = module.resolve
+		module.resolve = function(gate, px, py, sx, sy, radius, others, count, errorUnits, dt)
+			local x, y, weight = resolve(gate, px, py, sx, sy, radius, others, count, errorUnits, dt)
+			local pred = world.pred
+			if pred then
+				local frames = pred.frames
+				local sharedGap, drawnGap = math.huge, math.huge
+				for i = 1, count do
+					local o = others[i]
+					sharedGap = math.min(sharedGap, math.sqrt((o.x - sx) ^ 2 + (o.y - sy) ^ 2) - radius - o.radius)
+					drawnGap = math.min(drawnGap, math.sqrt((o.x - x) ^ 2 + (o.y - y) ^ 2) - radius - o.radius)
+				end
+				local last = pred.last
+				local entry = {
+					tick = last and last.tick, round = last and last.round, slot = last and last.slot,
+					forecastX = last and last.x, forecastY = last and last.y,
+					x = x, y = y, sx = sx, sy = sy, weight = weight,
+					falseOverlap = drawnGap < -1e-6 and sharedGap >= 0,
+					sharedOverlap = sharedGap < 0,
+					dt = dt, errorUnits = errorUnits, px = px, py = py, drawnGap = drawnGap, sharedGap = sharedGap,
+				}
+				frames[#frames + 1] = entry
+			end
+			return x, y, weight
+		end
 	elseif world.kind == "client" and name == "NetPrediction" then
+		world.pred = world.pred or { frames = {}, costs = {}, ticks = {} }
+		local advance = module.advance
+		module.advance = function(prediction, targetTick, mask)
+			local before = prediction.world and prediction.world.tick or 0
+			local started = os.clock()
+			local actor, ball, remotePoses = advance(prediction, targetTick, mask)
+			local pred = world.pred
+			if prediction.tickOffset ~= nil then
+				pred.costs[#pred.costs + 1] = (os.clock() - started) * 1e6
+				pred.ticks[#pred.ticks + 1] = prediction.world and (prediction.world.tick - before) or 0
+			end
+			if actor and remotePoses then
+				local remoteCount, invalid = 0, false
+				for slot, pose in pairs(remotePoses) do
+					if slot ~= prediction.slot then
+						remoteCount += 1
+						invalid = invalid or type(pose.x) ~= "number" or type(pose.y) ~= "number"
+							or pose.x ~= pose.x or pose.y ~= pose.y
+					end
+				end
+				pred.remoteFrames = (pred.remoteFrames or 0) + 1
+				pred.remoteSlots = math.max(pred.remoteSlots or 0, remoteCount)
+				pred.invalidRemoteFrames = (pred.invalidRemoteFrames or 0) + (invalid and 1 or 0)
+			end
+			if actor and prediction.tickOffset ~= nil then
+				local state = world.state
+				pred.last = { tick = targetTick, round = state and state.round, slot = prediction.slot,
+					x = actor.x, y = actor.y }
+			else
+				pred.last = nil
+			end
+			return actor, ball, remotePoses
+		end
 		local restore = module.restore
 		module.restore = function(prediction, ...)
 			local result = restore(prediction, ...)
@@ -268,6 +330,15 @@ function Harness:observeStep(match, result)
 		self.history[historyKey] = entries
 	end
 	entries[#entries + 1] = { ball.x, ball.y, state.score.red, state.score.blue }
+	if self.truth[historyKey] then
+		-- A second match reached the same round:tick, so a client's forecast can no longer be matched to one run.
+		self.truthCollisions += 1
+	end
+	local truth = { phase = rules.phase, score = state.score.red + state.score.blue }
+	for index, p in ipairs(state.players) do
+		truth[index] = { p.x, p.y }
+	end
+	self.truth[historyKey] = truth
 	if self.onTick then
 		self.onTick(match, result)
 	end
@@ -813,6 +884,141 @@ local function percentile(list, p)
 	return sorted[math.max(1, math.ceil(#sorted * p))]
 end
 
+-- Prediction of the player's own disc: error against the authoritative run, what is drawn, and what it costs.
+function Harness:reportPrediction(client, name)
+	local pred = client.pred
+	local truth = self.truth
+	local function truthAt(round, tick, slot)
+		local low = math.floor(tick)
+		local a, b = truth[round .. ":" .. low], truth[round .. ":" .. (low + 1)]
+		local pa, pb = a and a[slot], b and b[slot]
+		if not pa then
+			return nil
+		end
+		if not pb then
+			return pa[1], pa[2]
+		end
+		local t = tick - low
+		return pa[1] + (pb[1] - pa[1]) * t, pa[2] + (pb[2] - pa[2]) * t
+	end
+	-- The forecast knows physics but not the rules: after a goal the server pauses and resets the pitch, which the
+	-- forecast cannot foresee (and the drawn disc never follows: the phase change resets the gate). Frames whose
+	-- target tick is within WINDOW ticks of a pause, a goal or a round change are not counted as forecast error.
+	local WINDOW = 20
+	local function quiet(round, tick)
+		local last = math.floor(tick)
+		local now = truth[round .. ":" .. last]
+		if not now or now.phase ~= "playing" then
+			return false
+		end
+		for k = last - WINDOW, last do
+			local entry = truth[round .. ":" .. k]
+			if entry and (entry.phase ~= "playing" or entry.score ~= now.score) then
+				return false
+			end
+		end
+		return truth[round .. ":" .. (last - WINDOW)] ~= nil
+	end
+	-- Truth is keyed by round:tick. When several matches ran, the same key belongs to different matches and the
+	-- comparison would be against the wrong run, so it is skipped (the game's own correction metric still applies).
+	local measurable = self.truthCollisions == 0
+	if not measurable then
+		self:metric("prediction", name .. " forecast vs server not measured (round:tick repeats across matches)",
+			self.truthCollisions, "ticks")
+	end
+	local forecastError, drawnError, ahead, jumps = {}, {}, {}, {}
+	local falseOverlaps, sharedOverlaps, trusted, ignored, pops = 0, 0, 0, 0, 0
+	local previous
+	for _, f in ipairs(pred.frames) do
+		if f.falseOverlap then
+			falseOverlaps += 1
+		end
+		if f.sharedOverlap then
+			sharedOverlaps += 1
+		end
+		if f.weight >= 0.9 then
+			trusted += 1
+		elseif f.weight <= 0.1 then
+			ignored += 1
+		end
+		if measurable and f.tick and f.slot and f.round then
+			local tx, ty = truthAt(f.round, f.tick, f.slot)
+			if tx and quiet(f.round, f.tick) then
+				forecastError[#forecastError + 1] = math.sqrt((f.forecastX - tx) ^ 2 + (f.forecastY - ty) ^ 2)
+				drawnError[#drawnError + 1] = math.sqrt((f.x - tx) ^ 2 + (f.y - ty) ^ 2)
+			end
+		end
+		if previous and previous.slot == f.slot and previous.round == f.round then
+			local jump = math.sqrt(((f.x - f.sx) - (previous.x - previous.sx)) ^ 2
+				+ ((f.y - f.sy) - (previous.y - previous.sy)) ^ 2)
+			jumps[#jumps + 1] = jump
+			if jump > 4 then
+				pops += 1
+				if pops <= 3 then
+					local tag = name .. " pop" .. pops
+					self:metric("prediction-debug", tag .. " jump", jump, "units")
+					self:metric("prediction-debug", tag .. " error at restore", previous.errorUnits or -1, "units")
+					self:metric("prediction-debug", tag .. " error now", f.errorUnits or -1, "units")
+					self:metric("prediction-debug", tag .. " weight before", previous.weight, "")
+					self:metric("prediction-debug", tag .. " weight after", f.weight, "")
+					self:metric("prediction-debug", tag .. " forecast moved", math.sqrt((f.px - previous.px) ^ 2 + (f.py - previous.py) ^ 2), "units")
+					self:metric("prediction-debug", tag .. " shared moved", math.sqrt((f.sx - previous.sx) ^ 2 + (f.sy - previous.sy) ^ 2), "units")
+					self:metric("prediction-debug", tag .. " gap shared", f.sharedGap, "units")
+				end
+			end
+			local vx, vy = (f.sx - previous.sx) / (f.dt * 60), (f.sy - previous.sy) / (f.dt * 60)
+			local speed = math.sqrt(vx * vx + vy * vy)
+			if speed > 1 and speed < 6 then
+				ahead[#ahead + 1] = ((f.x - f.sx) * vx + (f.y - f.sy) * vy) / speed / speed * (1000 / 60)
+			end
+		end
+		previous = f
+	end
+	local frames = #pred.frames
+	local group = "prediction"
+	self:metric(group, name .. " frames with a prediction", frames, "frames")
+	self:metric(group, name .. " drawn: mostly predicted (weight >= 0.9)", 100 * trusted / frames, "%")
+	self:metric(group, name .. " drawn: shared timeline only (weight <= 0.1)", 100 * ignored / frames, "%")
+	self:metric(group, name .. " forecast vs server at the target tick p50", percentile(forecastError, 0.5), "units")
+	self:metric(group, name .. " forecast vs server at the target tick p95", percentile(forecastError, 0.95), "units")
+	self:metric(group, name .. " forecast vs server at the target tick max", percentile(forecastError, 1), "units")
+	self:metric(group, name .. " drawn vs server at the target tick p95", percentile(drawnError, 0.95), "units")
+	self:metric(group, name .. " drawn ahead of the shared timeline p50", percentile(ahead, 0.5), "ms")
+	self:metric(group, name .. " drawn ahead of the shared timeline p95", percentile(ahead, 0.95), "ms")
+	self:metric(group, name .. " frame-to-frame change of the offset p99", percentile(jumps, 0.99), "units")
+	self:metric(group, name .. " frame-to-frame change of the offset max", percentile(jumps, 1), "units")
+	self:metric(group, name .. " offset pops above 4 units", pops, "frames")
+	self:metric(group, name .. " shared timeline already overlapping", sharedOverlaps, "frames")
+	local total = 0
+	for _, cost in ipairs(pred.costs) do
+		total += cost
+	end
+	self:metric(group, name .. " advance cost p50", percentile(pred.costs, 0.5), "us")
+	self:metric(group, name .. " advance cost p95", percentile(pred.costs, 0.95), "us")
+	self:metric(group, name .. " advance cost max", percentile(pred.costs, 1), "us")
+	self:metric(group, name .. " ticks re-simulated per call p95", percentile(pred.ticks, 0.95), "ticks")
+	self:metric(group, name .. " ticks re-simulated per call max", percentile(pred.ticks, 1), "ticks")
+	self:metric(group, name .. " prediction CPU per second of play", total / 1000 / math.max(1, self.scheduler.now), "ms/s")
+	self:check("prediction: the drawn own disc never overlaps something the shared timeline does not",
+		falseOverlaps == 0, name .. ": " .. falseOverlaps .. " frames")
+	-- Regression limits with a wide margin over what the game measures today (p95 about 1 unit, pops under 1%).
+	-- Pops are the offset coming back to the shared timeline as the disc closes on the ball: they cannot be zero.
+	if frames >= 600 then
+		if measurable then
+			self:check("prediction: the forecast stays within 4 units of the server (p95)",
+				percentile(forecastError, 0.95) <= 4, string.format("%s p95 %.2f", name, percentile(forecastError, 0.95)))
+		end
+		-- The game's own measure against the states it receives (it needs no truth table): p95 under 4 units.
+		if #client.corrections >= 100 then
+			self:check("prediction: the correction against received states stays small (p95 under 4 units)",
+				percentile(client.corrections, 0.95) <= 4,
+				string.format("%s p95 %.2f", name, percentile(client.corrections, 0.95)))
+		end
+		self:check("prediction: the drawn offset rarely jumps (pops above 4 units under 2% of frames)",
+			pops <= frames * 0.02, string.format("%s %d of %d frames", name, pops, frames))
+	end
+end
+
 function Harness:finish()
 	local elapsed = self.scheduler.now
 	local all = { self.server }
@@ -901,6 +1107,9 @@ function Harness:finish()
 			self:metric("prediction", name .. " player correction p95", percentile(client.corrections, 0.95), "units")
 			self:metric("prediction", name .. " player correction max", percentile(client.corrections, 1), "units")
 			self:metric("prediction", name .. " ball correction p95", percentile(client.ballCorrections, 0.95), "units")
+		end
+		if client.pred and #client.pred.frames > 0 then
+			self:reportPrediction(client, name)
 		end
 		local plays = {}
 		for _, sound in ipairs(client.audio) do

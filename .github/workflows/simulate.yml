@@ -68,6 +68,21 @@ jobs:
             luau "$test_file"
           done < <(find tests/luau -type f -name '*.luau' -print0 | sort -z)
 
+      - name: Compile the Roblox client chunk with Luau
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "$RUNNER_TEMP/luau" -maxdepth 1 -type f -printf '%f\n' | sort
+          compiler="$RUNNER_TEMP/luau/luau-compile"
+          if [ ! -x "$compiler" ]; then
+            echo "::error::luau-compile is missing from the downloaded Luau bundle"
+            exit 1
+          fi
+          "$compiler" src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau >/dev/null
+          "$compiler" src/ReplicatedStorage/HaxballLab/MatchHudStatus/init.luau >/dev/null
+          "$compiler" src/ReplicatedStorage/HaxballLab/SettingsPanel/init.luau >/dev/null
+          echo "PASS: client, HUD and settings UI modules compile with Luau"
+
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
 

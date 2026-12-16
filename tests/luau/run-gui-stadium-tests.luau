@@ -753,8 +753,10 @@ boundedStart.ball.x, boundedStart.ball.vx = 0, -3
 local boundedEnd = presentationState(2)
 boundedEnd.ball.x, boundedEnd.ball.vx = 2, 3
 local bounded = sampleBufferedMidpoint(boundedPresentation, boundedStart, boundedEnd)
+-- A reversal is drawn as the two straight legs it really was (out to the turn, back), which can pass the
+-- endpoints by at most the excursion bound (a quarter of speed * duration = 1.5 here); never a spline loop.
 check("collision-direction changes cannot create large spline overshoot",
-    bounded ~= nil and bounded.ball.x >= 0 and bounded.ball.x <= 2)
+    bounded ~= nil and bounded.ball.x >= -1.5 and bounded.ball.x <= 3.5)
 
 local kickoffPresentation = SnapshotBuffer.new()
 local kickoffStart = presentationState(0, "kickoff")
@@ -1417,6 +1419,28 @@ do
 	check("kick aim: the direction is a unit vector", state == "ready" and math.abs(dx * dx + dy * dy - 1) < 1e-9)
 	check("kick aim: the range matches the physics extra reach", Renderer.kickAim(0, 0, 15, 15 + 10 + 3.9, 0, 10) == 1
 		and select(3, Renderer.kickAim(0, 0, 15, 15 + 10 + 4.1, 0, 10)) == "near")
+end
+
+do
+	-- HUD button row: centred on Roblox's top bar, never pushed a row lower by the inset.
+	local HudInsets = require("../../src/ReplicatedStorage/HaxballLab/HudInsets")
+	check("hud row: a 44px button is centred on a 58px bar", HudInsets.rowTop(58, 44) == 7)
+	check("hud row: a short bar still keeps a 4px margin", HudInsets.rowTop(36, 44) == 4 and HudInsets.rowTop(0, 44) == 4)
+	check("hud row: a taller bar centres lower", HudInsets.rowTop(66, 44) == 11)
+	local wide1, wide2, wide3 = HudInsets.slot(1260, 58, 1), HudInsets.slot(1260, 58, 2), HudInsets.slot(1260, 58, 3)
+	check("hud row: wide screens get one row of three equal buttons on the bar line", wide1.y == 7 and wide2.y == 7 and wide3.y == 7
+		and wide2.x - wide1.x == 54 and wide3.x - wide2.x == 54 and wide1.size == 44 and not wide1.compact)
+	local c1, c2, c3 = HudInsets.slot(844, 58, 1), HudInsets.slot(844, 58, 2), HudInsets.slot(844, 58, 3)
+	check("hud row: compact screens stack the buttons under the bar, clear of the scoreboard", c1.compact and c1.x == 12 and c2.x == 12
+		and c1.y >= 58 and c2.y - c1.y == 48 and c3.y - c2.y == 48 and c1.size == 40)
+	check("hud row: bar height comes from the top-bar rectangle first", HudInsets.barHeight({
+		TopbarInset = { Height = 58 }, GetGuiInset = function() return { Y = 36 } end,
+	}) == 58)
+	check("hud row: then from the gui inset", HudInsets.barHeight({
+		TopbarInset = { Height = 0 }, GetGuiInset = function(self) return { Y = 36 } end,
+	}) == 36)
+	check("hud row: then from a default", HudInsets.barHeight(nil) == HudInsets.DefaultBarHeight
+		and HudInsets.barHeight({ GetGuiInset = function() return { Y = 0 } end }, 40) == 40)
 end
 
 print(string.format("GUI_STADIUM_TESTS_OK passed=%d", passed))

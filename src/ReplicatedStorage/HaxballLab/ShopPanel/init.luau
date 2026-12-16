@@ -10,6 +10,7 @@
 -- and SimpleSoccerCosmetic from the local player.
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
@@ -54,6 +55,9 @@ local function create(className, parent, properties)
 		object.Selectable = true
 	end
 	object.Parent = parent
+	if object:IsA("GuiButton") then
+		UiFeedback.bindButton(object)
+	end
 	return object
 end
 
@@ -1524,6 +1528,7 @@ function Panel:open()
 		self.built = true
 	end
 	self.opened = true
+	UiFeedback.play("panelOpen")
 	self.running = true
 	self.gui.Enabled = true
 	if not self.selectedId then
@@ -1548,6 +1553,7 @@ function Panel:close()
 		return
 	end
 	self.opened = false
+	UiFeedback.play("panelClose")
 	self:_stopTabPulses()
 	self.hoveredId = nil
 	if self.show and type(self.show.cancelPreparation) == "function" then

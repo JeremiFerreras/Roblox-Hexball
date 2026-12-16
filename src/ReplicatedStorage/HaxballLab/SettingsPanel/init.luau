@@ -7,6 +7,7 @@ local GuiService = game:GetService("GuiService")
 
 local Model = require(script.Parent:WaitForChild("SettingsModel"))
 local Palette = require(script.Parent:WaitForChild("MainMenu")).Palette
+local UiFeedback = require(script.Parent:WaitForChild("UiFeedback"))
 
 local SettingsPanel = {}
 SettingsPanel.__index = SettingsPanel
@@ -34,6 +35,9 @@ local function create(className, parent, properties)
 		object.Selectable = true
 	end
 	object.Parent = parent
+	if object:IsA("GuiButton") then
+		UiFeedback.bindButton(object)
+	end
 	return object
 end
 local activeTweens = setmetatable({}, { __mode = "k" })
@@ -221,15 +225,17 @@ function SettingsPanel:gameButton(parent, position)
 		Name = "SettingsGear",
 		Position = position,
 		Size = UDim2.fromOffset(44, 44),
-		BackgroundColor3 = Color3.fromRGB(25, 27, 29),
-		BackgroundTransparency = 0.3,
+		-- Same fill and outline as the leave and style buttons beside it, so the row reads as one set.
+		BackgroundColor3 = Color3.fromRGB(35, 55, 41),
+		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
 		Text = "",
 		ZIndex = 5,
 	})
 	round(button)
-	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(25, 27, 29))
+	create("UIStroke", button, { Color = Color3.fromRGB(157, 181, 139), Transparency = 0.62, Thickness = 1 })
+	local gear = makeGear(button, Color3.fromRGB(240, 242, 236), Color3.fromRGB(35, 55, 41))
 	gear.Position = UDim2.fromScale(0.5, 0.5)
 	gear.Size = UDim2.fromScale(1, 0.52)
 	gear.ZIndex = 6
@@ -327,6 +333,7 @@ local function makeSlider(self, parent, id, label, order, custom)
 			dragging = false
 			self.scroll.ScrollingEnabled = true
 			tween(knobScale, 0.12, { Scale = 1 })
+			UiFeedback.play("release")
 		end
 	end))
 	-- A selected slider can be adjusted in small steps from a controller without dragging.
@@ -377,20 +384,25 @@ local function makeSection(self, title, order, bodyHeight, build, headerWidth)
 		BackgroundColor3 = THEME.section,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		ClipsDescendants = true,
+		-- Let the header grow outside the section while BodyClip hides collapsed content.
+		ClipsDescendants = false,
 		Size = UDim2.new(1, 0, 0, SECTION_HEADER),
 		LayoutOrder = order,
 	})
 	round(container, 12)
+	local width = headerWidth or 1
 	local header = create("TextButton", container, {
 		Name = "Header",
-		Size = UDim2.new(headerWidth or 1, 0, 0, SECTION_HEADER),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(width / 2, 0, 0, SECTION_HEADER / 2),
+		Size = UDim2.new(width, 0, 0, SECTION_HEADER - 4),
 		BackgroundColor3 = THEME.section,
 		BackgroundTransparency = 0.12,
 		Text = "",
 		AutoButtonColor = false,
 	})
 	round(header, 12)
+	hoverable(header, 1.045)
 	local label = text(header, "Title", title, 17, Palette.text, Enum.Font.GothamBold)
 	label.Position = UDim2.new(0, 16, 0, 0)
 	label.Size = UDim2.new(1, -60, 1, 0)
@@ -398,9 +410,15 @@ local function makeSection(self, title, order, bodyHeight, build, headerWidth)
 	chevron.AnchorPoint = Vector2.new(0.5, 0.5)
 	chevron.Position = UDim2.new(1, -26, 0.5, 0)
 	chevron.Size = UDim2.fromOffset(24, 24)
-	local body = create("Frame", container, {
-		Name = "Body",
+	local bodyClip = create("Frame", container, {
+		Name = "BodyClip",
 		Position = UDim2.fromOffset(0, SECTION_HEADER),
+		Size = UDim2.new(1, 0, 0, 0),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+	})
+	local body = create("Frame", bodyClip, {
+		Name = "Body",
 		Size = UDim2.new(1, 0, 0, bodyHeight),
 		BackgroundTransparency = 1,
 	})
@@ -415,8 +433,12 @@ local function makeSection(self, title, order, bodyHeight, build, headerWidth)
 	end)
 	header.Activated:Connect(function()
 		open = not open
+		local expandedHeight = open and bodyHeight or 0
 		tween(container, 0.3, {
-			Size = UDim2.new(1, 0, 0, SECTION_HEADER + (open and bodyHeight or 0)),
+			Size = UDim2.new(1, 0, 0, SECTION_HEADER + expandedHeight),
+		}, Enum.EasingStyle.Quint)
+		tween(bodyClip, 0.3, {
+			Size = UDim2.new(1, 0, 0, expandedHeight),
 		}, Enum.EasingStyle.Quint)
 		tween(chevron, 0.3, { Rotation = open and 90 or 0 }, Enum.EasingStyle.Quint)
 	end)
@@ -484,27 +506,53 @@ function SettingsPanel:_buildTeamPreference(parent)
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		})
 		local scale = create("UIScale", choice, { Scale = selected and 1.035 or 1 })
-		choice.MouseEnter:Connect(function()
+		local entry = {
+			id = option.id,
+			stroke = stroke,
+			scale = scale,
+			gradient = gradient,
+			hovered = false,
+		}
+		local function refreshScale()
 			local active = self.model:getTeamPreference() == option.id
-			tween(scale, 0.16, { Scale = active and 1.055 or 1.025 }, Enum.EasingStyle.Quint)
+			local target = active and (entry.hovered and 1.07 or 1.035)
+				or (entry.hovered and 1.05 or 1)
+			tween(scale, 0.16, { Scale = target }, Enum.EasingStyle.Quint)
+		end
+		local function setHovered(value)
+			entry.hovered = value
+			refreshScale()
+		end
+		choice.MouseEnter:Connect(function() setHovered(true) end)
+		choice.MouseLeave:Connect(function() setHovered(false) end)
+		choice.SelectionGained:Connect(function() setHovered(true) end)
+		choice.SelectionLost:Connect(function() setHovered(false) end)
+		choice.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				setHovered(true)
+			end
 		end)
-		choice.MouseLeave:Connect(function()
-			local active = self.model:getTeamPreference() == option.id
-			tween(scale, 0.16, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Quint)
+		choice.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				setHovered(false)
+			end
 		end)
 		choice.Activated:Connect(function()
 			self.model:setTeamPreference(option.id)
-			for _, entry in ipairs(self.preferenceButtons) do
-				local active = entry.id == option.id
-				tween(entry.stroke, 0.18, {
+			for _, preference in ipairs(self.preferenceButtons) do
+				local active = preference.id == option.id
+				tween(preference.stroke, 0.18, {
 					Transparency = active and 0.08 or 0.72,
 					Thickness = active and 2 or 1,
 				}, Enum.EasingStyle.Quint)
-				tween(entry.scale, 0.18, { Scale = active and 1.035 or 1 }, Enum.EasingStyle.Quint)
-				tween(entry.gradient, 0.28, { Offset = active and Vector2.new(0.1, 0) or Vector2.zero }, Enum.EasingStyle.Quad)
+				preference.refreshScale()
+				tween(preference.gradient, 0.28, {
+					Offset = active and Vector2.new(0.1, 0) or Vector2.zero,
+				}, Enum.EasingStyle.Quad)
 			end
 		end)
-		self.preferenceButtons[index] = { id = option.id, stroke = stroke, scale = scale, gradient = gradient }
+		entry.refreshScale = refreshScale
+		self.preferenceButtons[index] = entry
 	end
 end
 
@@ -534,6 +582,7 @@ function SettingsPanel:_buildPingToggle(parent)
 		Text = "",
 	})
 	round(button, 10)
+	hoverable(button, 1.06)
 	local stroke = create("UIStroke", button, {
 		Color = Palette.line,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -578,6 +627,7 @@ function SettingsPanel:_buildVersionToggle(parent)
 		Text = "",
 	})
 	round(button, 10)
+	hoverable(button, 1.06)
 	local stroke = create("UIStroke", button, {
 		Color = Palette.line,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -622,6 +672,7 @@ function SettingsPanel:_buildFlagToggle(parent, id, name, label, onText, offText
 		Text = "",
 	})
 	round(button, 10)
+	hoverable(button, 1.06)
 	local stroke = create("UIStroke", button, {
 		Color = Palette.line,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -791,6 +842,7 @@ function SettingsPanel:_buildControls(body)
 				Text = "",
 			})
 			round(button, 8)
+			hoverable(button, 1.05)
 			local stroke = create("UIStroke", button, { Color = Palette.line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 			button.Activated:Connect(function()
 				if self.capture and self.capture.device == device and self.capture.id == action.id then
@@ -814,6 +866,7 @@ function SettingsPanel:_buildControls(body)
 			Text = "Restablecer " .. string.lower(DEVICE_TITLES[device]),
 		})
 		round(reset, 8)
+		hoverable(reset, 1.045)
 		reset.Activated:Connect(function()
 			self:_stopCapture()
 			self.controlMessage = "Controles restablecidos."
@@ -872,6 +925,7 @@ function SettingsPanel:_buildTouch(body)
 			Text = label,
 		})
 		round(button, 8)
+		hoverable(button, 1.045)
 		button.Activated:Connect(callback)
 	end
 	actionButton("MoveTouchControls", "Mover joystick y botón de tiro", 10, function()
@@ -1133,6 +1187,7 @@ function SettingsPanel:open()
 		end
 	end
 	self.isOpen = true
+	UiFeedback.play("panelOpen")
 	self.token += 1
 	self.gui.Enabled = true
 	self:_layout()
@@ -1151,6 +1206,7 @@ function SettingsPanel:close()
 	end
 	self:_stopCapture()
 	self.isOpen = false
+	UiFeedback.play("panelClose")
 	self.token += 1
 	local mine = self.token
 	tween(self.scrim, 0.2, { BackgroundTransparency = 1 })

@@ -73,4 +73,33 @@ noisy:push({ matchId = 2, round = 1, tick = 1, matchPhase = "playing", coreMode 
     ball = { x = 0, y = 0 }, players = {} }, 21)
 check("a new match starts from the smallest buffer", noisy.delayTicks == 2, noisy.delayTicks)
 
+-- A bounce between two states is drawn as a corner at the wall, not a rounded curve that stops short of it.
+do
+    local WALL, SPEED, TICKS = 97, 5, 60 * 12
+    local states, x, v = {}, 0, SPEED
+    for t = 0, TICKS do
+        states[t] = { x = x, vx = v }
+        x += v
+        if x > WALL then x = 2 * WALL - x v = -v elseif x < 0 then x = -x v = -v end
+    end
+    local buffer, peak, trough = SnapshotBuffer.new(), -math.huge, math.huge
+    local nextTick = 0
+    for frame = 1, 240 * 11 do
+        local now = frame / 240
+        -- 30 Hz delivery: every other tick, 40 ms after it was produced.
+        while nextTick <= TICKS and nextTick / 60 + 0.04 <= now do
+            buffer:push({ matchId = 1, round = 1, tick = nextTick, matchPhase = "playing", coreMode = true,
+                ball = { x = states[nextTick].x, y = 0, vx = states[nextTick].vx, vy = 0 }, players = {} }, now)
+            nextTick += 2
+        end
+        local poses = buffer:sample(now)
+        if poses and now > 4 then
+            peak = math.max(peak, poses.ball.x)
+            trough = math.min(trough, poses.ball.x)
+        end
+    end
+    check("a bounce reaches the wall instead of stopping short", peak > WALL - 0.75, peak)
+    check("a bounce never crosses the wall by more than the spline bound", peak <= WALL + 2.5 and trough >= -2.5, peak .. " " .. trough)
+end
+
 print(string.format("PASS %d smoothness checks", passed))
