@@ -19,12 +19,12 @@ local MAP_WIDTH, MAP_HEIGHT = 300, 144
 -- Dark slate (the home screen's ink and card colours) with the game's gold as the one accent: gold banner,
 -- ring, tabs and hexagon. The rating bars climb from slate through gold to green; the pitch stays green.
 local COLORS = {
-	window = Color3.fromRGB(18, 26, 36),
-	card = Color3.fromRGB(28, 38, 50),
-	tile = Color3.fromRGB(36, 48, 62),
-	tileEdge = Color3.fromRGB(62, 78, 96),
-	pill = Color3.fromRGB(38, 50, 64),
-	track = Color3.fromRGB(50, 64, 80),
+	window = Color3.fromRGB(12, 16, 23),
+	card = Color3.fromRGB(18, 24, 33),
+	tile = Color3.fromRGB(22, 29, 40),
+	tileEdge = Color3.fromRGB(37, 47, 61),
+	pill = Color3.fromRGB(30, 39, 52),
+	track = Color3.fromRGB(38, 48, 62),
 	gold = Color3.fromRGB(247, 196, 72),
 	bannerFrom = Color3.fromRGB(247, 196, 72),
 	bannerMiddle = Color3.fromRGB(238, 176, 58),
@@ -32,13 +32,13 @@ local COLORS = {
 	ink = Color3.fromRGB(18, 26, 36),
 	inkSoft = Color3.fromRGB(88, 62, 14),
 	text = Color3.fromRGB(248, 250, 244),
-	soft = Color3.fromRGB(170, 182, 194),
+	soft = Color3.fromRGB(150, 163, 178),
 	dark = Color3.fromRGB(14, 20, 30),
 	low = Color3.fromRGB(230, 72, 82),
 	mid = Color3.fromRGB(244, 196, 48),
 	high = Color3.fromRGB(62, 200, 96),
-	pitch = Color3.fromRGB(44, 104, 56),
-	stripe = Color3.fromRGB(50, 114, 62),
+	pitch = Color3.fromRGB(30, 78, 44),
+	stripe = Color3.fromRGB(35, 88, 50),
 	line = Color3.fromRGB(214, 232, 212),
 }
 -- Heat ramp, from the faint rim of a zone to its core.
@@ -139,7 +139,7 @@ local function button(parent, name, content, x, y, width, height, z)
 		Text = content,
 		ZIndex = z,
 	})
-	create("UICorner", item, { CornerRadius = UDim.new(0, 8) })
+	create("UICorner", item, { CornerRadius = UDim.new(0, 5) })
 	return item
 end
 
@@ -203,37 +203,39 @@ function ProfilePanel:_build()
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
-	create("UICorner", window, { CornerRadius = UDim.new(0, 18) })
+	create("UICorner", window, { CornerRadius = UDim.new(0, 10) })
+	create("UIStroke", window, { Color = COLORS.tileEdge, Thickness = 1 })
 	self.window = window
 	self.scale = create("UIScale", window, { Scale = 1 })
 
 	-- White under the gradient, which gives it its colours.
-	local header = box(window, "Header", 10, 10, WIDTH - 20, HEADER - 14, Color3.new(1, 1, 1), 3, 12)
+	local header = box(window, "Header", 10, 10, WIDTH - 20, HEADER - 14, Color3.new(1, 1, 1), 3, 8)
 	header.ClipsDescendants = true
 	self.header = header
 	create("UIGradient", header, {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, COLORS.bannerFrom),
-			ColorSequenceKeypoint.new(0.55, COLORS.bannerMiddle),
-			ColorSequenceKeypoint.new(1, COLORS.bannerTo),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 40, 30)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(24, 30, 41)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 21, 30)),
 		}),
-		Rotation = 12,
+		Rotation = 8,
 	})
-	local ring = box(header, "AvatarRing", 12, 9, 60, 60, COLORS.ink, 4, 30)
+	box(header, "AccentLine", 0, HEADER - 17, WIDTH - 20, 3, COLORS.gold, 4)
+	local ring = box(header, "AvatarRing", 12, 7, 60, 60, COLORS.gold, 4, 30)
 	self.avatar = create("ImageLabel", ring, {
 		Name = "Avatar",
-		Position = UDim2.fromOffset(3, 3),
-		Size = UDim2.fromOffset(54, 54),
+		Position = UDim2.fromOffset(2, 2),
+		Size = UDim2.fromOffset(56, 56),
 		BackgroundColor3 = COLORS.card,
 		BorderSizePixel = 0,
 		ZIndex = 5,
 	})
 	create("UICorner", self.avatar, { CornerRadius = UDim.new(1, 0) })
-	self.displayName = label(header, "DisplayName", "", 86, 9, 250, 28, 23, COLORS.ink, 4)
-	self.userName = label(header, "UserName", "", 86, 36, 250, 16, 12, COLORS.inkSoft, 4)
-	self.flag = box(header, "Flag", 86, 56, 22, 14, COLORS.pill, 4)
+	self.displayName = label(header, "DisplayName", "", 86, 7, 250, 28, 23, COLORS.text, 4)
+	self.userName = label(header, "UserName", "", 86, 34, 250, 16, 12, COLORS.gold, 4)
+	self.flag = box(header, "Flag", 86, 53, 22, 14, COLORS.pill, 4)
 	self.flag.ClipsDescendants = true
-	self.country = label(header, "Country", "", 114, 54, 220, 18, 12, COLORS.ink, 4)
+	self.country = label(header, "Country", "", 114, 51, 220, 18, 12, COLORS.soft, 4)
 	-- Career totals, the first thing the eye lands on in the banner.
 	local totals = create("Frame", header, {
 		Name = "Totals",
@@ -246,15 +248,14 @@ function ProfilePanel:_build()
 	self.totalLabels = {}
 	for index, entry in ipairs({ { "TotalMatches", "PARTIDOS" }, { "TotalGoals", "GOLES" }, { "TotalAssists", "ASISTENCIAS" } }) do
 		local x = (index - 1) * 78
-		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 0, 78, 30, 25, COLORS.ink, 4, Enum.TextXAlignment.Center)
-		label(totals, "Caption", entry[2], x, 30, 78, 14, 10, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
+		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 0, 78, 30, 25, COLORS.text, 4, Enum.TextXAlignment.Center)
+		label(totals, "Caption", entry[2], x, 30, 78, 14, 10, COLORS.gold, 4, Enum.TextXAlignment.Center)
 		if index > 1 then
-			local divider = box(totals, "Divider", x, 6, 1, 34, COLORS.ink, 4)
-			divider.BackgroundTransparency = 0.8
+			box(totals, "Divider", x, 6, 1, 34, COLORS.tileEdge, 4)
 		end
 	end
-	self.clubLine = label(header, "Club", "", 336, 54, 234, 16, 12, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
-	self.like = button(header, "LikeButton", "ME GUSTA", 574, 21, 146, 36, 4)
+	self.clubLine = label(header, "Club", "", 336, 52, 234, 16, 12, COLORS.soft, 4, Enum.TextXAlignment.Center)
+	self.like = button(header, "LikeButton", "ME GUSTA", 574, 19, 146, 34, 4)
 	self.like.Activated:Connect(function()
 		local data = self.data
 		if data and not data.own and not data.liked then
@@ -263,11 +264,12 @@ function ProfilePanel:_build()
 	end)
 	-- One soft light that sweeps across the banner when the profile arrives.
 	local shimmer = box(header, "Shimmer", -90, -20, 54, 120, Color3.new(1, 1, 1), 6)
-	shimmer.BackgroundTransparency = 0.82
+	shimmer.BackgroundTransparency = 0.9
 	shimmer.Rotation = 18
 	shimmer.Visible = false
 	self.shimmer = shimmer
-	local close = button(header, "CloseButton", "X", 728, 21, 40, 36, 4)
+	local close = button(header, "CloseButton", "X", 728, 19, 40, 34, 4)
+	close.BackgroundColor3 = COLORS.pill
 	close.Activated:Connect(function()
 		self:close()
 	end)
@@ -281,9 +283,9 @@ function ProfilePanel:_build()
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 	})
-	self.stats = box(self.body, "Stats", 10, 4, 470, HEIGHT - HEADER - 14, COLORS.card, 4, 12)
-	local tabs = box(self.body, "Tabs", 490, 4, 300, 30, COLORS.pill, 4, 8)
-	self.tabIndicator = box(tabs, "TabIndicator", 2, 2, 146, 26, COLORS.gold, 5, 6)
+	self.stats = box(self.body, "Stats", 10, 4, 470, HEIGHT - HEADER - 14, COLORS.card, 4, 8)
+	local tabs = box(self.body, "Tabs", 490, 4, 300, 30, COLORS.card, 4, 6)
+	self.tabIndicator = box(tabs, "TabIndicator", 2, 27, 146, 3, COLORS.gold, 5)
 	self.heatTab = button(tabs, "HeatTab", "ACTIVIDAD", 0, 0, 150, 30, 6)
 	self.goalTab = button(tabs, "GoalTab", "GOLES", 150, 0, 150, 30, 6)
 	for _, item in ipairs({ self.heatTab, self.goalTab }) do
@@ -298,9 +300,9 @@ function ProfilePanel:_build()
 	end)
 	self.mapHost = box(self.body, "Map", 490, 40, MAP_WIDTH, MAP_HEIGHT, COLORS.pitch, 4)
 	self.mapHost.ClipsDescendants = true
-	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 10) })
+	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 6) })
 	self.mapNote = label(self.body, "MapNote", "", 490, 188, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
-	self.radar = box(self.body, "Radar", 490, 208, 300, 146, COLORS.card, 4, 12)
+	self.radar = box(self.body, "Radar", 490, 208, 300, 146, COLORS.card, 4, 8)
 end
 
 function ProfilePanel:_fit()
@@ -340,7 +342,7 @@ function ProfilePanel:open(userId)
 	tween(self.scale, 0.28, { Scale = self.fitScale }, 0, Enum.EasingStyle.Back)
 	self.header.Position = UDim2.fromOffset(10, 0)
 	tween(self.header, 0.32, { Position = UDim2.fromOffset(10, 10) }, 0.08)
-	self.tabIndicator.Position = UDim2.fromOffset(2, 2)
+	self.tabIndicator.Position = UDim2.fromOffset(2, 27)
 	self.status.Text = "Cargando perfil..."
 	local other = Players:GetPlayerByUserId(userId)
 	self.displayName.Text = other and other.DisplayName or ""
@@ -436,11 +438,11 @@ function ProfilePanel:_renderLike(animate)
 	like.Visible = true
 	local background, ink, heart
 	if data.own then
-		background, ink, heart = COLORS.ink, COLORS.gold, COLORS.gold
+		background, ink, heart = COLORS.pill, COLORS.gold, COLORS.gold
 	elseif data.liked then
-		background, ink, heart = COLORS.ink, COLORS.gold, COLORS.low
+		background, ink, heart = COLORS.pill, COLORS.gold, COLORS.low
 	else
-		background, ink, heart = COLORS.text, COLORS.ink, COLORS.ink
+		background, ink, heart = COLORS.gold, COLORS.ink, COLORS.ink
 	end
 	like.BackgroundColor3, like.TextColor3 = background, ink
 	if data.own then
@@ -587,8 +589,8 @@ function ProfilePanel:_renderStats()
 	local cardWidth, inner = 146, 126
 	local rowHeights = { 168, 112 }
 	local function bar(parent, y, height, value, delay, seconds)
-		local track = box(parent, "Track", 10, y, inner, height, COLORS.track, 6, 2)
-		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7, 2)
+		local track = box(parent, "Track", 10, y, inner, height, COLORS.track, 6, 1)
+		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7, 1)
 		tween(fill, seconds, { Size = UDim2.fromOffset(inner * math.clamp(value, 0, 100) / 100, height) }, delay)
 	end
 	local best
@@ -608,22 +610,24 @@ function ProfilePanel:_renderStats()
 			GroupTransparency = 1,
 			ZIndex = 5,
 		})
-		create("UICorner", card, { CornerRadius = UDim.new(0, 10) })
+		create("UICorner", card, { CornerRadius = UDim.new(0, 6) })
 		local stroke = create("UIStroke", card, { Color = COLORS.tileEdge, Thickness = 1 })
 		self.cards[index] = { stroke = stroke }
 		tween(card, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(x, y) }, delay)
 		local color = ProfilePanel.colorOf(stat.value)
-		label(card, "Name", stat.label, 10, 7, 84, 24, 15, COLORS.text, 6)
-		local value = label(card, "Value", "0", 84, 4, 52, 28, 22, color, 6, Enum.TextXAlignment.Right)
+		label(card, "Name", stat.label, 10, 8, 84, 22, 14, COLORS.text, 6)
+		local badge = box(card, "Badge", 92, 6, 44, 26, color, 6, 4)
+		badge.BackgroundTransparency = 0.82
+		local value = label(card, "Value", "0", 92, 6, 44, 26, 17, color, 7, Enum.TextXAlignment.Center)
 		self:_count(value, math.floor(stat.value), delay + 0.1, 0.8)
-		bar(card, 36, 6, stat.value, delay + 0.15, 0.7)
+		bar(card, 38, 4, stat.value, delay + 0.15, 0.7)
 		for order, sub in ipairs(stat.subs) do
 			local top = 52 + (order - 1) * 28
-			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, 90, 16, 13, COLORS.soft, 6)
-			local number = label(card, "SubValue", "0", 100, top, 36, 16, 13, ProfilePanel.colorOf(sub.value), 6,
+			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, 90, 16, 12, COLORS.soft, 6)
+			local number = label(card, "SubValue", "0", 100, top, 36, 16, 12, ProfilePanel.colorOf(sub.value), 6,
 				Enum.TextXAlignment.Right)
 			self:_count(number, math.floor(sub.value), delay + 0.2 + order * 0.05, 0.7)
-			bar(card, top + 19, 3, sub.value, delay + 0.2 + order * 0.05, 0.6)
+			bar(card, top + 19, 2, sub.value, delay + 0.2 + order * 0.05, 0.6)
 		end
 		-- Hover (or a tap on a phone) lights the same stat in the hexagon.
 		local hit = create("TextButton", card, {
@@ -661,7 +665,7 @@ function ProfilePanel:_renderStats()
 		GroupTransparency = 1,
 		ZIndex = 5,
 	})
-	create("UICorner", strip, { CornerRadius = UDim.new(0, 10) })
+	create("UICorner", strip, { CornerRadius = UDim.new(0, 6) })
 	create("UIStroke", strip, { Color = COLORS.tileEdge, Thickness = 1 })
 	box(strip, "Accent", 0, 0, 5, 36, COLORS.gold, 6)
 	label(strip, "Caption", "DESTACADO", 18, 0, 110, 36, 12, COLORS.gold, 6)
@@ -751,9 +755,9 @@ function ProfilePanel:setMap(kind)
 		return
 	end
 	for tab, item in pairs({ heat = self.heatTab, goals = self.goalTab }) do
-		item.TextColor3 = tab == kind and COLORS.dark or COLORS.text
+		item.TextColor3 = tab == kind and COLORS.text or COLORS.soft
 	end
-	tween(self.tabIndicator, 0.25, { Position = UDim2.fromOffset(kind == "heat" and 2 or 152, 2) }, 0, Enum.EasingStyle.Back)
+	tween(self.tabIndicator, 0.25, { Position = UDim2.fromOffset(kind == "heat" and 2 or 152, 27) }, 0, Enum.EasingStyle.Back)
 	-- Cross-fade: the old map fades out while the new one fades in over it.
 	local previous = self.mapLayer
 	if previous then
@@ -842,7 +846,7 @@ function ProfilePanel:_render()
 	self:_renderStats()
 	self:_renderLike(true)
 	self:setMap(self.map)
-	self.tabIndicator.Position = UDim2.fromOffset(self.map == "heat" and 2 or 152, 2)
+	self.tabIndicator.Position = UDim2.fromOffset(self.map == "heat" and 2 or 152, 27)
 	self.shimmer.Position = UDim2.fromOffset(-90, -20)
 	self.shimmer.Visible = true
 	local sweep = tween(self.shimmer, 0.9, { Position = UDim2.fromOffset(WIDTH, -20) }, 0.3, Enum.EasingStyle.Sine,
