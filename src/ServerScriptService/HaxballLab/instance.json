@@ -143,10 +143,12 @@
     "ServerScriptService/HaxballLab/TeleportGate",
     "ServerScriptService/HaxballLab/RejoinDirectory",
     "ServerScriptService/HaxballLab/SettingsStore",
-    "ServerScriptService/HaxballLab/SettingsServer"
+    "ServerScriptService/HaxballLab/SettingsServer",
+    "ServerScriptService/HaxballLab/UserCommandConfig"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,
