@@ -13,19 +13,21 @@ ProfilePanel.__index = ProfilePanel
 local WIDTH, HEIGHT = 800, 456
 local HEADER = 92
 local MAP_WIDTH, MAP_HEIGHT = 300, 144
--- Dark navy with a violet banner, teal and orange accents (the look of a football card database).
+-- Dark slate (the home screen's ink and card colours) with the game's gold as the one accent: gold banner,
+-- ring, tabs and hexagon. The green/yellow/red of the rating bars and the pitch stay: they carry meaning.
 local COLORS = {
-	window = Color3.fromRGB(15, 18, 32),
-	card = Color3.fromRGB(24, 28, 48),
-	pill = Color3.fromRGB(34, 39, 64),
-	track = Color3.fromRGB(42, 47, 74),
-	bannerFrom = Color3.fromRGB(32, 24, 74),
-	bannerMiddle = Color3.fromRGB(70, 36, 138),
-	bannerTo = Color3.fromRGB(22, 58, 128),
-	text = Color3.fromRGB(244, 246, 255),
-	soft = Color3.fromRGB(160, 168, 200),
-	teal = Color3.fromRGB(78, 204, 163),
-	orange = Color3.fromRGB(255, 134, 36),
+	window = Color3.fromRGB(18, 26, 36),
+	card = Color3.fromRGB(28, 38, 50),
+	pill = Color3.fromRGB(38, 50, 64),
+	track = Color3.fromRGB(50, 64, 80),
+	gold = Color3.fromRGB(247, 196, 72),
+	bannerFrom = Color3.fromRGB(247, 196, 72),
+	bannerMiddle = Color3.fromRGB(238, 176, 58),
+	bannerTo = Color3.fromRGB(214, 143, 42),
+	ink = Color3.fromRGB(18, 26, 36),
+	inkSoft = Color3.fromRGB(88, 62, 14),
+	text = Color3.fromRGB(248, 250, 244),
+	soft = Color3.fromRGB(170, 182, 194),
 	dark = Color3.fromRGB(14, 20, 30),
 	low = Color3.fromRGB(230, 72, 82),
 	mid = Color3.fromRGB(244, 196, 48),
@@ -157,7 +159,7 @@ function ProfilePanel:_build()
 		Name = "Scrim",
 		Selectable = false,
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(6, 8, 18),
+		BackgroundColor3 = Color3.fromRGB(6, 10, 14),
 		BackgroundTransparency = 0.55,
 		AutoButtonColor = false,
 		Text = "",
@@ -192,7 +194,7 @@ function ProfilePanel:_build()
 		}),
 		Rotation = 12,
 	})
-	local ring = box(header, "AvatarRing", 12, 9, 60, 60, COLORS.teal, 4, 30)
+	local ring = box(header, "AvatarRing", 12, 9, 60, 60, COLORS.ink, 4, 30)
 	self.avatar = create("ImageLabel", ring, {
 		Name = "Avatar",
 		Position = UDim2.fromOffset(3, 3),
@@ -202,13 +204,13 @@ function ProfilePanel:_build()
 		ZIndex = 5,
 	})
 	create("UICorner", self.avatar, { CornerRadius = UDim.new(1, 0) })
-	self.displayName = label(header, "DisplayName", "", 86, 9, 250, 28, 23, COLORS.text, 4)
-	self.userName = label(header, "UserName", "", 86, 36, 250, 16, 12, COLORS.soft, 4)
+	self.displayName = label(header, "DisplayName", "", 86, 9, 250, 28, 23, COLORS.ink, 4)
+	self.userName = label(header, "UserName", "", 86, 36, 250, 16, 12, COLORS.inkSoft, 4)
 	self.flag = box(header, "Flag", 86, 56, 22, 14, COLORS.pill, 4)
 	self.flag.ClipsDescendants = true
-	self.country = label(header, "Country", "", 114, 54, 220, 18, 12, COLORS.text, 4)
-	self.matches = label(header, "Matches", "", 350, 29, 200, 20, 13, COLORS.text, 4, Enum.TextXAlignment.Center)
-	self.clubLine = label(header, "Club", "", 350, 52, 200, 18, 12, COLORS.soft, 4, Enum.TextXAlignment.Center)
+	self.country = label(header, "Country", "", 114, 54, 220, 18, 12, COLORS.ink, 4)
+	self.matches = label(header, "Matches", "", 350, 29, 200, 20, 13, COLORS.ink, 4, Enum.TextXAlignment.Center)
+	self.clubLine = label(header, "Club", "", 350, 52, 200, 18, 12, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
 	self.like = button(header, "LikeButton", "ME GUSTA", 576, 21, 140, 36, 4)
 	self.like.Activated:Connect(function()
 		local data = self.data
@@ -318,12 +320,12 @@ function ProfilePanel:_renderLike()
 	self.like.Visible = true
 	if data.own then
 		self.like.Text = data.likes and (tostring(data.likes) .. " ME GUSTA") or "ME GUSTA: --"
-		self.like.BackgroundColor3 = COLORS.teal
-		self.like.TextColor3 = COLORS.dark
+		self.like.BackgroundColor3 = COLORS.ink
+		self.like.TextColor3 = COLORS.gold
 	else
 		self.like.Text = data.liked and "TE GUSTA" or "ME GUSTA"
-		self.like.BackgroundColor3 = data.liked and COLORS.pill or COLORS.orange
-		self.like.TextColor3 = data.liked and COLORS.teal or COLORS.dark
+		self.like.BackgroundColor3 = data.liked and COLORS.ink or COLORS.text
+		self.like.TextColor3 = data.liked and COLORS.gold or COLORS.ink
 	end
 end
 
@@ -357,7 +359,7 @@ function ProfilePanel:_hexagon(parent, stats)
 		end
 		table.sort(crossings)
 		for i = 1, #crossings - 1, 2 do
-			local strip = box(host, "Fill", crossings[i], y, crossings[i + 1] - crossings[i], 3, COLORS.teal, 6)
+			local strip = box(host, "Fill", crossings[i], y, crossings[i + 1] - crossings[i], 3, COLORS.gold, 6)
 			strip.BackgroundTransparency = 0.45
 		end
 	end
@@ -365,12 +367,12 @@ function ProfilePanel:_hexagon(parent, stats)
 		for index = 1, 6 do
 			local x1, y1 = point(index, ring)
 			local x2, y2 = point(index % 6 + 1, ring)
-			line(host, x1, y1, x2, y2, Color3.fromRGB(72, 80, 120), 1, 7)
+			line(host, x1, y1, x2, y2, Color3.fromRGB(78, 92, 108), 1, 7)
 		end
 	end
 	for index, stat in ipairs(stats) do
 		local next = shape[index % 6 + 1]
-		line(host, shape[index][1], shape[index][2], next[1], next[2], COLORS.teal, 2, 8)
+		line(host, shape[index][1], shape[index][2], next[1], next[2], COLORS.gold, 2, 8)
 		local angle = math.rad(-90 + (index - 1) * 60)
 		local x, y = cx + math.cos(angle) * (radius + 12), cy + math.sin(angle) * (radius + 12)
 		local side = math.cos(angle)
@@ -496,7 +498,7 @@ function ProfilePanel:setMap(kind)
 		return
 	end
 	for tab, item in pairs({ heat = self.heatTab, goals = self.goalTab }) do
-		item.BackgroundColor3 = tab == kind and COLORS.teal or COLORS.pill
+		item.BackgroundColor3 = tab == kind and COLORS.gold or COLORS.pill
 		item.TextColor3 = tab == kind and COLORS.dark or COLORS.text
 	end
 	for _, child in ipairs(self.mapHost:GetChildren()) do
