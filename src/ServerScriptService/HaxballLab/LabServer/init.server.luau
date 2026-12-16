@@ -79,6 +79,17 @@ local walletProfiles = {}
 local walletWaitingForId = {}
 local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
 
+-- Looks a connected player up by UserId through the player list: negative Studio ids are not found by
+-- Players:GetPlayerByUserId, and the profile window must also work in a Studio test.
+local function findPlayer(userId)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.UserId == userId then
+            return player
+        end
+    end
+    return nil
+end
+
 local function walletKey(userId)
     return "player:" .. tostring(userId)
 end
@@ -728,11 +739,11 @@ do
         activity = SettingsStore.new({ store = dataStore("SimpleSoccerProfiles_v1"), sanitize = data.sanitize }),
         likes = require(script.Parent:WaitForChild("LikeStore")).new({ store = dataStore("SimpleSoccerLikes_v1") }),
         identityOf = function(userId)
-            local player = Players:GetPlayerByUserId(userId)
+            local player = findPlayer(userId)
             return player and { name = player.Name, displayName = player.DisplayName }
         end,
         countryOf = function(userId)
-            local player = Players:GetPlayerByUserId(userId)
+            local player = findPlayer(userId)
             if not player then
                 return nil
             end
@@ -742,7 +753,7 @@ do
             return ok and type(code) == "string" and code or nil
         end,
         send = function(userId, ...)
-            local player = Players:GetPlayerByUserId(userId)
+            local player = findPlayer(userId)
             if player then
                 remote:FireClient(player, ...)
             end
