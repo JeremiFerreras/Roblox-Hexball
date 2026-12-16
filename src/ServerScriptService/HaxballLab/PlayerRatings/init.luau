@@ -79,6 +79,8 @@ PlayerRatings.Tuning = {
 	-- Seconds on the pitch below which the match does not count, and the stint that counts fully.
 	MinActiveSeconds = 45,
 	FullActiveSeconds = 150,
+	-- Most goals (or assists) one match can add to the career totals.
+	MaxCountedPerMatch = 30,
 	-- Diminishing returns: the gain is multiplied by (1 - t) ^ HeadroomExponent, with t = how far the rating is
 	-- from 40 towards 99, but never by less than HeadroomFloor. Measured by simulation (see the tests), for a
 	-- sub-stat that keeps earning 80% of a perfect match: about 18 matches to reach 80, 37 for 90, 60 for 95 and
@@ -161,7 +163,8 @@ function PlayerRatings.new()
 	for _, sub in ipairs(PlayerRatings.SubList) do
 		subs[sub] = PlayerRatings.Min
 	end
-	return { version = PlayerRatings.Version, matches = 0, subs = subs, stats = PlayerRatings.statsOf(subs) }
+	-- goals / assists: career totals of the matches that counted (saves from before them start at 0).
+	return { version = PlayerRatings.Version, matches = 0, goals = 0, assists = 0, subs = subs, stats = PlayerRatings.statsOf(subs) }
 end
 
 -- Whatever was stored (or sent) becomes a valid set of ratings, or nil when it is not a table at all.
@@ -186,6 +189,8 @@ function PlayerRatings.sanitize(data)
 	end
 	clean.stats = PlayerRatings.statsOf(clean.subs)
 	clean.matches = math.floor(clamp(number(data.matches), 0, 1000000))
+	clean.goals = math.floor(clamp(number(data.goals), 0, 1000000))
+	clean.assists = math.floor(clamp(number(data.assists), 0, 1000000))
 	return clean
 end
 
@@ -313,6 +318,9 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 		deltas.stats[stat] = round1(current.stats[stat] - before[stat])
 	end
 	current.matches += 1
+	-- A match cannot hold more than a handful of either; the cap keeps a bad input from inflating the totals.
+	current.goals += math.floor(clamp(number(inputs.goals), 0, tuning.MaxCountedPerMatch))
+	current.assists += math.floor(clamp(number(inputs.assists), 0, tuning.MaxCountedPerMatch))
 	return current, deltas, true
 end
 

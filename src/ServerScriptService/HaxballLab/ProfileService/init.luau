@@ -45,6 +45,8 @@ function ProfileService:build(requesterId, targetId)
 		displayName = identity.displayName,
 		country = self:_country(targetId),
 		matches = ratings.matches,
+		-- Career totals of the matches that counted (the grids below are where, not how many).
+		totals = { matches = ratings.matches, goals = ratings.goals or 0, assists = ratings.assists or 0 },
 		stats = stats,
 		columns = options.data.Columns,
 		rows = options.data.Rows,

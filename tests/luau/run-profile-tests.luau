@@ -114,6 +114,7 @@ local function ask(who, action, target)
 end
 local own = ask(1, "get", 1)[3]
 check("own profile has identity, country and six stats", own.displayName == "Ana" and own.name == "ana" and own.country == "DO" and #own.stats == 6)
+check("the profile carries the career totals", type(own.totals) == "table" and own.totals.matches == 0 and own.totals.goals == 0 and own.totals.assists == 0)
 check("own profile shows the like total and no like button state", own.own == true and own.likes == 0 and own.liked == nil)
 local other = ask(1, "get", 2)[3]
 check("someone else's profile hides the total", other.own == false and other.likes == nil and other.liked == false and other.country == nil)

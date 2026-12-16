@@ -52,6 +52,22 @@ check("sub-stats without evidence do not move", deltas.subs.accuracy == 0 and de
 check("the input ratings are not modified", fresh.subs.finishing == 40 and fresh.matches == 0)
 check("the match is counted", after.matches == 1)
 
+-- Career totals: goals and assists of the matches that counted, kept across saves
+local scorer = quiet({ goals = 3, assists = 2, shotsOnTarget = 3 })
+local once = PlayerRatings.apply(fresh, scorer)
+local twice = PlayerRatings.apply(once, quiet({ goals = 1, assists = 0 }))
+check("a new player has no goals or assists", fresh.goals == 0 and fresh.assists == 0)
+check("a match adds its goals and assists", once.goals == 3 and once.assists == 2 and once.matches == 1)
+check("totals add up over matches", twice.goals == 4 and twice.assists == 2 and twice.matches == 2)
+local short, _, shortCounted = PlayerRatings.apply(fresh, { activeSeconds = 5, goals = 9, assists = 9 })
+check("a match that does not count adds nothing", shortCounted == false and short.goals == 0 and short.assists == 0 and short.matches == 0)
+local huge = PlayerRatings.apply(fresh, quiet({ goals = 1e9, assists = 1e9 }))
+check("one match cannot inflate the totals", huge.goals == PlayerRatings.Tuning.MaxCountedPerMatch and huge.assists == PlayerRatings.Tuning.MaxCountedPerMatch)
+check("saves from before the totals load with zero", PlayerRatings.sanitize({ matches = 7, subs = {}, stats = {} }).goals == 0
+	and PlayerRatings.sanitize({ matches = 7 }).assists == 0 and PlayerRatings.sanitize({ matches = 7 }).matches == 7)
+check("junk totals are cleaned", PlayerRatings.sanitize({ goals = -5, assists = "x" }).goals == 0 and PlayerRatings.sanitize({ goals = -5, assists = "x" }).assists == 0
+	and PlayerRatings.sanitize({ goals = 2.9 }).goals == 2)
+
 -- No stat ever rises more than 6 in a match, however absurd the numbers (and styles cannot beat that either)
 local everything = quiet({
 	goals = 1e6, shotsOnTarget = 1e6, passes = 1e6, keyPasses = 1e6, assists = 1e6, dribblesWon = 1e6,
