@@ -1036,6 +1036,103 @@ local function handleRoomRequest(player, kind, a, b)
     end
 end
 
+-- Public chat commands (/help, /stats, /score, /top, /gg, /muteoff, /muteon). Every player may
+-- use them; the answers are built from authoritative server state so nobody can fake a score.
+-- Private replies go through the Control remote ("chatReply"); public ones post to the default
+-- TextChatService channel and fall back to a private reply when the chat service is unavailable.
+local UserCommandConfig = require(script.Parent:WaitForChild("UserCommandConfig"))
+local userCommandAt = {}
+local textChatService = game:GetService("TextChatService")
+local function formatClock(seconds)
+    return string.format("%d:%02d", math.floor(seconds) // 60, math.floor(seconds) % 60)
+end
+local function broadcastChat(text)
+    local ok = pcall(function()
+        local channel = textChatService:GetChannelByKeyword("All")
+            or textChatService:FindFirstChildOfClass("TextChatChannel")
+        if channel then
+            channel:SendSystemMessage(text)
+            return true
+        end
+        return false
+    end)
+    return ok == true
+end
+local function handleUserChatCommand(player, message)
+    local parsed = UserCommandConfig.Parse(message)
+    if not parsed then
+        return false
+    end
+    local now = os.clock()
+    local times = userCommandAt[player] or {}
+    userCommandAt[player] = times
+    if now - (times[parsed.action] or -100) < UserCommandConfig.RATE_LIMIT_SECONDS then
+        return true
+    end
+    times[parsed.action] = now
+    if parsed.action == "help" then
+        controlRemote:FireClient(player, "chatReply", { text =
+            "Comandos: /help lista · /stats tus stats del partido · /score marcador y reloj"
+            .. " · /top mejores jugadores · /gg despedida · /muteoff y /muteon silencia tu audio" })
+    elseif parsed.action == "muteOff" or parsed.action == "muteOn" then
+        controlRemote:FireClient(player, parsed.action == "muteOff" and "clientMuteOff" or "clientMuteOn")
+    else
+        -- Score-like commands act on the match the sender is playing in (or spectating).
+        local session = manager:SessionOf(player) or manager:Primary()
+        if parsed.action == "score" then
+            local summary = session and session:ScoreSummary() or nil
+            if summary and (summary.phase == "playing" or summary.phase == "goalPause"
+                or summary.phase == "kickoff" or summary.phase == "finished") then
+                controlRemote:FireClient(player, "chatReply", { text = string.format(
+                    "Marcador Rojo %d - %d Azul · tiempo %s (%s)",
+                    summary.red, summary.blue, formatClock(summary.seconds), summary.phase
+                ) })
+            else
+                controlRemote:FireClient(player, "chatReply", { text = "Todavía no hay un partido en curso." })
+            end
+        elseif parsed.action == "stats" then
+            local snapshot = session and session:PerformanceSnapshot() or nil
+            local record = snapshot and snapshot.byUser and snapshot.byUser[player.UserId] or nil
+            if record then
+                controlRemote:FireClient(player, "chatReply", { text = string.format(
+                    "Tus stats: %d puntos · %d goles · %d asistencias · %d pases · %d intercepciones",
+                    record.points, record.goals, record.assists, record.passes, record.interceptions
+                ) })
+            else
+                controlRemote:FireClient(player, "chatReply", { text = "No tienes estadísticas en un partido activo." })
+            end
+        elseif parsed.action == "top" then
+            local snapshot = session and session:PerformanceSnapshot() or nil
+            local players = snapshot and snapshot.players or {}
+            local lines = {}
+            for index = 1, math.min(3, #players) do
+                local entry = players[index]
+                if not entry.isBot then
+                    table.insert(lines, string.format(
+                        "%d) %s — %d pts (%d G, %d A)", index, entry.displayName, entry.points, entry.goals, entry.assists
+                    ))
+                end
+            end
+            if #lines == 0 then
+                controlRemote:FireClient(player, "chatReply", { text = "Aún no hay estadísticas de este partido." })
+            else
+                local header = "Top del partido:"
+                local body = table.concat(lines, " · ")
+                if not broadcastChat(header .. " " .. body) then
+                    controlRemote:FireClient(player, "chatReply", { text = header .. " " .. body })
+                end
+            end
+        elseif parsed.action == "gg" then
+            local phrase = UserCommandConfig.GG_PHRASES[math.random(#UserCommandConfig.GG_PHRASES)]
+            local text = player.DisplayName .. ": " .. phrase
+            if not broadcastChat(text) then
+                controlRemote:FireClient(player, "chatReply", { text = phrase })
+            end
+        end
+    end
+    return true
+end
+
 local adminGrantAt = {}
 local function handleAdminChatCommand(player, message)
     if not AdminCommandConfig.IsAuthorized(player.Name) then
@@ -1075,6 +1172,10 @@ local function onPlayerAdded(player)
         primary:SetController(player)
     end
     player.Chatted:Connect(function(message)
+        -- User commands first: if the text was a public command it never reaches the admin parser.
+        if handleUserChatCommand(player, message) then
+            return
+        end
         handleAdminChatCommand(player, message)
     end)
     privateRooms:PlayerAdded(player)

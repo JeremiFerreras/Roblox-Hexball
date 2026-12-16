@@ -2186,6 +2186,18 @@ function MatchSession.new(config)
 		return snapshot()
 	end
 
+	-- Read-only summary for the public /score chat command (see UserCommandConfig). It exposes
+	-- only information already visible on the HUD: phase, score and elapsed match clock.
+	function session:ScoreSummary()
+		local seconds = math.floor((localMatch and localMatch.elapsedTicks or 0) / Physics2D.Config.tickRate)
+		return {
+			phase = matchState.phase,
+			red = state.score.red,
+			blue = state.score.blue,
+			seconds = seconds,
+		}
+	end
+
 	-- Read-only view for tests and tooling: nothing in here may be used to drive the session.
 	function session:Inspect()
 		local roster = { humans = 0, bots = 0, red = 0, blue = 0 }
