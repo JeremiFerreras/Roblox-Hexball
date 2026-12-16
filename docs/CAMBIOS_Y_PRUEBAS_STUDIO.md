@@ -12,6 +12,7 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 ### 16-dic-2026 — Perfil de jugador (issue #12) y estadísticas visibles (issue #13)
 - Botón **PERFIL** en el lobby (arriba a la derecha, bajo Configuración). En el disco de otro jugador, el primer toque lo resalta y el segundo abre su perfil.
 - La ventana muestra nombre, usuario, país con bandera dibujada, gráfica hexagonal, barras con sus subestadísticas, mapa de actividad, mapa de goles y «Me gusta» (uno por jugador, sin retirarlo; el total solo lo ve el dueño).
+- Estilo oscuro con cabecera morada; los mapas pintan zonas difuminadas (rejilla de 28×16), no puntos.
 - Los mapas empiezan vacíos: se llenan con los partidos **terminados** desde este cambio. El mapa de goles marca desde dónde se pateó.
 - El club (#11) aún no existe; la ventana ya lo muestra si el servidor lo envía. El resumen posterior al partido (#13) no cambia.
 - Código: `ProfileData`, `ProfileService`, `LikeStore` (servidor), `ProfilePanel`, `CountryFlags` (cliente), remoto `Profile`. DataStores `SimpleSoccerProfiles_v1` y `SimpleSoccerLikes_v1`. Pruebas: `run-profile-tests.luau` y escenario `profile`.

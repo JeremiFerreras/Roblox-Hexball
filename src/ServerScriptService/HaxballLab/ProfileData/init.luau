@@ -5,8 +5,8 @@
 local ProfileData = {}
 
 ProfileData.Version = 1
-ProfileData.Columns = 14
-ProfileData.Rows = 8
+ProfileData.Columns = 28
+ProfileData.Rows = 16
 ProfileData.Cells = ProfileData.Columns * ProfileData.Rows
 -- One position sample every half second of play.
 ProfileData.SampleTicks = 30
