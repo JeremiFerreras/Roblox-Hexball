@@ -3,9 +3,25 @@
 -- y actualiza `current`. Usa solo letras con tilde y signos básicos: nada de emojis ni símbolos raros.
 local ChangelogData = {}
 
-ChangelogData.current = "0.21.4"
+ChangelogData.current = "0.22.0"
 
 ChangelogData.releases = {
+	{
+		version = "0.22.0",
+		date = "16 dic 2026",
+		title = "Perfiles de jugador",
+		summary = "Mira tus estadísticas y las de los demás desde el lobby.",
+		sections = {
+			{
+				name = "Novedades",
+				items = {
+					"Botón PERFIL en el lobby: estadísticas, país, mapa de actividad y mapa de goles.",
+					"Toca dos veces el disco de otro jugador para ver su perfil.",
+					"Puedes darle un Me gusta a cada perfil.",
+				},
+			},
+		},
+	},
 	{
 		version = "0.21.4",
 		date = "15 dic 2026",

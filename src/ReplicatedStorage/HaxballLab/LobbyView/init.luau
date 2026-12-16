@@ -685,6 +685,11 @@ function View.new(host, options)
 	self.belt = buildTreadmill(ui, self.room)
 	self.players = buildPlayers(ui, self.room, Art)
 	self.ball = buildBall(ui, self.room)
+	-- options.onSelect(userId): selecting somebody else's disc twice opens their profile.
+	self.onSelect = options.onSelect
+	if self.onSelect then
+		self:_buildSelection()
+	end
 	self:setBeltLevel(1)
 	return self
 end
@@ -711,6 +716,97 @@ end
 local function place(frame, ui, x, y, width, height)
 	frame.Position = ui.scale(fx(x), fy(y))
 	frame.Size = ui.scale(width / WIDTH, height / HEIGHT)
+end
+
+-- Seconds the first selection waits for the second one.
+View.SelectSeconds = 4
+
+function View:_buildSelection()
+	local ui = self.ui
+	self.hits = {}
+	for slot = 1, #self.players do
+		local hit = create(ui, "TextButton", self.room, {
+			Name = "DiscHit_" .. slot,
+			AnchorPoint = ui.vector(0.5, 0.5),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = "",
+			Selectable = true,
+			Visible = false,
+			ZIndex = 36,
+		})
+		create(ui, "UICorner", hit, { CornerRadius = ui.circleCorner })
+		hit.Activated:Connect(function()
+			self:select(self.players[slot].owner)
+		end)
+		self.hits[slot] = hit
+	end
+	self.highlight = create(ui, "Frame", self.room, {
+		Name = "DiscSelection",
+		AnchorPoint = ui.vector(0.5, 0.5),
+		BackgroundColor3 = rgb(ui, PITCH.line),
+		BackgroundTransparency = 0.6,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 33,
+	})
+	create(ui, "UICorner", self.highlight, { CornerRadius = ui.circleCorner })
+	create(ui, "UIStroke", self.highlight, { Color = rgb(ui, PITCH.line), Thickness = 3, ApplyStrokeMode = ui.strokeBorder })
+	self.hint = create(ui, "TextLabel", self.room, {
+		Name = "DiscSelectionHint",
+		AnchorPoint = ui.vector(0.5, 0.5),
+		BackgroundColor3 = rgb(ui, PITCH.rim),
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Text = "Toca otra vez para ver su perfil",
+		TextColor3 = rgb(ui, PITCH.line),
+		TextScaled = true,
+		Font = ui.boldFont,
+		Visible = false,
+		ZIndex = 37,
+	})
+end
+
+-- First call highlights the disc; a second one on the same player, soon enough, reports the selection.
+function View:select(userId)
+	if not userId then
+		return
+	end
+	local now = self.lastNow or 0
+	if self.selected == userId and now - self.selectedAt <= View.SelectSeconds then
+		self.selected = nil
+		self.highlight.Visible, self.hint.Visible = false, false
+		self.onSelect(userId)
+	else
+		self.selected, self.selectedAt = userId, now
+	end
+end
+
+function View:_updateSelection(frame, now)
+	local ui, radius = self.ui, self.playerRadius
+	if self.selected and now - self.selectedAt > View.SelectSeconds then
+		self.selected = nil
+	end
+	local marked = nil
+	for slot, hit in ipairs(self.hits) do
+		local data = frame.players and frame.players[slot]
+		local other = data ~= nil and data.ownerUserId ~= nil and slot ~= self.localSlot
+		hit.Visible = other
+		if other then
+			place(hit, ui, data.x, data.y, radius * 2.8, radius * 2.8)
+			if data.ownerUserId == self.selected then
+				marked = data
+			end
+		end
+	end
+	self.highlight.Visible, self.hint.Visible = marked ~= nil, marked ~= nil
+	if marked then
+		place(self.highlight, ui, marked.x, marked.y, radius * 2.5, radius * 2.5)
+		place(self.hint, ui, marked.x, marked.y + radius + 24, 170, 14)
+	else
+		self.selected = nil
+	end
 end
 
 -- Shows one of LobbyWorld.Emotes above the disc of `userId` (if that player is in the room).
@@ -791,6 +887,9 @@ function View:render(frame, now)
 	end
 	for slot, token in ipairs(self.players) do
 		updateEmote(self, token, frame.players and frame.players[slot] and token.owner and frame.players[slot] or nil, now)
+	end
+	if self.onSelect then
+		self:_updateSelection(frame, now)
 	end
 	self:_moveCamera(frame, dt)
 	self:_scrollBelt(dt)

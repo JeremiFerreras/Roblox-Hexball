@@ -9,6 +9,15 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 16-dic-2026 — Perfil de jugador (issue #12) y estadísticas visibles (issue #13)
+- Botón **PERFIL** en el lobby (arriba a la derecha, bajo Configuración). En el disco de otro jugador, el primer toque lo resalta y el segundo abre su perfil.
+- La ventana muestra nombre, usuario, país con bandera dibujada, gráfica hexagonal, barras con sus subestadísticas, mapa de actividad, mapa de goles y «Me gusta» (uno por jugador, sin retirarlo; el total solo lo ve el dueño).
+- Estilo oscuro con cabecera morada; los mapas pintan zonas difuminadas (rejilla de 28×16), no puntos.
+- Los mapas empiezan vacíos: se llenan con los partidos **terminados** desde este cambio. El mapa de goles marca desde dónde se pateó.
+- El club (#11) aún no existe; la ventana ya lo muestra si el servidor lo envía. El resumen posterior al partido (#13) no cambia.
+- Código: `ProfileData`, `ProfileService`, `LikeStore` (servidor), `ProfilePanel`, `CountryFlags` (cliente), remoto `Profile`. DataStores `SimpleSoccerProfiles_v1` y `SimpleSoccerLikes_v1`. Pruebas: `run-profile-tests.luau` y escenario `profile`.
+- **Probar en Studio:** pruebas 55 a 58.
+
 ### 15-dic-2026 — Novedades dentro del juego (bloc de notas en Configuración)
 - En la franja de arriba de **Configuración**, junto a la X, hay un botón con un bloc de notas dibujado. Abre la ventana **Novedades**: el historial del juego de la 0.21.4 hacia atrás, una tarjeta por versión (la actual abierta, las demás plegadas).
 - El texto vive en `ChangelogData` (una lista, la versión más nueva primero). Para una versión nueva: añadir un bloque arriba y cambiar `current`. Solo letras con tilde y signos básicos, nada de emojis.
@@ -203,6 +212,14 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 52 | Con diagnósticos activos, mirar «underflows» y «saltos» | Los underflows no suben sin parar con la red estable | ➖ |
 | 53 | Abrir Configuración y pulsar el bloc de notas de la franja (junto a la X); en PC y en celular horizontal | Se abre «Novedades» encima; la tarjeta 0.21.4 abierta, las demás plegadas; el texto cabe y se lee | ➖ |
 | 54 | En «Novedades»: desplegar una versión vieja, bajar con la rueda o el dedo, cerrar con X; con mando, B | La tarjeta se abre sin superponerse a las demás; X y B cierran solo las Novedades y Configuración sigue abierta | ➖ |
+
+### 3.9 Perfil de jugador
+| # | Prueba | Resultado esperado | Estado |
+|---|---|---|---|
+| 55 | Pulsar PERFIL en PC, celular horizontal y con mando | Se abre el perfil propio, el lobby se ve detrás; X, fuera de la ventana y B lo cierran | ➖ |
+| 56 | Con 2 clientes, tocar dos veces el disco del otro (con el joystick activo en celular) | Primer toque: contorno y aviso; segundo: su perfil; el joystick no estorba | ➖ |
+| 57 | Dar «Me gusta», salir y volver (juego publicado) | Sigue marcado y el dueño ve el total | ➖ |
+| 58 | Terminar un partido con un gol (juego publicado) y revisar el perfil | País correcto, estadísticas actualizadas, mapa de actividad y marca del gol | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad, heart
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -202,6 +202,13 @@ function builders.notepad(root, _, color, accent)
 	box(root, "TextOne", 0.5, 0.5, 0.5, 0.075, ink, 0.5)
 	box(root, "TextTwo", 0.5, 0.67, 0.5, 0.075, ink, 0.5)
 	box(root, "TextThree", 0.4, 0.84, 0.3, 0.075, ink, 0.5)
+end
+
+-- Heart: two round lobes over a turned square, filled with `color`.
+function builders.heart(root, _, color)
+	box(root, "Point", 0.5, 0.54, 0.5, 0.5, color, 0.1, 45)
+	box(root, "LobeLeft", 0.31, 0.36, 0.5, 0.5, color, 0.5)
+	box(root, "LobeRight", 0.69, 0.36, 0.5, 0.5, color, 0.5)
 end
 
 UiIcons.kinds = builders

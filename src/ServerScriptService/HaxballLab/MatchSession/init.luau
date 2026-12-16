@@ -68,6 +68,8 @@ function MatchSession.new(config)
 	-- same team plan, same physics, different ways of playing the same role.
 	local botController = MatchBotAI.new(StadiumProfile2D, { temperaments = true })
 	local botInputsBuffer = {}
+	-- Activity and goal maps of the humans, for their profiles.
+	local profileTracker = deps.ProfileData and deps.ProfileData.tracker(StadiumProfile2D.Bounds) or nil
 	local localMatch
 	local matchAudioEvents
 	local matchId = 0
@@ -875,6 +877,7 @@ function MatchSession.new(config)
 			applySlotStyle(styledSlot)
 		end
 		matchPerformance:Reset(buildPerformanceRoster())
+		if profileTracker then profileTracker:reset() end
 		matchId += 1
 		table.clear(breakawayAssistStates)
 		-- Control request timestamps use match ticks, which start over here.
@@ -1339,6 +1342,13 @@ function MatchSession.new(config)
 			end
 		end
 
+		if profileTracker and hooks.applyProfile then
+			local ok, failure = pcall(hooks.applyProfile, profileTracker:finish())
+			if not ok then
+				warn("Profile maps hook failed: " .. tostring(failure))
+			end
+		end
+
 		local standings = matchPerformance:Snapshot().players
 		local topRecord = standings[1]
 		local mvpUserId = topRecord and not topRecord.isBot and topRecord.userId or nil
@@ -1399,10 +1409,16 @@ function MatchSession.new(config)
 				session.replayHistory = { count = 0 }
 				session.replaySkip = nil
 				matchPerformance:Reset(buildPerformanceRoster())
+				if profileTracker then profileTracker:reset() end
 				publishStadiumEvent("performanceReset", matchPerformance:Snapshot(), ruleEvent.tick)
 				-- A new match: a new pitch. This is cosmetic only.
 				rollMap(ruleEvent.tick)
 			end
+		end
+		if profileTracker then
+			profileTracker:observe(result, state, function(slot)
+				return slotBotIds[slot] == nil and slotUserIds[slot] or nil
+			end)
 		end
 		for _, award in ipairs(matchPerformance:Observe(result, state)) do
 			publishStadiumEvent("performanceAward", award, award.tick)

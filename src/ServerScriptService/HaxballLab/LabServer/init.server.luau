@@ -79,6 +79,17 @@ local walletProfiles = {}
 local walletWaitingForId = {}
 local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
 
+-- Looks a connected player up by UserId through the player list: negative Studio ids are not found by
+-- Players:GetPlayerByUserId, and the profile window must also work in a Studio test.
+local function findPlayer(userId)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.UserId == userId then
+            return player
+        end
+    end
+    return nil
+end
+
 local function walletKey(userId)
     return "player:" .. tostring(userId)
 end
@@ -703,7 +714,66 @@ Players.CharacterAutoLoads = false
 -- Every match of this server is a MatchSession built from the same modules. The default session
 -- ("main") serves the current Hub flow; further sessions (public rooms) are created through the
 -- manager and keep their own state, roster, bots, network queues and audio events.
+-- Player profiles (#12): identity, ratings, activity and goal maps, likes.
+local profileService
+do
+    local data = require(script.Parent:WaitForChild("ProfileData"))
+    local function dataStore(name)
+        if RunService:IsStudio() then
+            return nil
+        end
+        local ok, result = pcall(function()
+            return DataStoreService:GetDataStore(name)
+        end)
+        if ok then
+            return result
+        end
+        warn("Profile persistence unavailable (" .. name .. "); session-only: " .. tostring(result))
+        return nil
+    end
+    local remote = lab:WaitForChild("Remotes"):WaitForChild("Profile")
+    profileService = require(script.Parent:WaitForChild("ProfileService")).new({
+        ratings = PlayerRatings,
+        keeper = ratingsKeeper,
+        data = data,
+        activity = SettingsStore.new({ store = dataStore("SimpleSoccerProfiles_v1"), sanitize = data.sanitize }),
+        likes = require(script.Parent:WaitForChild("LikeStore")).new({ store = dataStore("SimpleSoccerLikes_v1") }),
+        identityOf = function(userId)
+            local player = findPlayer(userId)
+            return player and { name = player.Name, displayName = player.DisplayName }
+        end,
+        countryOf = function(userId)
+            local player = findPlayer(userId)
+            if not player then
+                return nil
+            end
+            local ok, code = pcall(function()
+                return game:GetService("LocalizationService"):GetCountryRegionForPlayerAsync(player)
+            end)
+            return ok and type(code) == "string" and code or nil
+        end,
+        send = function(userId, ...)
+            local player = findPlayer(userId)
+            if player then
+                remote:FireClient(player, ...)
+            end
+        end,
+    })
+    remote.OnServerEvent:Connect(function(player, action, targetId)
+        profileService:handle(player.UserId, action, targetId)
+    end)
+    Players.PlayerRemoving:Connect(function(player)
+        task.spawn(function()
+            profileService:release(player.UserId)
+        end)
+    end)
+    game:BindToClose(function()
+        profileService.options.activity:flushAll()
+    end)
+end
+
 local sessionDeps = {
+    ProfileData = require(script.Parent:WaitForChild("ProfileData")),
     StadiumProfile2D = StadiumProfile2D,
     MapCatalog = MapCatalog,
     Physics2D = Physics2D,
@@ -749,6 +819,11 @@ local function buildSession(id, overrides)
         end,
         hooks = {
             awardWallet = awardWallet,
+            applyProfile = function(played)
+                task.spawn(function()
+                    profileService:applyMatch(played)
+                end)
+            end,
             -- Match finished: rate every human (their own thread, the read can yield).
             applyRatings = function(entries)
                 for _, entry in ipairs(entries) do
