@@ -2549,7 +2549,9 @@ do
 			if UserInputService:GetFocusedTextBox() then
 				return
 			end
-			if settingsPanel and settingsPanel.isOpen then
+			if settingsPanel and settingsPanel:closeChangelog() then
+				return
+			elseif settingsPanel and settingsPanel.isOpen then
 				settingsPanel:close()
 			elseif shopPanel and shopPanel.opened then
 				shopPanel:close()

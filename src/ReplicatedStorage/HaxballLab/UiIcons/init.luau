@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -190,6 +190,18 @@ function builders.wifi(root, _, color, accent)
 			bar.BackgroundTransparency = 0.78
 		end
 	end
+end
+
+-- Notepad: a sheet (`color`) with a binding strip, two rings and three lines of text (`accent`, dark by default).
+function builders.notepad(root, _, color, accent)
+	local ink = accent or Color3.fromRGB(58, 84, 58)
+	box(root, "Sheet", 0.5, 0.56, 0.74, 0.8, color, 0.12)
+	box(root, "Binding", 0.5, 0.25, 0.74, 0.16, ink, 0.12)
+	box(root, "RingLeft", 0.34, 0.14, 0.1, 0.24, color, 0.5)
+	box(root, "RingRight", 0.66, 0.14, 0.1, 0.24, color, 0.5)
+	box(root, "TextOne", 0.5, 0.5, 0.5, 0.075, ink, 0.5)
+	box(root, "TextTwo", 0.5, 0.67, 0.5, 0.075, ink, 0.5)
+	box(root, "TextThree", 0.4, 0.84, 0.3, 0.075, ink, 0.5)
 end
 
 UiIcons.kinds = builders

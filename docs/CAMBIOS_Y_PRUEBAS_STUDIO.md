@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 15-dic-2026 — Novedades dentro del juego (bloc de notas en Configuración)
+- En la franja de arriba de **Configuración**, junto a la X, hay un botón con un bloc de notas dibujado. Abre la ventana **Novedades**: el historial del juego de la 0.21.4 hacia atrás, una tarjeta por versión (la actual abierta, las demás plegadas).
+- El texto vive en `ChangelogData` (una lista, la versión más nueva primero). Para una versión nueva: añadir un bloque arriba y cambiar `current`. Solo letras con tilde y signos básicos, nada de emojis.
+- Atrás del mando cierra primero las Novedades y luego Configuración. Cerrar Configuración con las Novedades abiertas no es posible por debajo: la ventana nueva la cubre.
+- Código: `ChangelogPanel` (ventana), `ChangelogData` (texto), `UiIcons.notepad`, `SettingsPanel:openChangelog`. Escenario del simulador: `changelog` (escritorio y celular horizontal).
+- **Probar en Studio:** pruebas 53 y 54.
+
 ### 8-dic-2026 — Fluidez en cancha (fluidez 1/4 a 4/4)
 - Antes, tras subir el ping o tras un tirón del servidor, la imagen se quedaba sin colchón y avanzaba a golpes hasta el siguiente saque. Ahora el reloj se recupera solo.
 - Banco (12 semillas), fotogramas congelados antes → después: jitter 60 ms con 3 % de pérdida 0,69 → 0,04 %; ping 40 → 120 ms 1,30 → 0,25 %; tirones de 300 ms 4,96 → 3,76 % (el propio tirón no se puede ocultar).
@@ -194,6 +201,8 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 50 | Partido con 2 clientes y Incoming Replication Lag de 0,1 s | Discos y balón avanzan de forma continua | ➖ |
 | 51 | Cambiar el lag a mitad de jugada (0 → 0,1 → 0) | Se recupera en un par de segundos, sin quedarse a golpes | ➖ |
 | 52 | Con diagnósticos activos, mirar «underflows» y «saltos» | Los underflows no suben sin parar con la red estable | ➖ |
+| 53 | Abrir Configuración y pulsar el bloc de notas de la franja (junto a la X); en PC y en celular horizontal | Se abre «Novedades» encima; la tarjeta 0.21.4 abierta, las demás plegadas; el texto cabe y se lee | ➖ |
+| 54 | En «Novedades»: desplegar una versión vieja, bajar con la rueda o el dedo, cerrar con X; con mando, B | La tarjeta se abre sin superponerse a las demás; X y B cierran solo las Novedades y Configuración sigue abierta | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
