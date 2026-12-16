@@ -1,10 +1,13 @@
 -- The player profile window (#12): identity, stat ratings (#13: hexagon and bars), the activity and goal
 -- maps and "Me gusta". It only draws what the server sends over the Profile remote.
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local lab = script.Parent
 local UiFeedback = require(lab:WaitForChild("UiFeedback"))
 local CountryFlags = require(lab:WaitForChild("CountryFlags"))
+local UiIcons = require(lab:WaitForChild("UiIcons"))
 local Profile = require(lab:WaitForChild("StadiumReference2D"))
 
 local ProfilePanel = {}
@@ -14,10 +17,12 @@ local WIDTH, HEIGHT = 800, 456
 local HEADER = 92
 local MAP_WIDTH, MAP_HEIGHT = 300, 144
 -- Dark slate (the home screen's ink and card colours) with the game's gold as the one accent: gold banner,
--- ring, tabs and hexagon. The green/yellow/red of the rating bars and the pitch stay: they carry meaning.
+-- ring, tabs and hexagon. The rating bars climb from slate through gold to green; the pitch stays green.
 local COLORS = {
 	window = Color3.fromRGB(18, 26, 36),
 	card = Color3.fromRGB(28, 38, 50),
+	tile = Color3.fromRGB(36, 48, 62),
+	tileEdge = Color3.fromRGB(62, 78, 96),
 	pill = Color3.fromRGB(38, 50, 64),
 	track = Color3.fromRGB(50, 64, 80),
 	gold = Color3.fromRGB(247, 196, 72),
@@ -46,16 +51,34 @@ local HEAT = {
 local HEAT_STEP = 4 -- size of one painted square of the heat map, in pixels
 local HEAT_LEVELS = 14
 -- Shorter names for the long sub-stats.
-local SHORT = { ["Potencia de disparo"] = "Potencia", ["Duelos ganados"] = "Duelos" }
+local SHORT = { ["Potencia de disparo"] = "Potencia", ["Duelos ganados"] = "Duelos", ["Tiros lejanos"] = "Tiros lejos",
+	["Posicionamiento"] = "Posición" }
+-- Rating colour scale: slate when low, gold in the middle, green when high, a brighter green near the top.
+local SCALE = {
+	{ 40, Color3.fromRGB(104, 124, 146) },
+	{ 62, Color3.fromRGB(247, 196, 72) },
+	{ 82, Color3.fromRGB(62, 200, 96) },
+	{ 99, Color3.fromRGB(120, 236, 140) },
+}
 
--- Rating colour: red low, yellow middle, green high.
 function ProfilePanel.colorOf(value)
-	if value >= 80 then
-		return COLORS.high
-	elseif value >= 60 then
-		return COLORS.mid
+	if value <= SCALE[1][1] then
+		return SCALE[1][2]
 	end
-	return COLORS.low
+	for index = 2, #SCALE do
+		local a, b = SCALE[index - 1], SCALE[index]
+		if value <= b[1] then
+			return a[2]:Lerp(b[2], (value - a[1]) / (b[1] - a[1]))
+		end
+	end
+	return SCALE[#SCALE][2]
+end
+
+local function tween(object, seconds, goal, delay, style, direction)
+	local item = TweenService:Create(object, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad,
+		direction or Enum.EasingDirection.Out, 0, false, delay or 0), goal)
+	item:Play()
+	return item
 end
 
 local function create(className, parent, properties)
@@ -137,7 +160,7 @@ end
 
 -- options: playerGui, remote (RemoteEvent "Profile"), userId (the local player's)
 function ProfilePanel.new(options)
-	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, map = "heat" }, ProfilePanel)
+	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, map = "heat", counters = {}, cards = {}, dots = {}, axes = {} }, ProfilePanel)
 	options.remote.OnClientEvent:Connect(function(kind, value, extra)
 		self:_receive(kind, value, extra)
 	end)
@@ -186,6 +209,8 @@ function ProfilePanel:_build()
 
 	-- White under the gradient, which gives it its colours.
 	local header = box(window, "Header", 10, 10, WIDTH - 20, HEADER - 14, Color3.new(1, 1, 1), 3, 12)
+	header.ClipsDescendants = true
+	self.header = header
 	create("UIGradient", header, {
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, COLORS.bannerFrom),
@@ -209,15 +234,39 @@ function ProfilePanel:_build()
 	self.flag = box(header, "Flag", 86, 56, 22, 14, COLORS.pill, 4)
 	self.flag.ClipsDescendants = true
 	self.country = label(header, "Country", "", 114, 54, 220, 18, 12, COLORS.ink, 4)
-	self.matches = label(header, "Matches", "", 350, 29, 200, 20, 13, COLORS.ink, 4, Enum.TextXAlignment.Center)
-	self.clubLine = label(header, "Club", "", 350, 52, 200, 18, 12, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
-	self.like = button(header, "LikeButton", "ME GUSTA", 576, 21, 140, 36, 4)
+	-- Career totals, the first thing the eye lands on in the banner.
+	local totals = create("Frame", header, {
+		Name = "Totals",
+		Position = UDim2.fromOffset(336, 6),
+		Size = UDim2.fromOffset(234, 46),
+		BackgroundTransparency = 1,
+		ZIndex = 4,
+	})
+	self.totals = totals
+	self.totalLabels = {}
+	for index, entry in ipairs({ { "TotalMatches", "PARTIDOS" }, { "TotalGoals", "GOLES" }, { "TotalAssists", "ASISTENCIAS" } }) do
+		local x = (index - 1) * 78
+		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 0, 78, 30, 25, COLORS.ink, 4, Enum.TextXAlignment.Center)
+		label(totals, "Caption", entry[2], x, 30, 78, 14, 10, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
+		if index > 1 then
+			local divider = box(totals, "Divider", x, 6, 1, 34, COLORS.ink, 4)
+			divider.BackgroundTransparency = 0.8
+		end
+	end
+	self.clubLine = label(header, "Club", "", 336, 54, 234, 16, 12, COLORS.inkSoft, 4, Enum.TextXAlignment.Center)
+	self.like = button(header, "LikeButton", "ME GUSTA", 574, 21, 146, 36, 4)
 	self.like.Activated:Connect(function()
 		local data = self.data
 		if data and not data.own and not data.liked then
 			self.options.remote:FireServer("like", data.userId)
 		end
 	end)
+	-- One soft light that sweeps across the banner when the profile arrives.
+	local shimmer = box(header, "Shimmer", -90, -20, 54, 120, Color3.new(1, 1, 1), 6)
+	shimmer.BackgroundTransparency = 0.82
+	shimmer.Rotation = 18
+	shimmer.Visible = false
+	self.shimmer = shimmer
 	local close = button(header, "CloseButton", "X", 728, 21, 40, 36, 4)
 	close.Activated:Connect(function()
 		self:close()
@@ -233,8 +282,14 @@ function ProfilePanel:_build()
 		ZIndex = 3,
 	})
 	self.stats = box(self.body, "Stats", 10, 4, 470, HEIGHT - HEADER - 14, COLORS.card, 4, 12)
-	self.heatTab = button(self.body, "HeatTab", "ACTIVIDAD", 490, 4, 148, 30, 4)
-	self.goalTab = button(self.body, "GoalTab", "GOLES", 642, 4, 148, 30, 4)
+	local tabs = box(self.body, "Tabs", 490, 4, 300, 30, COLORS.pill, 4, 8)
+	self.tabIndicator = box(tabs, "TabIndicator", 2, 2, 146, 26, COLORS.gold, 5, 6)
+	self.heatTab = button(tabs, "HeatTab", "ACTIVIDAD", 0, 0, 150, 30, 6)
+	self.goalTab = button(tabs, "GoalTab", "GOLES", 150, 0, 150, 30, 6)
+	for _, item in ipairs({ self.heatTab, self.goalTab }) do
+		item.BackgroundTransparency = 1
+		item.AutoButtonColor = false
+	end
 	self.heatTab.Activated:Connect(function()
 		self:setMap("heat")
 	end)
@@ -243,6 +298,7 @@ function ProfilePanel:_build()
 	end)
 	self.mapHost = box(self.body, "Map", 490, 40, MAP_WIDTH, MAP_HEIGHT, COLORS.pitch, 4)
 	self.mapHost.ClipsDescendants = true
+	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 10) })
 	self.mapNote = label(self.body, "MapNote", "", 490, 188, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
 	self.radar = box(self.body, "Radar", 490, 208, 300, 146, COLORS.card, 4, 12)
 end
@@ -250,8 +306,10 @@ end
 function ProfilePanel:_fit()
 	local size = self.gui.AbsoluteSize
 	if size and size.X > 0 and size.Y > 0 then
-		self.scale.Scale = math.min(1, (size.X - 24) / WIDTH, (size.Y - 20) / HEIGHT)
+		self.fitScale = math.min(1, (size.X - 24) / WIDTH, (size.Y - 20) / HEIGHT)
 	end
+	self.fitScale = self.fitScale or 1
+	self.scale.Scale = self.fitScale
 end
 
 function ProfilePanel:open(userId)
@@ -267,12 +325,22 @@ function ProfilePanel:open(userId)
 	self.isOpen = true
 	self.gui.Enabled = true
 	self:_fit()
+	self:_stopCounting()
 	self.body.Visible = false
 	self.like.Visible = false
 	self.flag.Visible = false
+	self.totals.Visible = false
 	self.country.Text = ""
-	self.matches.Text = ""
 	self.clubLine.Text = ""
+	-- Entrance: the window grows a little and the banner drops in just after it.
+	local scrim = self.gui.Scrim
+	scrim.BackgroundTransparency = 1
+	tween(scrim, 0.25, { BackgroundTransparency = 0.55 })
+	self.scale.Scale = self.fitScale * 0.94
+	tween(self.scale, 0.28, { Scale = self.fitScale }, 0, Enum.EasingStyle.Back)
+	self.header.Position = UDim2.fromOffset(10, 0)
+	tween(self.header, 0.32, { Position = UDim2.fromOffset(10, 10) }, 0.08)
+	self.tabIndicator.Position = UDim2.fromOffset(2, 2)
 	self.status.Text = "Cargando perfil..."
 	local other = Players:GetPlayerByUserId(userId)
 	self.displayName.Text = other and other.DisplayName or ""
@@ -292,6 +360,7 @@ function ProfilePanel:close()
 		return
 	end
 	self.isOpen = false
+	self:_stopCounting()
 	self.gui.Enabled = false
 	UiFeedback.play("panelClose")
 end
@@ -309,29 +378,104 @@ function ProfilePanel:_receive(kind, value, extra)
 		if extra == "liked" or extra == "already" then
 			self.data.liked = true
 			self:_renderLike()
+			if extra == "liked" then
+				self:_pulseHeart()
+				UiFeedback.play("confirm")
+			end
 		else
 			self.like.Text = "REINTENTAR"
 		end
 	end
 end
 
-function ProfilePanel:_renderLike()
-	local data = self.data
-	self.like.Visible = true
-	if data.own then
-		self.like.Text = data.likes and (tostring(data.likes) .. " ME GUSTA") or "ME GUSTA: --"
-		self.like.BackgroundColor3 = COLORS.ink
-		self.like.TextColor3 = COLORS.gold
-	else
-		self.like.Text = data.liked and "TE GUSTA" or "ME GUSTA"
-		self.like.BackgroundColor3 = data.liked and COLORS.ink or COLORS.text
-		self.like.TextColor3 = data.liked and COLORS.gold or COLORS.ink
+-- Counters: a text that climbs from 0 to its target, driven by one Heartbeat connection while any is running.
+function ProfilePanel:_count(textLabel, target, delay, seconds, pattern)
+	pattern = pattern or "%d"
+	textLabel.Text = string.format(pattern, 0)
+	table.insert(self.counters, { label = textLabel, target = target, delay = delay, seconds = seconds, age = 0, pattern = pattern })
+	if not self.driver then
+		self.driver = RunService.Heartbeat:Connect(function(dt)
+			self:_stepCounters(dt)
+		end)
 	end
 end
 
--- The hexagon: one vertex per stat, centre = 0, rim = 100.
+function ProfilePanel:_stepCounters(dt)
+	local list = self.counters
+	for index = #list, 1, -1 do
+		local item = list[index]
+		item.age += dt
+		local t = (item.age - item.delay) / item.seconds
+		if t >= 1 then
+			item.label.Text = string.format(item.pattern, item.target)
+			table.remove(list, index)
+		elseif t > 0 then
+			item.label.Text = string.format(item.pattern, math.floor(item.target * (1 - (1 - t) ^ 3)))
+		end
+	end
+	if #list == 0 then
+		self:_stopCounting()
+	end
+end
+
+-- Stops the counters and leaves every text on its final value.
+function ProfilePanel:_stopCounting()
+	for _, item in ipairs(self.counters) do
+		item.label.Text = string.format(item.pattern, item.target)
+	end
+	table.clear(self.counters)
+	if self.driver then
+		self.driver:Disconnect()
+		self.driver = nil
+	end
+end
+
+function ProfilePanel:_renderLike(animate)
+	local data = self.data
+	local like = self.like
+	like.Visible = true
+	local background, ink, heart
+	if data.own then
+		background, ink, heart = COLORS.ink, COLORS.gold, COLORS.gold
+	elseif data.liked then
+		background, ink, heart = COLORS.ink, COLORS.gold, COLORS.low
+	else
+		background, ink, heart = COLORS.text, COLORS.ink, COLORS.ink
+	end
+	like.BackgroundColor3, like.TextColor3 = background, ink
+	if data.own then
+		if data.likes and animate then
+			self:_count(like, data.likes, 0.5, 0.8, "%d ME GUSTA")
+		else
+			like.Text = data.likes and (tostring(data.likes) .. " ME GUSTA") or "ME GUSTA: --"
+		end
+	else
+		like.Text = data.liked and "TE GUSTA" or "ME GUSTA"
+	end
+	if self.heart then
+		self.heart:Destroy()
+	end
+	self.heart = UiIcons.make(like, "heart", 18, heart)
+	self.heart.Position = UDim2.fromOffset(19, 18)
+end
+
+-- A short beat on the heart when the like goes through.
+function ProfilePanel:_pulseHeart()
+	local heart = self.heart
+	if not heart then
+		return
+	end
+	local grow = tween(heart, 0.12, { Size = UDim2.fromOffset(28, 28) }, 0, Enum.EasingStyle.Quad)
+	grow.Completed:Connect(function()
+		if heart.Parent then
+			tween(heart, 0.22, { Size = UDim2.fromOffset(18, 18) }, 0, Enum.EasingStyle.Back)
+		end
+	end)
+end
+
+-- The hexagon: one vertex per stat, centre = 0, rim = 100. The shape grows from the centre; the labels fade in.
 function ProfilePanel:_hexagon(parent, stats)
-	local cx, cy, radius = 150, 72, 48
+	local cx, cy, radius = 150, 73, 48
 	local function point(index, value)
 		local angle = math.rad(-90 + (index - 1) * 60)
 		local r = radius * math.clamp(value, 0, 100) / 100
@@ -339,19 +483,24 @@ function ProfilePanel:_hexagon(parent, stats)
 	end
 	local host = box(parent, "Hexagon", 0, 0, 300, 146, COLORS.card, 5)
 	host.BackgroundTransparency = 1
-	local shape = {}
+	local shape = box(host, "Shape", cx, cy, 300, 146, COLORS.card, 5)
+	shape.AnchorPoint = Vector2.new(0.5, 0.5)
+	shape.BackgroundTransparency = 1
+	-- UIScale grows about the anchor point, so the drawing opens out from the centre.
+	local grow = create("UIScale", shape, { Scale = 0.05 })
+	-- Shape coordinates start at the frame's corner: the frame is centred on (cx, cy), so they match `point`.
+	local points = {}
 	for index, stat in ipairs(stats) do
-		shape[index] = { point(index, stat.value) }
+		points[index] = { point(index, stat.value) }
 	end
-	-- Fill, as horizontal strips (there is no polygon primitive).
 	local top, bottom = math.huge, -math.huge
-	for _, p in ipairs(shape) do
+	for _, p in ipairs(points) do
 		top, bottom = math.min(top, p[2]), math.max(bottom, p[2])
 	end
 	for y = math.floor(top), math.ceil(bottom), 3 do
 		local crossings = {}
-		for index, a in ipairs(shape) do
-			local b = shape[index % #shape + 1]
+		for index, a in ipairs(points) do
+			local b = points[index % #points + 1]
 			local middle = y + 1.5
 			if (a[2] <= middle) ~= (b[2] <= middle) then
 				table.insert(crossings, a[1] + (middle - a[2]) / (b[2] - a[2]) * (b[1] - a[1]))
@@ -359,7 +508,7 @@ function ProfilePanel:_hexagon(parent, stats)
 		end
 		table.sort(crossings)
 		for i = 1, #crossings - 1, 2 do
-			local strip = box(host, "Fill", crossings[i], y, crossings[i + 1] - crossings[i], 3, COLORS.gold, 6)
+			local strip = box(shape, "Fill", crossings[i], y, crossings[i + 1] - crossings[i], 3, COLORS.gold, 6)
 			strip.BackgroundTransparency = 0.45
 		end
 	end
@@ -367,12 +516,16 @@ function ProfilePanel:_hexagon(parent, stats)
 		for index = 1, 6 do
 			local x1, y1 = point(index, ring)
 			local x2, y2 = point(index % 6 + 1, ring)
-			line(host, x1, y1, x2, y2, Color3.fromRGB(78, 92, 108), 1, 7)
+			line(shape, x1, y1, x2, y2, Color3.fromRGB(78, 92, 108), 1, 7)
 		end
 	end
+	self.dots, self.axes = {}, {}
 	for index, stat in ipairs(stats) do
-		local next = shape[index % 6 + 1]
-		line(host, shape[index][1], shape[index][2], next[1], next[2], COLORS.gold, 2, 8)
+		local nextPoint = points[index % 6 + 1]
+		line(shape, points[index][1], points[index][2], nextPoint[1], nextPoint[2], COLORS.gold, 2, 8)
+		local dot = box(shape, "Dot", points[index][1] - 4, points[index][2] - 4, 8, 8, COLORS.gold, 9, 4)
+		dot.AnchorPoint = Vector2.new(0, 0)
+		self.dots[index] = dot
 		local angle = math.rad(-90 + (index - 1) * 60)
 		local x, y = cx + math.cos(angle) * (radius + 12), cy + math.sin(angle) * (radius + 12)
 		local side = math.cos(angle)
@@ -383,11 +536,42 @@ function ProfilePanel:_hexagon(parent, stats)
 		elseif side < -0.3 then
 			align, left = Enum.TextXAlignment.Right, x - 120
 		end
-		label(host, "Axis", string.format("%s %d", stat.label, math.floor(stat.value)), left, y - 9, 120, 18, 12, COLORS.text, 9, align)
+		local axis = label(host, "Axis", string.format("%s %d", stat.label, math.floor(stat.value)), left, y - 9, 120, 18, 12,
+			COLORS.text, 9, align)
+		axis.TextTransparency = 1
+		tween(axis, 0.3, { TextTransparency = 0 }, 0.75)
+		self.axes[index] = axis
+	end
+	tween(grow, 0.6, { Scale = 1 }, 0.35, Enum.EasingStyle.Back)
+end
+
+-- Lights one stat: its card border, its hexagon vertex and its label. `index` nil puts everything back.
+function ProfilePanel:_highlight(index)
+	if self.lit == index then
+		return
+	end
+	self.lit = index
+	for position, card in ipairs(self.cards) do
+		local on = position == index
+		card.stroke.Color = on and COLORS.gold or COLORS.tileEdge
+		card.stroke.Thickness = on and 2 or 1
+	end
+	for position, dot in ipairs(self.dots) do
+		local on = position == index
+		dot.BackgroundColor3 = on and Color3.new(1, 1, 1) or COLORS.gold
+		tween(dot, 0.12, { Size = on and UDim2.fromOffset(14, 14) or UDim2.fromOffset(8, 8),
+			Position = on and UDim2.fromOffset(dot.Position.X.Offset - (14 - dot.Size.X.Offset) / 2,
+				dot.Position.Y.Offset - (14 - dot.Size.Y.Offset) / 2)
+				or UDim2.fromOffset(dot.Position.X.Offset + (dot.Size.X.Offset - 8) / 2,
+					dot.Position.Y.Offset + (dot.Size.Y.Offset - 8) / 2) })
+	end
+	for position, axis in ipairs(self.axes) do
+		axis.TextColor3 = position == index and COLORS.gold or COLORS.text
 	end
 end
 
--- Three columns by two rows: each stat with its value chip and, under it, its sub-stats with thin bars.
+-- Six cards (name, value, main bar and its sub-stats) and, under them, the best stat. Everything enters one
+-- after the other: the card rises and fades in, its bars fill and its numbers climb.
 function ProfilePanel:_renderStats()
 	for _, holder in ipairs({ self.stats, self.radar }) do
 		for _, child in ipairs(holder:GetChildren()) do
@@ -396,34 +580,103 @@ function ProfilePanel:_renderStats()
 			end
 		end
 	end
+	self:_stopCounting()
+	self.cards, self.lit = {}, nil
 	local data = self.data
 	self:_hexagon(self.radar, data.stats)
-	local columnWidth = 136
-	local function bar(parent, y, width, height, value)
-		local track = box(parent, "Track", 0, y, width, height, COLORS.track, 6, 2)
-		box(track, "Bar", 0, 0, width * math.clamp(value, 0, 100) / 100, height, ProfilePanel.colorOf(value), 7, 2)
+	local cardWidth, inner = 146, 126
+	local rowHeights = { 168, 112 }
+	local function bar(parent, y, height, value, delay, seconds)
+		local track = box(parent, "Track", 10, y, inner, height, COLORS.track, 6, 2)
+		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7, 2)
+		tween(fill, seconds, { Size = UDim2.fromOffset(inner * math.clamp(value, 0, 100) / 100, height) }, delay)
 	end
+	local best
 	for index, stat in ipairs(data.stats) do
-		local column, row = (index - 1) % 3, (index - 1) // 3
-		local host = box(self.stats, "Stat", 14 + column * (columnWidth + 17), 14 + row * 182, columnWidth,
-			row == 0 and 168 or 112, COLORS.card, 5)
-		host.BackgroundTransparency = 1
-		local color = ProfilePanel.colorOf(stat.value)
-		label(host, "Name", stat.label, 0, 0, columnWidth - 36, 22, 15, COLORS.text, 6)
-		local chip = box(host, "Chip", columnWidth - 32, 0, 32, 24, color, 6, 6)
-		chip.BackgroundTransparency = 0.82
-		label(host, "Value", tostring(math.floor(stat.value)), columnWidth - 32, 0, 32, 24, 14, color, 7, Enum.TextXAlignment.Center)
-		bar(host, 27, columnWidth - 44, 4, stat.value)
-		for order, sub in ipairs(stat.subs) do
-			local item = box(host, "Sub", 0, 40 + (order - 1) * 31, columnWidth, 29, COLORS.card, 5)
-			item.BackgroundTransparency = 1
-			label(item, "Name", SHORT[sub.label] or sub.label, 0, 0, columnWidth - 28, 18, 12, COLORS.soft, 6)
-			label(item, "Value", tostring(math.floor(sub.value)), columnWidth - 28, 0, 28, 18, 12, ProfilePanel.colorOf(sub.value), 6,
-				Enum.TextXAlignment.Right)
-			bar(item, 21, columnWidth, 3, sub.value)
+		if not best or stat.value > best.value then
+			best = stat
 		end
+		local column, row = (index - 1) % 3, (index - 1) // 3
+		local x, y = 8 + column * (cardWidth + 8), row == 0 and 8 or 8 + rowHeights[1] + 8
+		local delay = 0.05 + (index - 1) * 0.07
+		local card = create("CanvasGroup", self.stats, {
+			Name = "Stat",
+			Position = UDim2.fromOffset(x, y + 14),
+			Size = UDim2.fromOffset(cardWidth, rowHeights[row + 1]),
+			BackgroundColor3 = COLORS.tile,
+			BorderSizePixel = 0,
+			GroupTransparency = 1,
+			ZIndex = 5,
+		})
+		create("UICorner", card, { CornerRadius = UDim.new(0, 10) })
+		local stroke = create("UIStroke", card, { Color = COLORS.tileEdge, Thickness = 1 })
+		self.cards[index] = { stroke = stroke }
+		tween(card, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(x, y) }, delay)
+		local color = ProfilePanel.colorOf(stat.value)
+		label(card, "Name", stat.label, 10, 7, 84, 24, 15, COLORS.text, 6)
+		local value = label(card, "Value", "0", 84, 4, 52, 28, 22, color, 6, Enum.TextXAlignment.Right)
+		self:_count(value, math.floor(stat.value), delay + 0.1, 0.8)
+		bar(card, 36, 6, stat.value, delay + 0.15, 0.7)
+		for order, sub in ipairs(stat.subs) do
+			local top = 52 + (order - 1) * 28
+			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, 90, 16, 13, COLORS.soft, 6)
+			local number = label(card, "SubValue", "0", 100, top, 36, 16, 13, ProfilePanel.colorOf(sub.value), 6,
+				Enum.TextXAlignment.Right)
+			self:_count(number, math.floor(sub.value), delay + 0.2 + order * 0.05, 0.7)
+			bar(card, top + 19, 3, sub.value, delay + 0.2 + order * 0.05, 0.6)
+		end
+		-- Hover (or a tap on a phone) lights the same stat in the hexagon.
+		local hit = create("TextButton", card, {
+			Name = "StatHit",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			Text = "",
+			ZIndex = 20,
+		})
+		hit.MouseEnter:Connect(function()
+			self:_highlight(index)
+		end)
+		hit.MouseLeave:Connect(function()
+			self:_highlight(nil)
+		end)
+		hit.SelectionGained:Connect(function()
+			self:_highlight(index)
+		end)
+		hit.SelectionLost:Connect(function()
+			self:_highlight(nil)
+		end)
+		hit.Activated:Connect(function()
+			self:_highlight(self.lit == index and nil or index)
+		end)
 	end
-	self.matches.Text = string.format("Partidos valorados: %d", data.matches or 0)
+	-- Best stat, in the strip under the cards.
+	local stripY = 8 + rowHeights[1] + 8 + rowHeights[2] + 8
+	local strip = create("CanvasGroup", self.stats, {
+		Name = "Highlight",
+		Position = UDim2.fromOffset(8, stripY + 10),
+		Size = UDim2.fromOffset(454, 36),
+		BackgroundColor3 = COLORS.tile,
+		BorderSizePixel = 0,
+		GroupTransparency = 1,
+		ZIndex = 5,
+	})
+	create("UICorner", strip, { CornerRadius = UDim.new(0, 10) })
+	create("UIStroke", strip, { Color = COLORS.tileEdge, Thickness = 1 })
+	box(strip, "Accent", 0, 0, 5, 36, COLORS.gold, 6)
+	label(strip, "Caption", "DESTACADO", 18, 0, 110, 36, 12, COLORS.gold, 6)
+	label(strip, "BestName", best.label, 132, 0, 200, 36, 16, COLORS.text, 6)
+	local bestValue = label(strip, "BestValue", "0", 380, 0, 62, 36, 22, ProfilePanel.colorOf(best.value), 6,
+		Enum.TextXAlignment.Right)
+	self:_count(bestValue, math.floor(best.value), 0.65, 0.8)
+	tween(strip, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(8, stripY) }, 0.55)
+
+	-- Career totals in the banner.
+	local totals = data.totals or { matches = data.matches or 0, goals = 0, assists = 0 }
+	self.totals.Visible = true
+	self:_count(self.totalLabels.TotalMatches, totals.matches or 0, 0.2, 0.8)
+	self:_count(self.totalLabels.TotalGoals, totals.goals or 0, 0.3, 0.8)
+	self:_count(self.totalLabels.TotalAssists, totals.assists or 0, 0.4, 0.8)
 end
 
 local function heatColor(t)
@@ -439,7 +692,7 @@ end
 -- Paints the grid as soft zones: every non-empty cell spreads a Gaussian blob, blobs add up, and the sum is
 -- painted in small squares that fade out at the rim. Neighbouring squares of one level share a Frame.
 -- `floor` is the smallest value treated as the hottest (goals: one goal alone is not yet the maximum).
-function ProfilePanel:_heat(values, columns, rows, sigma, floor, gamma)
+function ProfilePanel:_heat(layer, values, columns, rows, sigma, floor, gamma)
 	local sources = {}
 	for index, value in ipairs(values) do
 		if value > 0 then
@@ -481,7 +734,7 @@ function ProfilePanel:_heat(values, columns, rows, sigma, floor, gamma)
 			if level ~= current then
 				if current > 0 then
 					local t = current / HEAT_LEVELS
-					local zone = box(self.mapHost, "Zone", start * HEAT_STEP, gy * HEAT_STEP,
+					local zone = box(layer, "Zone", start * HEAT_STEP, gy * HEAT_STEP,
 						math.min(gx * HEAT_STEP, MAP_WIDTH) - start * HEAT_STEP, HEAT_STEP, heatColor(t), 5)
 					zone.BackgroundTransparency = math.max(0.12, 0.92 - t * 1.05)
 				end
@@ -498,18 +751,30 @@ function ProfilePanel:setMap(kind)
 		return
 	end
 	for tab, item in pairs({ heat = self.heatTab, goals = self.goalTab }) do
-		item.BackgroundColor3 = tab == kind and COLORS.gold or COLORS.pill
 		item.TextColor3 = tab == kind and COLORS.dark or COLORS.text
 	end
-	for _, child in ipairs(self.mapHost:GetChildren()) do
-		if not child:IsA("UICorner") then
-			child:Destroy()
-		end
+	tween(self.tabIndicator, 0.25, { Position = UDim2.fromOffset(kind == "heat" and 2 or 152, 2) }, 0, Enum.EasingStyle.Back)
+	-- Cross-fade: the old map fades out while the new one fades in over it.
+	local previous = self.mapLayer
+	if previous then
+		local fade = tween(previous, 0.25, { GroupTransparency = 1 })
+		fade.Completed:Connect(function()
+			previous:Destroy()
+		end)
 	end
+	local layer = create("CanvasGroup", self.mapHost, {
+		Name = "MapLayer",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		GroupTransparency = 1,
+		ZIndex = 4,
+	})
+	self.mapLayer = layer
+	tween(layer, 0.3, { GroupTransparency = 0 })
 	local width, height = MAP_WIDTH, MAP_HEIGHT
 	local bounds, play = Profile.Bounds, Profile.PlayArea
 	for stripe = 1, 9, 2 do
-		box(self.mapHost, "Stripe", stripe * width / 10, 0, width / 10, height, COLORS.stripe, 4)
+		box(layer, "Stripe", stripe * width / 10, 0, width / 10, height, COLORS.stripe, 4)
 	end
 	local values = data[kind]
 	local total = 0
@@ -517,10 +782,10 @@ function ProfilePanel:setMap(kind)
 		total += value
 	end
 	if kind == "heat" then
-		self:_heat(values, data.columns, data.rows, 17, 0, 0.7)
+		self:_heat(layer, values, data.columns, data.rows, 17, 0, 0.7)
 	else
 		-- A repeated spot burns hotter than a single goal.
-		self:_heat(values, data.columns, data.rows, 13, 1.6, 1)
+		self:_heat(layer, values, data.columns, data.rows, 13, 1.6, 1)
 	end
 	-- Pitch lines on top of the cells.
 	local function px(x)
@@ -530,7 +795,7 @@ function ProfilePanel:setMap(kind)
 		return (bounds.halfHeight - y) / bounds.spanHeight * height
 	end
 	local function segment(x1, y1, x2, y2)
-		line(self.mapHost, px(x1), py(y1), px(x2), py(y2), COLORS.line, 1.5, 8)
+		line(layer, px(x1), py(y1), px(x2), py(y2), COLORS.line, 1.5, 8)
 	end
 	local goal = Profile.Goals
 	segment(play.minX, play.maxY, play.maxX, play.maxY)
@@ -545,7 +810,7 @@ function ProfilePanel:setMap(kind)
 		segment(back, goal.halfHeight, back, -goal.halfHeight)
 	end
 	local diameter = 150 / bounds.spanWidth * width
-	local circle = box(self.mapHost, "Circle", width / 2 - diameter / 2, height / 2 - diameter / 2, diameter, diameter, COLORS.line, 8, diameter / 2)
+	local circle = box(layer, "Circle", width / 2 - diameter / 2, height / 2 - diameter / 2, diameter, diameter, COLORS.line, 8, diameter / 2)
 	circle.BackgroundTransparency = 1
 	create("UIStroke", circle, { Color = COLORS.line, Thickness = 1.5 })
 
@@ -567,9 +832,24 @@ function ProfilePanel:_render()
 	CountryFlags.draw(self.flag, data.country)
 	self.country.Text = CountryFlags.name(data.country)
 	self.clubLine.Text = data.club and ("Club: " .. data.club) or ""
-	self:_renderLike()
+	-- A fresh profile starts from nothing: no map from the previous one, tab back on the first.
+	for _, child in ipairs(self.mapHost:GetChildren()) do
+		if not child:IsA("UICorner") then
+			child:Destroy()
+		end
+	end
+	self.mapLayer = nil
 	self:_renderStats()
+	self:_renderLike(true)
 	self:setMap(self.map)
+	self.tabIndicator.Position = UDim2.fromOffset(self.map == "heat" and 2 or 152, 2)
+	self.shimmer.Position = UDim2.fromOffset(-90, -20)
+	self.shimmer.Visible = true
+	local sweep = tween(self.shimmer, 0.9, { Position = UDim2.fromOffset(WIDTH, -20) }, 0.3, Enum.EasingStyle.Sine,
+		Enum.EasingDirection.InOut)
+	sweep.Completed:Connect(function()
+		self.shimmer.Visible = false
+	end)
 end
 
 return ProfilePanel
