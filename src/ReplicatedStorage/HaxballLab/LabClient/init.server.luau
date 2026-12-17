@@ -1241,8 +1241,9 @@ lobbyGui.Parent = player:WaitForChild("PlayerGui")
 local lobbyRoomHost = Instance.new("Frame")
 lobbyRoomHost.Name = "IntermissionRoomHost"
 lobbyRoomHost.AnchorPoint = Vector2.new(0.5, 0.5)
-lobbyRoomHost.Position = UDim2.fromScale(0.5, 0.56)
-lobbyRoomHost.Size = UDim2.fromScale(0.97, 0.86)
+-- Covers the whole screen: any smaller box leaves bands where the 3D sky shows through the transparent ScreenGui.
+lobbyRoomHost.Position = UDim2.fromScale(0.5, 0.5)
+lobbyRoomHost.Size = UDim2.fromScale(1, 1)
 lobbyRoomHost.BackgroundTransparency = 1
 lobbyRoomHost.BorderSizePixel = 0
 lobbyRoomHost.ClipsDescendants = true
