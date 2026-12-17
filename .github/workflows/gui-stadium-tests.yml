@@ -58,6 +58,8 @@ on:
       - "src/ServerScriptService/HaxballLab/LobbyRoom/**"
       - "src/ServerScriptService/HaxballLab/LobbyServer/**"
       - "src/ServerScriptService/HaxballLab/MatchRules2D/**"
+      - "src/ReplicatedStorage/HaxballLab/GoalEffects/**"
+      - "tests/luau/run-goal-effects-tests.luau"
       - "src/ServerScriptService/HaxballLab/LabRegression/**"
       - "src/ReplicatedFirst/**"
       - "src/ServerScriptService/HaxballLab/ClassicStadium2D/**"
@@ -348,6 +350,7 @@ jobs:
           luau tests/luau/run-shop-tests.luau
           luau tests/luau/run-play-styles-tests.luau
           luau tests/luau/run-replay-director-tests.luau
+          luau tests/luau/run-goal-effects-tests.luau
           luau tests/luau/run-lobby-client-tests.luau
           luau tests/luau/run-net-v2-tests.luau
           luau tests/luau/run-prediction-gate-tests.luau

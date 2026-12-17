@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Efectos de gol (base) y efecto clásico
+- El balón entra en la red, se desvanece y sale un destello con anillos y chispas del color del equipo. Los jugadores se siguen moviendo durante la pausa de gol (sin patear ni tocar el balón) y luego viene el saque de siempre.
+- Efectos nuevos: `GoalEffects.register` en `GoalEffects` (ver el comentario del módulo). Sin `ballFade`, el balón se queda visible.
+- Más efectos, todavía no obtenibles en el juego: `blackhole`, `cartoon`, `ufo`, `ghost`, `bomb`, `fireworks`, `shatter`, `lightning`. Para probar uno, cambiar `GoalEffects.DEFAULT`.
+- Pendiente: elegir efecto por jugador (el servidor tendría que enviar el id con el gol).
+- **Probar en Studio:** marcar en ambos arcos, moverse durante la pausa con ping alto, y un gol con repetición.
+
 ### 17-dic-2026 — Carga fiable del avatar 3D del perfil
 - El servidor valida el rig R15/R6 y reintenta hasta 3 veces si el servicio de avatares falla o devuelve un modelo incompleto.
 - El cliente espera la marca de publicación y la replicación de todas las piezas y articulaciones antes de clonar; reintenta al llegar descendientes, con comprobación agrupada.

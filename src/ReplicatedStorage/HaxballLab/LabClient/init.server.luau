@@ -2191,6 +2191,7 @@ setBootStage("BUILDING_PITCH", "Preparando Hub, escena lógica y menú 4v4")
 local GuiStadiumScene = require(lab:WaitForChild("GuiStadiumScene"))
 local GuiStadiumRenderer = require(lab:WaitForChild("GuiStadiumRenderer"))
 local stadiumScene = GuiStadiumScene.build(StadiumProfile2D, ClassicReference230)
+replay.goalEffects = require(lab:WaitForChild("GoalEffects")).newTracker()
 shopOptions.Renderer = GuiStadiumRenderer
 shopOptions.sceneApi = GuiStadiumScene
 -- The shop's fallback scene is separate from the live match so it always stays visually classic.
@@ -2941,7 +2942,7 @@ pred.draw = function(now, dt, move, kick, poses)
 	if
 		lab:GetAttribute("PredictionEnabled") == false
 		or not (latest.coreMode and own and ownDisc)
-		or latest.matchPhase ~= "playing"
+		or (latest.matchPhase ~= "playing" and latest.matchPhase ~= "goalPause")
 	then
 		gate:reset()
 		pred.weight = 0 -- nothing is drawn ahead: the diagnostics must not keep showing the last blend
@@ -3297,6 +3298,7 @@ RunService.RenderStepped:Connect(function(dt)
         renderBall.x, renderBall.y = ballPose.x, ballPose.y
         renderBall.radius = latest.ball.radius or 10
         renderBall.visible = not lobbyActive and not latest.pairMode
+        renderFrame.goalEffect = replay.goalEffects:frame(latest, now, replayPoses ~= nil)
         local rendered = stadiumRenderer:render(renderFrame, cameraFocus)
         if rendered and not firstRenderReady then
             firstRenderReady = true

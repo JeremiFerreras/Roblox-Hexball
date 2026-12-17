@@ -28,6 +28,9 @@ local function stop(state)
 		p.kickHeld, p.kickArmed, p.kickCooldown = false, false, 0
 	end
 end
+-- After a goal the ball carries on into the net, slowing down, while the players keep moving (the kickoff reset
+-- puts everything back). Nobody can touch or kick it any more: see _masks.
+local GOAL_BALL_DAMPING = 0.96
 local function copyTouch(touch)
 	return touch and table.clone(touch) or nil
 end
@@ -78,12 +81,16 @@ function Match:_setIntermission(active)
 end
 function Match:_masks()
 	for slot, p in ipairs(self.state.players) do
-		p.collisionMask = Rules.kickoffCollisionMask(
+		local mask = Rules.kickoffCollisionMask(
 			self.match,
 			p.team,
 			self.state.playerCollisionMasks[slot],
 			self.state.ball.collisionGroup
 		)
+		if self.match.phase == "goalPause" then
+			mask = bit32.band(mask, bit32.bnot(self.state.ball.collisionGroup))
+		end
+		p.collisionMask = mask
 	end
 end
 -- A side with nobody on the pitch cannot take the kickoff, which would leave the others waiting
@@ -215,8 +222,8 @@ function Match:step(rawInputs)
 			self.needsKickRelease[slot] = false
 		end
 		local input = { x = raw.x or 0, y = raw.y or 0, kick = kick and not self.needsKickRelease[slot] }
-		if phase == "finished" then
-			-- The ball is absent during intermission, but the players can still move and collide.
+		if phase == "finished" or phase == "goalPause" then
+			-- The ball is out of play (intermission or goal celebration), but the players can still move.
 			input.kick = false
 		elseif locked then
 			input = { x = 0, y = 0, kick = false }
@@ -240,8 +247,14 @@ function Match:step(rawInputs)
 			self:_setIntermission(true)
 			local _, lobbyEvents, lobbySubsteps = Core.stepWorld(s.coreWorld, inputs)
 			result.physicsEvents, result.substeps = lobbyEvents, lobbySubsteps
+		elseif phase == "goalPause" then
+			s.ball.vx *= GOAL_BALL_DAMPING
+			s.ball.vy *= GOAL_BALL_DAMPING
+			-- Contacts during the celebration are not match play: they are not reported.
+			local _, _, pauseSubsteps = Core.stepWorld(s.coreWorld, inputs)
+			result.substeps = pauseSubsteps
 		else
-			-- Goal and kickoff pauses freeze positions; intermission deliberately does not.
+			-- Kickoff pauses and the final whistle freeze positions.
 			stop(s)
 			s.coreWorld.tick += 1
 			s.coreWorld.events = {}
@@ -353,10 +366,18 @@ function Match:step(rawInputs)
 		if goal then
 			goal.tick = s.coreWorld.tick
 			local lastTouch = copyTouch(m.lastTouch)
+			-- The rules stop everything; the celebration keeps the momentum.
+			local ballVX, ballVY, momentum = s.ball.vx, s.ball.vy, {}
+			for index, p in ipairs(s.players) do
+				momentum[index] = { p.vx, p.vy }
+			end
 			Rules.beginGoalPause(m, s.score, goal, s.ball, s.players, self.goalPauseTicks)
+			s.ball.vx, s.ball.vy = ballVX, ballVY
+			for index, p in ipairs(s.players) do
+				p.vx, p.vy = momentum[index][1], momentum[index][2]
+			end
 			m.lastGoal.lastTouch = lastTouch
 			KickoffTimer.Clear(m)
-			stop(s)
 			for slot in ipairs(s.players) do
 				self.needsKickRelease[slot] = true
 			end

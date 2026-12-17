@@ -304,7 +304,7 @@ function Prediction:restore(s, slot)
 	end
 end
 function Prediction:recordKickEdge(mask)
-	if not self.world or self.phase ~= "playing" then
+	if not self.world or (self.phase ~= "playing" and self.phase ~= "goalPause") then
 		return
 	end
 	-- Tick-indexed mode: a press and release can both arrive between rendered frames.
@@ -320,7 +320,7 @@ end
 -- Steps the predicted world up to targetTick (fractional in the clocked mode) and returns the local
 -- player and ball poses at exactly that time, interpolated between the last two simulated ticks.
 function Prediction:advance(targetTick, mask)
-	if not self.world or self.phase ~= "playing" then
+	if not self.world or (self.phase ~= "playing" and self.phase ~= "goalPause") then
 		return nil
 	end
 	local now = os.clock()
@@ -372,7 +372,7 @@ function Prediction:advance(targetTick, mask)
 			if not value.kick then
 				self.release[i] = false
 			end
-			if self.release[i] or self.kickoffTeam and (i <= Profile.PlayersPerTeam and "red" or "blue") ~= self.kickoffTeam then
+			if self.phase == "goalPause" or self.release[i] or self.kickoffTeam and (i <= Profile.PlayersPerTeam and "red" or "blue") ~= self.kickoffTeam then
 				value.kick = false
 			end
 			inputs[i] = value

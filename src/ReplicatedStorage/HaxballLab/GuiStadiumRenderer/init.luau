@@ -11,6 +11,13 @@ do
     end)
     Renderer.CosmeticArt = found and module or nil
 end
+-- Goal celebrations, loaded the same way (and injected the same way by headless tests).
+do
+    local found, module = pcall(function()
+        return require(script.Parent:WaitForChild("GoalEffects", 10))
+    end)
+    Renderer.GoalEffects = found and module or nil
+end
 
 local function defaultUI()
     return {
@@ -1125,6 +1132,7 @@ function Renderer:render(frame, focus)
         end
     end
 
+    self:_renderGoalEffect(frame.goalEffect, ball, layout, camera)
     self:_renderFreeKick(frame.freeKick, layout, camera)
     self:_renderTrail(frame.trail, layout, camera)
 
@@ -1142,6 +1150,35 @@ function Renderer:render(frame, focus)
         end
     end
     return true
+end
+
+-- Goal celebration on top of the pitch; the effect also decides how visible the ball still is.
+function Renderer:_renderGoalEffect(request, ball, layout, camera)
+    local player = self.goalEffects
+    if not player then
+        if not request or not Renderer.GoalEffects then
+            return
+        end
+        player = Renderer.GoalEffects.newPlayer(self.ui, self.ballToken.Parent)
+        self.goalEffects = player
+    end
+    local alpha = 1
+    if request and ball then
+        local palette = self.scene.palette
+        alpha = player:update(request, ball, function(x, y)
+            return self.sceneApi.toViewport(x, y, layout, camera)
+        end, layout.scale, {
+            team = colorFrom(self.ui, palette, request.team == "blue" and "blue" or "red"),
+            ball = colorFrom(self.ui, palette, "ball"),
+        })
+    else
+        player:stop()
+    end
+    if self.ballAlpha ~= alpha then
+        self.ballAlpha = alpha
+        self.ballToken.BackgroundTransparency = 1 - alpha
+        self.ballBorder.Transparency = 1 - alpha
+    end
 end
 
 -- Ring around a free kick spot. Built the first time one is taken.
