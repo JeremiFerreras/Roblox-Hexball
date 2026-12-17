@@ -322,18 +322,63 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 			self.options.remote:FireServer("like", data.userId)
 		end
 	end)
-	-- Career totals.
-	local totals = box(info, "Totals", 0, 76, right, 48, COLORS.card, 4, 6)
+	-- OVR badge at the left; career totals start immediately to its right.
+	local totals = box(info, "Totals", 0, 76, right, 50, COLORS.card, 4, 6)
 	totals.BackgroundTransparency = 1
 	self.totals = totals
+
+	local ovrBadge = box(totals, "OVRBadge", 0, 0, 58, 48, COLORS.card, 5)
+	ovrBadge.BackgroundTransparency = 1
+	ovrBadge:SetAttribute("Metric", "OVR")
+	self.ovrBadge = ovrBadge
+	self.ovrScale = create("UIScale", ovrBadge, { Scale = 1 })
+	self.ovrGlow = box(ovrBadge, "OVRGlow", 9, 6, 38, 38, Color3.fromRGB(48, 190, 105), 4, 3)
+	self.ovrGlow.Rotation = 45
+	self.ovrGlow.BackgroundTransparency = 0.94
+	self.ovrGlowStroke = create("UIStroke", self.ovrGlow, {
+		Color = Color3.fromRGB(66, 232, 130),
+		Thickness = 2,
+		Transparency = 0.72,
+	})
+	self.ovrDiamond = box(ovrBadge, "OVRDiamond", 11, 8, 34, 34, Color3.fromRGB(24, 34, 46), 5, 3)
+	self.ovrDiamond.Rotation = 45
+	create("UIGradient", self.ovrDiamond, {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(53, 72, 88)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 23, 34)),
+		}),
+		Rotation = 90,
+	})
+	create("UIStroke", self.ovrDiamond, {
+		Color = Color3.fromRGB(131, 151, 164),
+		Thickness = 1.4,
+		Transparency = 0.26,
+	})
+	self.ovrNumber = label(ovrBadge, "OVRNumber", "40", 0, 10, 58, 29, 27, COLORS.text, 7,
+		Enum.TextXAlignment.Center, true)
+	self.ovrNumber.Font = Enum.Font.GothamBlack
+	self.ovrNumber.TextStrokeColor3 = Color3.fromRGB(9, 14, 21)
+	self.ovrNumber.TextStrokeTransparency = 0.65
+	self.ovrArrow = label(ovrBadge, "OVRArrow", "▲", 19, -3, 20, 15, 11,
+		Color3.fromRGB(75, 245, 139), 8, Enum.TextXAlignment.Center, true)
+	self.ovrArrow.Font = Enum.Font.GothamBlack
+	self.ovrArrow.TextStrokeColor3 = Color3.fromRGB(35, 180, 91)
+	self.ovrArrow.TextStrokeTransparency = 0.38
+
+	local careerX = 66
+	local careerWidth = right - careerX
+	local careerTotals = box(totals, "CareerTotals", careerX, 0, careerWidth, 48, COLORS.card, 4, 6)
+	careerTotals.BackgroundTransparency = 1
+	self.careerTotals = careerTotals
 	self.totalLabels = {}
-	local third = math.floor(right / 3)
+	local third = math.floor(careerWidth / 3)
 	for index, entry in ipairs({ { "TotalMatches", "Partidos" }, { "TotalGoals", "Goles" }, { "TotalAssists", "Asistencias" } }) do
 		local x = (index - 1) * third
-		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 2, third, 28, 23, COLORS.text, 5, Enum.TextXAlignment.Center, true)
-		label(totals, "Caption", entry[2], x, 30, third, 14, 11, COLORS.soft, 5, Enum.TextXAlignment.Center)
+		self.totalLabels[entry[1]] = label(careerTotals, entry[1], "", x, 2, third, 28, 23, COLORS.text, 5,
+			Enum.TextXAlignment.Center, true)
+		label(careerTotals, "Caption", entry[2], x, 30, third, 14, 11, COLORS.soft, 5, Enum.TextXAlignment.Center)
 		if index > 1 then
-			box(totals, "Divider", x, 8, 1, 32, COLORS.tileEdge, 5)
+			box(careerTotals, "Divider", x, 8, 1, 32, COLORS.tileEdge, 5)
 		end
 	end
 	-- Scrolls when the screen is too short for both rows (phones).
@@ -411,6 +456,7 @@ function ProfilePanel:open(userId)
 	end
 	self:_dropStage()
 	self:_stopCounting()
+	self:_stopOvrPulse()
 	self:_stopHexagon()
 	self:_build()
 	self.targetId = userId
@@ -464,6 +510,7 @@ function ProfilePanel:close()
 	end
 	self.isOpen = false
 	self:_stopCounting()
+	self:_stopOvrPulse()
 	self:_stopHexagon()
 	self:_dropStage()
 	self.gui.Enabled = false
@@ -1026,6 +1073,54 @@ function ProfilePanel:_renderMaps()
 end
 
 
+function ProfilePanel:_stopOvrPulse()
+	if self.ovrPulse then
+		self.ovrPulse:Cancel()
+		self.ovrPulse = nil
+	end
+end
+
+function ProfilePanel:_renderOvr(animate)
+	local data = self.data
+	if not data or not self.ovrBadge then
+		return
+	end
+	local value = math.clamp(math.floor((tonumber(data.ovr) or 40) + 0.5), 40, 99)
+	self.ovrBadge.Visible = true
+	self:_stopOvrPulse()
+
+	if animate then
+		self.ovrScale.Scale = 0.72
+		self.ovrDiamond.Rotation = 28
+		self.ovrArrow.TextTransparency = 1
+		self.ovrGlow.BackgroundTransparency = 1
+		self.ovrGlowStroke.Transparency = 0.94
+
+		local entrance = tween(self.ovrScale, 0.42, { Scale = 1.08 }, 0.18, Enum.EasingStyle.Back)
+		entrance.Completed:Connect(function()
+			if self.ovrScale and self.ovrScale.Parent then
+				tween(self.ovrScale, 0.16, { Scale = 1 }, 0, Enum.EasingStyle.Quad)
+			end
+		end)
+		tween(self.ovrDiamond, 0.48, { Rotation = 45 }, 0.18, Enum.EasingStyle.Back)
+		tween(self.ovrArrow, 0.24, { TextTransparency = 0 }, 0.42, Enum.EasingStyle.Quad)
+		tween(self.ovrGlow, 0.34, { BackgroundTransparency = 0.94 }, 0.3, Enum.EasingStyle.Quad)
+		self:_count(self.ovrNumber, value, 0.28, 0.82, "%d", 40)
+
+		-- A soft green pulse remains while the profile is open and is cancelled on close.
+		self.ovrPulse = TweenService:Create(self.ovrGlowStroke,
+			TweenInfo.new(0.92, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Transparency = 0.32 })
+		self.ovrPulse:Play()
+	else
+		self.ovrScale.Scale = 1
+		self.ovrDiamond.Rotation = 45
+		self.ovrArrow.TextTransparency = 0
+		self.ovrGlow.BackgroundTransparency = 0.94
+		self.ovrNumber.Text = tostring(value)
+	end
+end
+
 function ProfilePanel:_render()
 	local data = self.data
 	self.status.Text = ""
@@ -1038,6 +1133,7 @@ function ProfilePanel:_render()
 	self.clubLine.Text = data.club and ("Club: " .. data.club) or ""
 	-- Stats, like button and both maps.
 	self:_renderStats()
+	self:_renderOvr(true)
 	self:_renderLike(true)
 	self:_renderMaps()
 	self:_showStage(data.userId)

@@ -23,6 +23,18 @@ PlayerRatings.MaxDrop = 5
 PlayerRatings.Version = 2
 
 PlayerRatings.Stats = { "mobility", "shooting", "passing", "dribbling", "defense", "physical" }
+
+-- Provisional OVR for the profile badge. Keep the calculation isolated so its future dynamic version
+-- can replace this function without changing saved ratings or the UI.
+PlayerRatings.OverallWeights = {
+	mobility = 0.18,
+	shooting = 0.18,
+	passing = 0.17,
+	dribbling = 0.17,
+	defense = 0.15,
+	physical = 0.15,
+}
+PlayerRatings.OverallBalanceWeight = 0.10
 PlayerRatings.Labels = {
 	mobility = "Movilidad",
 	shooting = "Disparo",
@@ -160,6 +172,21 @@ function PlayerRatings.statsOf(subs)
 		stats[stat] = round1(total / count)
 	end
 	return stats
+end
+
+-- Temporary OVR: 90% weighted average + 10% average of the three weakest stats.
+-- This is a derived display value; it is intentionally not added to saves.
+function PlayerRatings.overall(stats)
+	local weighted, values = 0, {}
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		local value = clamp(number(type(stats) == "table" and stats[stat]), PlayerRatings.Min, PlayerRatings.Max)
+		weighted += value * PlayerRatings.OverallWeights[stat]
+		table.insert(values, value)
+	end
+	table.sort(values)
+	local weakest = (values[1] + values[2] + values[3]) / 3
+	local balance = PlayerRatings.OverallBalanceWeight
+	return math.floor(weighted * (1 - balance) + weakest * balance + 0.5)
 end
 
 -- A fresh set of ratings.

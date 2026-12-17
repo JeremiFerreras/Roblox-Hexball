@@ -265,6 +265,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 66 | Cuenta nueva: jugar 3 partidas y abrir Perfil y Mapas | Subidas grandes al inicio; los dos mapas se animan al abrir la pestaña | ➖ |
 | 67 | Tras entrar al servidor, abrir PERFIL por primera vez y no cerrarlo ni reabrirlo; repetir con dos clientes en Studio | El retrato 2D permanece mientras replica el avatar; el 3D aparece solo al completar el rig, sin tener que cerrar y abrir de nuevo; cerrar mientras carga y reabrir no muestra un avatar viejo | ➖ |
 | 68 | Abrir PERFIL y observar varios gestos en PC; repetir con FPS variables y arrastrar el avatar mientras se anima | Conserva las mismas poses, giros, balón y duración; las transiciones no se frenan artificialmente en cada punto y el avatar se actualiza antes de cada cuadro, sin predicción ni saltos | ➖ |
+| 69 | Abrir el perfil propio y el de otro jugador, en PC y móvil horizontal | El distintivo OVR queda debajo del país y a la izquierda de Partidos; el rombo y la flecha verde animan al entrar; cerrar el perfil detiene el pulso | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
@@ -291,3 +292,11 @@ Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qu�
 - El avatar actualiza sus CFrames en `RunService.PreRender`, sincronizado con el render de la vista 3D; no extrapola ni predice estados futuros.
 - El cálculo del contacto con el césped usa la proyección exacta de los tres semiejes de cada caja orientada sobre el eje Y, equivalente a evaluar sus ocho esquinas, y solo recorre los pies detectados al leer el rig.
 - CI añade comprobaciones de keyframes exactos, continuidad de velocidad y ausencia de overshoot. Pendiente: prueba visual 68 en Roblox Studio.
+
+
+## Distintivo OVR del perfil (2026-12-17)
+
+- Emblema inspirado en la referencia de FC: rombo oscuro con contorno metálico, rating blanco y triángulo verde animado. Se ubica debajo del país, inmediatamente a la izquierda de Partidos.
+- El número sube al abrir el perfil, el rombo entra con rebote corto y el brillo verde pulsa mientras el perfil está abierto; el pulso se cancela al cerrar.
+- Cálculo provisional, independiente de los datos guardados: 90% promedio ponderado (Movilidad 18%, Disparo 18%, Pase 17%, Regate 17%, Defensa 15%, Físico 15%) + 10% promedio de las tres estadísticas más bajas. El cálculo dinámico futuro puede reemplazar esta función sin rediseñar el badge ni migrar DataStore.
+- Pendiente: prueba visual 69 en Roblox Studio, especialmente resolución compacta y móvil.

@@ -43,6 +43,19 @@ for _, id in ipairs(PlayerRatings.Stats) do
 	end
 end
 check("six stats start at 40", #PlayerRatings.Stats == 6 and allForty and fresh.matches == 0)
+local weightTotal = 0
+for _, weight in pairs(PlayerRatings.OverallWeights) do
+	weightTotal += weight
+end
+check("OVR weights include all six stats and sum to 100%", math.abs(weightTotal - 1) < 0.00001
+	and #PlayerRatings.Stats == 6)
+check("a balanced set of 94s displays 94 OVR", PlayerRatings.overall({
+	mobility = 94, shooting = 94, passing = 94, dribbling = 94, defense = 94, physical = 94,
+}) == 94)
+check("the three weakest stats temper a highly specialized OVR", PlayerRatings.overall({
+	mobility = 99, shooting = 99, passing = 99, dribbling = 40, defense = 40, physical = 40,
+}) == 68)
+check("OVR is derived and is not added to saved rating data", fresh.ovr == nil and fresh.overall == nil)
 check("every stat has at least two sub-stats", everyStatHasTwo and subCount == #PlayerRatings.SubList and subCount >= 12)
 check("there is no overall rating field", fresh.overall == nil and fresh.ovr == nil)
 
