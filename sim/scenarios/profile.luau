@@ -126,9 +126,7 @@ function Scenario.run(sim)
 	sim:check("ui: the like is taken", texts(gui, "LikeButton") == "Te gusta", texts(gui, "LikeButton"))
 	sim:tap(ana, "MapsTab")
 	sim:run(0.5)
-	sim:tap(ana, "GoalTab")
-	sim:run(0.3)
-	sim:check("ui: the goal map can be chosen", texts(gui, "MapNote") == "Todavía sin goles.", texts(gui, "MapNote"))
+	sim:check("ui: both maps share the page", texts(gui, "GoalNote") == "Todavía sin goles.", texts(gui, "GoalNote"))
 	sim:screenshot(ana, "04-perfil-de-otro")
 
 	-- A phone held sideways.
@@ -213,9 +211,7 @@ function Scenario.run(sim)
 	local cells = count(gui, "Zone")
 	sim:check("data: the activity map has zones", cells > 0, tostring(cells))
 	sim:screenshot(ana, "07-perfil-tras-partido")
-	sim:tap(ana, "GoalTab")
-	sim:run(0.3)
-	sim:check("data: Ana's goal is on the goal map", count(gui, "Zone") > 5, tostring(count(gui, "Zone")))
+	sim:check("data: Ana's goal is on the goal map", count(gui, "GoalMark") >= 1, tostring(count(gui, "GoalMark")))
 	sim:screenshot(ana, "08-mapa-de-goles")
 end
 
