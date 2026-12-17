@@ -229,7 +229,7 @@ do
 	-- Replays are for any goal with some merit, not only the spectacular ones.
 check("an ordinary goal (normal grade) is shown", crowded.grade == "normal" and crowded.highlight, crowded.score)
 check("a deflection that went in is shown", deflection.highlight, deflection.score)
-check("a long shot into open space is still not a highlight", lonely.score < GoalQuality.HighlightScore and not lonely.highlight, lonely.score)
+check("a decent long shot into open space now qualifies at the lowered threshold", lonely.score >= GoalQuality.HighlightScore and lonely.score < 30 and lonely.grade == "normal" and lonely.highlight, lonely.score)
 check("normal grade and replay threshold both start at 20", GoalQuality.HighlightScore == 20 and GoalQuality.HighlightScore == GoalQuality.Grades[3].min)
 check("a wall play or feint can qualify from 15 points", GoalQuality.SpecialScore == 15)
 check("lowering the score threshold keeps the confidence guard", GoalQuality.MinConfidence == 0.5)
