@@ -6,11 +6,11 @@
 --
 -- Rules (pure functions, no Roblox services, so the whole thing is unit-tested):
 --   * Every sub-stat starts at 40 and can never leave 40..99.
---   * A match can raise a sub-stat by 6 at most (so a stat too), and only a perfect match in it gets the 6.
---     Close to 99 the same performance is worth less (diminishing returns), so 99 takes a long career.
---   * A bad match lowers a sub-stat by 5 at most: losing is a bit gentler than winning, never frustrating.
---   * A sub-stat with no evidence in the match (a defender who never shot) does not move: no actions, no change.
---     The two mobility sub-stats are always measured, so standing still always costs.
+--   * Outside placement, a sub-stat can gain up to 6 or lose up to 5 per match.
+--     During the first three counted matches, gains and ordinary drops are accelerated.
+--   * A small, fading placement signal calibrates all six stats when some sub-stats have no direct evidence;
+--     after placement, those sub-stats stay unchanged until the player performs the relevant actions.
+--   * Close to 99, the same performance is worth less (diminishing returns), so 99 takes a long career.
 --   * Play styles help the stats they are made for: a bonus on the gain of those sub-stats (never past +6).
 --   * Short stints count less, and a stint under MinActiveSeconds does not count at all.
 -- Every threshold lives in PlayerRatings.Tuning: they are first values, meant to be tuned with real matches.
@@ -101,10 +101,11 @@ PlayerRatings.Tuning = {
 	HeadroomExponent = 1.5,
 	HeadroomFloor = 0.04,
 	DropFloor = 0.35,
-	-- Primeras partidas: las subidas se multiplican para colocar rápido al jugador. Empieza en PlacementBoost
-	-- y baja en partes iguales hasta 1 al llegar a PlacementMatches, donde ya se avanza al ritmo normal.
-	PlacementMatches = 8,
-	PlacementBoost = 3,
+	-- Colocación: 1.ª partida x2.5, 2.ª x2, 3.ª x1.5; desde la 4.ª, ritmo normal.
+	PlacementMatches = 3,
+	PlacementBoost = 2.5,
+	-- Peso de la señal global que rellena evidencia ausente durante la colocación; baja con cada partida.
+	PlacementCalibrationWeight = 0.25,
 	-- Ratio sub-stats: `neutral` changes nothing, `perfect` earns the full +6; `min` = attempts needed to count.
 	Pace = { neutral = 0.22, perfect = 0.45 },
 	Stamina = { neutral = 0.5, perfect = 0.85 },
@@ -349,8 +350,39 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 	local weight = clamp(activeSeconds / tuning.FullActiveSeconds, 0, 1)
 	local performance = PlayerRatings.performance(inputs)
 	local placement = PlayerRatings.placement(current.matches)
+	local calibrationBlend = 0
+	if current.matches < tuning.PlacementMatches and tuning.PlacementBoost > 1 then
+		calibrationBlend = tuning.PlacementCalibrationWeight
+			* clamp((placement - 1) / (tuning.PlacementBoost - 1), 0, 1)
+	end
+
+	-- Average each category first, then average the categories with evidence. This gives each of the six stats
+	-- the same voice, regardless of how many sub-stats it contains.
+	local calibrationTotal, calibrationCount = 0, 0
+	if calibrationBlend > 0 then
+		for _, stat in ipairs(PlayerRatings.Stats) do
+			local statTotal, statCount = 0, 0
+			for _, sub in ipairs(PlayerRatings.Subs[stat]) do
+				local value = performance[sub]
+				if type(value) == "number" then
+					statTotal += value
+					statCount += 1
+				end
+			end
+			if statCount > 0 then
+				calibrationTotal += statTotal / statCount
+				calibrationCount += 1
+			end
+		end
+	end
+	local calibrationScore = calibrationCount > 0 and calibrationTotal / calibrationCount or 0
+
 	for _, sub in ipairs(PlayerRatings.SubList) do
 		local score = performance[sub] or 0
+		if calibrationBlend > 0 then
+			-- Direct evidence keeps 75% of its weight on match one; the shared estimate fades to zero by match four.
+			score = score * (1 - calibrationBlend) + calibrationScore * calibrationBlend
+		end
 		local change
 		if score >= 0 then
 			change = math.min(
@@ -360,8 +392,9 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 					* placement
 			)
 		else
-			change = score * PlayerRatings.MaxDrop
-				* math.max(tuning.DropFloor, PlayerRatings.headroom(current.subs[sub]))
+			-- Placement accelerates ordinary drops too, but the hard per-match loss cap remains -5.
+			change = math.max(-PlayerRatings.MaxDrop, score * PlayerRatings.MaxDrop
+				* math.max(tuning.DropFloor, PlayerRatings.headroom(current.subs[sub])) * placement)
 		end
 		local old = current.subs[sub]
 		local new = round1(clamp(old + change * weight, PlayerRatings.Min, PlayerRatings.Max))

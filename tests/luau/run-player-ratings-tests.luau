@@ -220,10 +220,50 @@ check("sanitize rounds to one decimal", PlayerRatings.sanitize({ subs = { duels 
 local junk = PlayerRatings.apply({ stats = "no" }, nil)
 check("apply survives junk ratings and junk inputs", junk.stats.physical == 40 and junk.matches == 0)
 
--- Colocación: las primeras partidas suben mucho más y después se estabiliza.
+-- Colocación: tres partidas, con más peso al principio y calibración progresiva de las seis estadísticas.
 PlayerRatings.Tuning.PlacementBoost = placementBoost
-check("first match is boosted", PlayerRatings.placement(0) == placementBoost)
-check("boost ends after placement", PlayerRatings.placement(PlayerRatings.Tuning.PlacementMatches) == 1
+check("placement ends after three counted matches", PlayerRatings.Tuning.PlacementMatches == 3)
+check("placement multipliers taper from 2.5x to normal",
+	near(PlayerRatings.placement(0), 2.5)
+	and near(PlayerRatings.placement(1), 2)
+	and near(PlayerRatings.placement(2), 1.5)
+	and PlayerRatings.placement(3) == 1
 	and PlayerRatings.placement(500) == 1)
+
+local placementInputs = quiet({ activityRatio = 0.45, movingSeconds = 180 * 0.85 })
+local placementCareer = PlayerRatings.new()
+for matchNumber = 1, 3 do
+	local nextCareer, placementDeltas, placementCounted = PlayerRatings.apply(placementCareer, placementInputs)
+	local allSixMoved = placementCounted
+	for _, stat in ipairs(PlayerRatings.Stats) do
+		allSixMoved = allSixMoved and placementDeltas.stats[stat] > 0
+	end
+	check("placement match " .. matchNumber .. " calibrates all six stats", allSixMoved)
+	placementCareer = nextCareer
+end
+local fourthCareer, fourthDeltas = PlayerRatings.apply(placementCareer, placementInputs)
+local evidenceOnly = fourthDeltas.stats.mobility > 0
+for _, stat in ipairs(PlayerRatings.Stats) do
+	if stat ~= "mobility" then
+		evidenceOnly = evidenceOnly and fourthDeltas.stats[stat] == 0
+	end
+end
+check("fourth match returns to evidence-only progression", evidenceOnly)
+
+local poorStartingRatings = PlayerRatings.new()
+for _, sub in ipairs(PlayerRatings.SubList) do
+	poorStartingRatings.subs[sub] = 50
+end
+local poorFirst, poorFirstDeltas = PlayerRatings.apply(poorStartingRatings,
+	quiet({ activityRatio = 0, movingSeconds = 0 }))
+local allSixDropped, maxDrop = true, 0
+for _, stat in ipairs(PlayerRatings.Stats) do
+	allSixDropped = allSixDropped and poorFirstDeltas.stats[stat] < 0
+end
+for _, delta in pairs(poorFirstDeltas.subs) do
+	maxDrop = math.max(maxDrop, -delta)
+end
+check("a poor first match also calibrates all six stats downward", allSixDropped)
+check("placement never breaks the -5 per-sub-stat loss cap", maxDrop <= PlayerRatings.MaxDrop)
 
 print(string.format("%d player ratings checks", passed))
