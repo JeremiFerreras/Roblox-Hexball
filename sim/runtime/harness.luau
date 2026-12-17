@@ -330,7 +330,10 @@ function Harness:observeStep(match, result)
 	stats.phases[rules.phase] = (stats.phases[rules.phase] or 0) + 1
 	local frozen = rules.phase ~= "playing" and result.locked
 	if frozen then
-		self:check("rules: the ball is frozen during pauses", ball.vx == 0 and ball.vy == 0)
+		-- After a goal the ball rolls on into the net (goal celebration); every other pause freezes it.
+		if rules.phase ~= "goalPause" then
+			self:check("rules: the ball is frozen during pauses", ball.vx == 0 and ball.vy == 0)
+		end
 	end
 	local historyKey = match.round .. ":" .. state.tick
 	local entries = self.history[historyKey]
