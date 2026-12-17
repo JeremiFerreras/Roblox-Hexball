@@ -23,12 +23,12 @@ GoalQuality.__index = GoalQuality
 GoalQuality.Grades = {
 	{ id = "epico", min = 75 },
 	{ id = "bueno", min = 55 },
-	{ id = "normal", min = 30 },
+	{ id = "normal", min = 20 },
 	{ id = "caramelo", min = 0 },
 }
 -- A replay is for any goal with some merit (the "normal" grade and up); only candy, gifts and own goals are left out.
-GoalQuality.HighlightScore = 30
-GoalQuality.SpecialScore = 22 -- with a feint or a wall pass
+GoalQuality.HighlightScore = 20
+GoalQuality.SpecialScore = 15 -- with a feint or a wall pass
 GoalQuality.MinConfidence = 0.5
 GoalQuality.GIFT_MAX = 25
 GoalQuality.DEFLECTION_CAP = 40

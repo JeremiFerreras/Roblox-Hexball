@@ -230,7 +230,9 @@ do
 check("an ordinary goal (normal grade) is shown", crowded.grade == "normal" and crowded.highlight, crowded.score)
 check("a deflection that went in is shown", deflection.highlight, deflection.score)
 check("a long shot into open space is still not a highlight", lonely.score < GoalQuality.HighlightScore and not lonely.highlight, lonely.score)
-check("the replay threshold is the start of the normal grade", GoalQuality.HighlightScore == GoalQuality.Grades[3].min)
+check("normal grade and replay threshold both start at 20", GoalQuality.HighlightScore == 20 and GoalQuality.HighlightScore == GoalQuality.Grades[3].min)
+check("a wall play or feint can qualify from 15 points", GoalQuality.SpecialScore == 15)
+check("lowering the score threshold keeps the confidence guard", GoalQuality.MinConfidence == 0.5)
 check("the same play always gets the same verdict", again.score == good.score and again.grade == good.grade)
 	check("attack merit outweighs the opposition: a flawless team goal scores above any gifted one", good.score > pushed.score + 25)
 end

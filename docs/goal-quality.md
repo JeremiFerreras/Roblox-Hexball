@@ -15,8 +15,8 @@ decida qué goles vale la pena mostrar.
 | Campo | Significado |
 |---|---|
 | `score` | 0–100, entero |
-| `grade` | `epico` (≥75), `bueno` (≥55), `normal` (≥30), `caramelo` |
-| `highlight` | `true` si merece replay (`score ≥ 30`, es decir, de grado «normal» para arriba, o ≥ 22 con finta o pared) |
+| `grade` | `epico` (≥75), `bueno` (≥55), `normal` (≥20), `caramelo` |
+| `highlight` | `true` si merece replay (`score ≥ 20`, grado «normal» para arriba, o ≥ 15 con finta o pared; siempre con confianza ≥ 0,5) |
 | `tags` | `jugada_colectiva`, `regate`, `finta`, `pared`, `remate_lejano`, `esquinado`, `bajo_presion`, `entre_defensas`, `desvio`, `autogol`, `regalo`, `porteria_vacia` (`GoalQuality.TagLabels` los traduce) |
 | `factors` | `team`, `skill`, `shot`, `overcame`, `gift` (0–1) |
 | `details` | goleador, asistente, pases, regates, fintas, distancia y velocidad del remate, defensores... |

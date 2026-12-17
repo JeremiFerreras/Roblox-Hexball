@@ -19,7 +19,7 @@ la repetición exacta de la jugada, como en una película.
    - *Disparo* (hay un golpe al balón en el último 1,5 s): acercamiento brusco en el golpe que se asienta mientras
      el balón vuela a la portería.
    - *Sin disparo* (el balón llega rodando, regate o desvío): acercamiento suave hacia el balón.
-4. Se muestra una repetición por gol que merezca (`score ≥ 30`), hasta 8 por partido y con 15 s entre una y otra.
+4. Se muestra una repetición por gol que merezca (`score ≥ 20`, o ≥ 15 si hubo finta o pared), hasta 8 por partido y con 15 s entre una y otra; la confianza mínima del juez sigue siendo 0,5.
 5. Al terminar las barras salen, el HUD vuelve y el partido sigue hacia el saque.
 
 Si el cliente no tiene al menos 2,5 s de carrera grabada (se acaba de unir, por ejemplo) no muestra el replay.
