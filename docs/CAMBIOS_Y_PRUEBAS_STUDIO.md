@@ -9,6 +9,11 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Mapas rehechos y primeras partidas más rápidas
+- Actividad y goles juntos, en el estilo del perfil, con reparto Defensa / Medio / Ataque. Los goles son puntos.
+- Las primeras 8 partidas suben hasta 3 veces más (baja poco a poco hasta el ritmo normal).
+- **Probar en Studio:** prueba 66.
+
 ### 17-dic-2026 — Perfil animado en una sola página
 - El hexágono pasa a la página de Atributos; se abre desde el centro y se deforma de los valores anteriores a los nuevos, con líneas más finas.
 - Cada categoría crece al pasar el cursor o el dedo (un toque la deja fijada) y resalta su punta del hexágono.
@@ -250,6 +255,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 63 | Terminar un partido y abrir el perfil | Cada estadística que cambió muestra su +/- | ➖ |
 | 64 | Jugar un partido normal con bots y marcar varios goles de jugada (no solo remates perfectos) | Salen repeticiones en varios goles, no en todos; barras, nombre del goleador, punto rojo, línea de progreso y «Cámara lenta» se ven bien y no tapan la jugada; Saltar funciona | ➖ |
 | 65 | Abrir el perfil tras un partido; pasar el cursor y tocar categorías; probar en teléfono | El hexágono se abre y se deforma, la categoría crece sin cortarse y las demás se apagan | ➖ |
+| 66 | Cuenta nueva: jugar 3 partidas y abrir Perfil y Mapas | Subidas grandes al inicio; los dos mapas se animan al abrir la pestaña | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
