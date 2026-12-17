@@ -357,7 +357,7 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 	})
 
 	-- The rating deliberately overlaps the diamond's horizontal axis, as in the FC reference.
-	self.ovrNumber = label(ovrBadge, "OVRNumber", "40", 0, 14, 58, 34, 30, Color3.fromRGB(250, 252, 252), 7,
+	self.ovrNumber = label(ovrBadge, "OVRNumber", "40", 0, 8, 58, 34, 30, Color3.fromRGB(250, 252, 252), 7,
 		Enum.TextXAlignment.Center, true)
 	self.ovrNumber.Font = Enum.Font.GothamBlack
 	self.ovrNumber.TextStrokeColor3 = Color3.fromRGB(5, 9, 13)
