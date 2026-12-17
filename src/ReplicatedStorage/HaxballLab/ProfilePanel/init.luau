@@ -20,8 +20,9 @@ ProfilePanel.__index = ProfilePanel
 local HEIGHT, COMPACT_HEIGHT = 600, 480
 local BAR = 56
 -- Six stat cards: three across, two rows.
-local CARD_GAP, ROW_HEIGHTS = 8, { 168, 112 }
-local STATS_HEIGHT = ROW_HEIGHTS[1] + ROW_HEIGHTS[2] + CARD_GAP * 3 + 36
+local CARD_GAP, ROW_HEIGHTS = 8, { 146, 106 }
+local STATS_PAD = 8 -- aire para que una categoría ampliada no se corte
+local STATS_HEIGHT = ROW_HEIGHTS[1] + ROW_HEIGHTS[2] + CARD_GAP + STATS_PAD * 2
 local MAP_WIDTH, MAP_HEIGHT = 300, 144
 -- Dark slate (the home screen's ink and card colours) with the game's gold as the one accent: gold banner,
 -- ring, tabs and hexagon. The rating bars climb from slate through gold to green; the pitch stays green.
@@ -116,13 +117,13 @@ local function box(parent, name, x, y, width, height, color, z, radius)
 	return item
 end
 
-local function label(parent, name, content, x, y, width, height, size, color, z, align)
+local function label(parent, name, content, x, y, width, height, size, color, z, align, bold)
 	return create("TextLabel", parent, {
 		Name = name,
 		Position = UDim2.fromOffset(x, y),
 		Size = UDim2.fromOffset(width, height),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
+		Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham,
 		TextSize = size,
 		TextColor3 = color or COLORS.text,
 		TextXAlignment = align or Enum.TextXAlignment.Left,
@@ -140,7 +141,7 @@ local function button(parent, name, content, x, y, width, height, z)
 		BackgroundColor3 = COLORS.pill,
 		BorderSizePixel = 0,
 		AutoButtonColor = true,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.GothamMedium,
 		TextSize = 14,
 		TextColor3 = COLORS.text,
 		Text = content,
@@ -241,12 +242,12 @@ function ProfilePanel:_build()
 	self.scale = create("UIScale", window, { Scale = scale })
 
 	local barTop = inset + 4
-	label(window, "Title", "PERFIL", 24, barTop, 120, BAR - 8, 24, COLORS.gold, 4)
+	label(window, "Title", "Perfil", 24, barTop, 120, BAR - 8, 22, COLORS.text, 4)
 	local tabsX = math.floor(width / 2 - 140)
 	local tabs = box(window, "PageTabs", tabsX, barTop + 6, 280, BAR - 16, COLORS.card, 4, 6)
 	self.pageIndicator = box(tabs, "PageIndicator", 2, BAR - 19, 136, 3, COLORS.gold, 5)
-	self.statsTab = button(tabs, "StatsTab", "ATRIBUTOS", 0, 0, 140, BAR - 16, 6)
-	self.mapsTab = button(tabs, "MapsTab", "MAPAS", 140, 0, 140, BAR - 16, 6)
+	self.statsTab = button(tabs, "StatsTab", "Atributos", 0, 0, 140, BAR - 16, 6)
+	self.mapsTab = button(tabs, "MapsTab", "Mapas", 140, 0, 140, BAR - 16, 6)
 	for _, item in ipairs({ self.statsTab, self.mapsTab }) do
 		item.BackgroundTransparency = 1
 		item.AutoButtonColor = false
@@ -283,8 +284,11 @@ end
 function ProfilePanel:_buildStatsPage(body, width, height)
 	local page = create("Frame", body, { Name = "StatsPage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
 	self.statsPage = page
-	local right = math.clamp(math.floor(width * 0.57), 500, 660)
-	local left = width - right - 24
+	-- Avatar a la izquierda; a la derecha la identidad y, debajo, atributos y hexágono juntos.
+	local left = math.clamp(math.floor(width * 0.23), 170, 320)
+	local right = width - left - 16
+	local hexWidth = math.clamp(math.floor(right * 0.36), 228, 300)
+	local statsWidth = right - hexWidth - 8
 	self.stageBox = { 12, 4, left - 20, height - 34 }
 	-- The picture of the avatar stands in until the 3D one arrives (or if it never does).
 	local side = math.min(left - 40, height - 80)
@@ -308,13 +312,13 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 		ZIndex = 4,
 	})
 	self.info = info
-	self.displayName = label(info, "DisplayName", "", 0, 0, right - 170, 32, 28, COLORS.text, 4)
+	self.displayName = label(info, "DisplayName", "", 0, 0, right - 170, 32, 28, COLORS.text, 4, nil, true)
 	self.userName = label(info, "UserName", "", 0, 32, right - 170, 16, 12, COLORS.gold, 4)
 	self.flag = box(info, "Flag", 0, 53, 22, 14, COLORS.pill, 4)
 	self.flag.ClipsDescendants = true
 	self.country = label(info, "Country", "", 28, 51, 180, 18, 12, COLORS.soft, 4)
 	self.clubLine = label(info, "Club", "", 212, 51, right - 212, 18, 12, COLORS.soft, 4)
-	self.like = button(info, "LikeButton", "ME GUSTA", right - 156, 6, 156, 36, 4)
+	self.like = button(info, "LikeButton", "Me gusta", right - 156, 6, 156, 36, 4)
 	self.like.Activated:Connect(function()
 		local data = self.data
 		if data and not data.own and not data.liked then
@@ -323,13 +327,14 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 	end)
 	-- Career totals.
 	local totals = box(info, "Totals", 0, 76, right, 48, COLORS.card, 4, 6)
+	totals.BackgroundTransparency = 1
 	self.totals = totals
 	self.totalLabels = {}
 	local third = math.floor(right / 3)
-	for index, entry in ipairs({ { "TotalMatches", "PARTIDOS" }, { "TotalGoals", "GOLES" }, { "TotalAssists", "ASISTENCIAS" } }) do
+	for index, entry in ipairs({ { "TotalMatches", "Partidos" }, { "TotalGoals", "Goles" }, { "TotalAssists", "Asistencias" } }) do
 		local x = (index - 1) * third
-		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 2, third, 28, 23, COLORS.text, 5, Enum.TextXAlignment.Center)
-		label(totals, "Caption", entry[2], x, 30, third, 14, 10, COLORS.gold, 5, Enum.TextXAlignment.Center)
+		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 2, third, 28, 23, COLORS.text, 5, Enum.TextXAlignment.Center, true)
+		label(totals, "Caption", entry[2], x, 30, third, 14, 11, COLORS.soft, 5, Enum.TextXAlignment.Center)
 		if index > 1 then
 			box(totals, "Divider", x, 8, 1, 32, COLORS.tileEdge, 5)
 		end
@@ -337,26 +342,28 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 	-- Scrolls when the screen is too short for both rows (phones).
 	self.stats = create("ScrollingFrame", info, {
 		Name = "Stats",
-		Position = UDim2.fromOffset(0, 128),
-		Size = UDim2.fromOffset(right, height - 140),
+		Position = UDim2.fromOffset(0, 132),
+		Size = UDim2.fromOffset(statsWidth, height - 142),
 		CanvasSize = UDim2.fromOffset(0, STATS_HEIGHT),
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 4,
+		ScrollBarThickness = 3,
 		ScrollBarImageColor3 = COLORS.gold,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 4,
 	})
-	self.cardWidth = math.floor((right - CARD_GAP * 2 - 6) / 3)
+	self.cardWidth = math.floor((statsWidth - STATS_PAD * 2 - CARD_GAP * 2) / 3)
+	self.radar = box(info, "Radar", statsWidth + 8, 132, hexWidth, STATS_HEIGHT, COLORS.card, 4)
+	self.radar.BackgroundTransparency = 1
 end
 
 function ProfilePanel:_buildMapsPage(body, width, height)
 	local page = create("Frame", body, { Name = "MapsPage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 		Visible = false, ZIndex = 3 })
 	self.mapsPage = page
-	local zoom = math.clamp(math.min((width - 72) / 2 / MAP_WIDTH, (height - 90) / (MAP_HEIGHT + 56)), 0.8, 1.9)
+	local zoom = math.clamp(math.min((width - 48) / MAP_WIDTH, (height - 90) / (MAP_HEIGHT + 56)), 0.8, 2.4)
 	local mapWidth, mapHeight = math.floor(MAP_WIDTH * zoom), math.floor(MAP_HEIGHT * zoom)
-	local gap = math.floor((width - mapWidth * 2) / 3)
+	local gap = math.floor((width - mapWidth) / 2)
 	local y = math.max(8, math.floor((height - mapHeight - 90) / 2))
 	-- A block laid out at the map's own size and enlarged as one.
 	local function column(name, x, contentHeight)
@@ -368,8 +375,8 @@ function ProfilePanel:_buildMapsPage(body, width, height)
 	local maps = column("MapColumn", gap, MAP_HEIGHT + 56)
 	local tabs = box(maps, "Tabs", 0, 0, 300, 30, COLORS.card, 4, 6)
 	self.tabIndicator = box(tabs, "TabIndicator", 2, 27, 146, 3, COLORS.gold, 5)
-	self.heatTab = button(tabs, "HeatTab", "ACTIVIDAD", 0, 0, 150, 30, 6)
-	self.goalTab = button(tabs, "GoalTab", "GOLES", 150, 0, 150, 30, 6)
+	self.heatTab = button(tabs, "HeatTab", "Actividad", 0, 0, 150, 30, 6)
+	self.goalTab = button(tabs, "GoalTab", "Goles", 150, 0, 150, 30, 6)
 	for _, item in ipairs({ self.heatTab, self.goalTab }) do
 		item.BackgroundTransparency = 1
 		item.AutoButtonColor = false
@@ -384,8 +391,6 @@ function ProfilePanel:_buildMapsPage(body, width, height)
 	self.mapHost.ClipsDescendants = true
 	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 6) })
 	self.mapNote = label(maps, "MapNote", "", 0, MAP_HEIGHT + 40, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
-	local shape = column("HexColumn", gap * 2 + mapWidth, MAP_HEIGHT + 56)
-	self.radar = box(shape, "Radar", 0, 0, 300, 180, COLORS.card, 4, 8)
 end
 
 function ProfilePanel:setPage(page)
@@ -404,6 +409,7 @@ function ProfilePanel:open(userId)
 	end
 	self:_dropStage()
 	self:_stopCounting()
+	self:_stopHexagon()
 	self:_build()
 	self.targetId = userId
 	self.data = nil
@@ -457,6 +463,7 @@ function ProfilePanel:close()
 	end
 	self.isOpen = false
 	self:_stopCounting()
+	self:_stopHexagon()
 	self:_dropStage()
 	self.gui.Enabled = false
 	UiFeedback.play("panelClose")
@@ -480,16 +487,17 @@ function ProfilePanel:_receive(kind, value, extra)
 				UiFeedback.play("confirm")
 			end
 		else
-			self.like.Text = "REINTENTAR"
+			self.like.Text = "Reintentar"
 		end
 	end
 end
 
 -- Counters: a text that climbs from 0 to its target, driven by one Heartbeat connection while any is running.
-function ProfilePanel:_count(textLabel, target, delay, seconds, pattern)
+function ProfilePanel:_count(textLabel, target, delay, seconds, pattern, from)
 	pattern = pattern or "%d"
-	textLabel.Text = string.format(pattern, 0)
-	table.insert(self.counters, { label = textLabel, target = target, delay = delay, seconds = seconds, age = 0, pattern = pattern })
+	from = from or 0
+	textLabel.Text = string.format(pattern, from)
+	table.insert(self.counters, { label = textLabel, target = target, delay = delay, seconds = seconds, age = 0, pattern = pattern, from = from })
 	if not self.driver then
 		self.driver = RunService.Heartbeat:Connect(function(dt)
 			self:_stepCounters(dt)
@@ -507,7 +515,7 @@ function ProfilePanel:_stepCounters(dt)
 			item.label.Text = string.format(item.pattern, item.target)
 			table.remove(list, index)
 		elseif t > 0 then
-			item.label.Text = string.format(item.pattern, math.floor(item.target * (1 - (1 - t) ^ 3)))
+			item.label.Text = string.format(item.pattern, math.floor(item.from + (item.target - item.from) * (1 - (1 - t) ^ 3)))
 		end
 	end
 	if #list == 0 then
@@ -542,12 +550,12 @@ function ProfilePanel:_renderLike(animate)
 	like.BackgroundColor3, like.TextColor3 = background, ink
 	if data.own then
 		if data.likes and animate then
-			self:_count(like, data.likes, 0.5, 0.8, "%d ME GUSTA")
+			self:_count(like, data.likes, 0.5, 0.8, "%d Me gusta")
 		else
-			like.Text = data.likes and (tostring(data.likes) .. " ME GUSTA") or "ME GUSTA: --"
+			like.Text = data.likes and (tostring(data.likes) .. " Me gusta") or "Me gusta: --"
 		end
 	else
-		like.Text = data.liked and "TE GUSTA" or "ME GUSTA"
+		like.Text = data.liked and "Te gusta" or "Me gusta"
 	end
 	if self.heart then
 		self.heart:Destroy()
@@ -570,79 +578,152 @@ function ProfilePanel:_pulseHeart()
 	end)
 end
 
--- The hexagon: one vertex per stat, centre = 0, rim = 100. The shape grows from the centre; the labels fade in.
+-- Hexágono: un vértice por atributo, centro = 0, borde = 100. Se abre desde el centro hasta la figura de antes
+-- del último partido y de ahí se deforma a la actual. Las piezas se crean una vez y se recolocan cada cuadro.
+local OPEN_SECONDS, MORPH_DELAY, MORPH_SECONDS = 0.8, 0.9, 0.7
+local STRIP = 2 -- par: los offsets de Roblox son enteros
+
+local function ease(t)
+	t = math.clamp(t, 0, 1)
+	return 1 - (1 - t) ^ 4
+end
+
+local function place(item, x1, y1, x2, y2)
+	local dx, dy = x2 - x1, y2 - y1
+	item.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+	item.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), item.Size.Y.Offset)
+	item.Rotation = math.deg(math.atan2(dy, dx))
+end
+
 function ProfilePanel:_hexagon(parent, stats)
-	local cx, cy, radius = 150, 90, 60
+	self:_stopHexagon()
+	local width = parent.Size.X.Offset
+	local radius = math.clamp(math.floor(width / 2) - 62, 52, 90)
+	local cx, cy = math.floor(width / 2), radius + 30
 	local function point(index, value)
 		local angle = math.rad(-90 + (index - 1) * 60)
 		local r = radius * math.clamp(value, 0, 100) / 100
 		return cx + math.cos(angle) * r, cy + math.sin(angle) * r
 	end
-	local host = box(parent, "Hexagon", 0, 0, 300, 180, COLORS.card, 5)
+	local host = box(parent, "Hexagon", 0, 0, width, cy + radius + 30, COLORS.card, 5)
 	host.BackgroundTransparency = 1
-	local shape = box(host, "Shape", cx, cy, 300, 180, COLORS.card, 5)
-	shape.AnchorPoint = Vector2.new(0.5, 0.5)
-	shape.BackgroundTransparency = 1
-	-- UIScale grows about the anchor point, so the drawing opens out from the centre.
-	local grow = create("UIScale", shape, { Scale = 0.05 })
-	-- Shape coordinates start at the frame's corner: the frame is centred on (cx, cy), so they match `point`.
-	local points = {}
-	for index, stat in ipairs(stats) do
-		points[index] = { point(index, stat.value) }
+	local function segment(color, thickness, z, transparency)
+		local item = box(host, "Line", 0, 0, 0, thickness, color, z)
+		item.AnchorPoint = Vector2.new(0.5, 0.5)
+		item.BackgroundTransparency = transparency or 0
+		return item
 	end
-	local top, bottom = math.huge, -math.huge
-	for _, p in ipairs(points) do
-		top, bottom = math.min(top, p[2]), math.max(bottom, p[2])
-	end
-	for y = math.floor(top), math.ceil(bottom), 3 do
-		local crossings = {}
-		for index, a in ipairs(points) do
-			local b = points[index % #points + 1]
-			local middle = y + 1.5
-			if (a[2] <= middle) ~= (b[2] <= middle) then
-				table.insert(crossings, a[1] + (middle - a[2]) / (b[2] - a[2]) * (b[1] - a[1]))
-			end
-		end
-		table.sort(crossings)
-		for i = 1, #crossings - 1, 2 do
-			local strip = box(shape, "Fill", crossings[i], y, crossings[i + 1] - crossings[i], 3, COLORS.gold, 6)
-			strip.BackgroundTransparency = 0.45
-		end
-	end
-	for _, ring in ipairs({ 40, 70, 100 }) do
+	local grid = Color3.fromRGB(92, 108, 126)
+	for _, ring in ipairs({ 25, 50, 75, 100 }) do
 		for index = 1, 6 do
 			local x1, y1 = point(index, ring)
 			local x2, y2 = point(index % 6 + 1, ring)
-			line(shape, x1, y1, x2, y2, Color3.fromRGB(78, 92, 108), 1, 7)
+			place(segment(grid, 1, 6, ring == 100 and 0.3 or 0.7), x1, y1, x2, y2)
 		end
 	end
+	for index = 1, 6 do
+		local x, y = point(index, 100)
+		place(segment(grid, 1, 6, 0.75), cx, cy, x, y)
+	end
+	local hex = { point = point, strips = {}, edges = {}, age = 0, values = {}, from = {}, to = {}, push = {} }
 	self.dots, self.axes = {}, {}
 	for index, stat in ipairs(stats) do
-		local nextPoint = points[index % 6 + 1]
-		line(shape, points[index][1], points[index][2], nextPoint[1], nextPoint[2], COLORS.gold, 2, 8)
-		local dot = box(shape, "Dot", points[index][1] - 4, points[index][2] - 4, 8, 8, COLORS.gold, 9, 4)
-		dot.AnchorPoint = Vector2.new(0, 0)
+		hex.to[index] = stat.value
+		hex.from[index] = stat.value - (stat.change or 0)
+		hex.values[index], hex.push[index] = 0, 0
+		hex.edges[index] = segment(COLORS.gold, 1.5, 8)
+		local dot = box(host, "Dot", cx, cy, 5, 5, COLORS.text, 9, 3)
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		self.dots[index] = dot
 		local angle = math.rad(-90 + (index - 1) * 60)
-		local x, y = cx + math.cos(angle) * (radius + 12), cy + math.sin(angle) * (radius + 12)
+		local x, y = cx + math.cos(angle) * (radius + 14), cy + math.sin(angle) * (radius + 14)
 		local side = math.cos(angle)
-		local align = Enum.TextXAlignment.Center
-		local left = x - 60
+		local align, left = Enum.TextXAlignment.Center, x - 50
 		if side > 0.3 then
-			align, left = Enum.TextXAlignment.Left, x
+			align, left = Enum.TextXAlignment.Left, x - 4
 		elseif side < -0.3 then
-			align, left = Enum.TextXAlignment.Right, x - 120
+			align, left = Enum.TextXAlignment.Right, x - 96
 		end
-		local axis = label(host, "Axis", string.format("%s %d", stat.label, math.floor(stat.value)), left, y - 9, 120, 18, 12,
-			COLORS.text, 9, align)
+		local axis = label(host, "Axis", string.format("%s %d", stat.label, math.floor(stat.value)), left, y - 9, 100, 18, 11,
+			COLORS.soft, 9, align)
 		axis.TextTransparency = 1
-		tween(axis, 0.3, { TextTransparency = 0 }, 0.75)
+		tween(axis, 0.4, { TextTransparency = 0 }, 0.3 + index * 0.06)
 		self.axes[index] = axis
 	end
-	tween(grow, 0.6, { Scale = 1 }, 0.35, Enum.EasingStyle.Back)
+	for row = 1, math.ceil(radius * 2 / STRIP) do
+		local strip = box(host, "Fill", 0, cy - radius + (row - 1) * STRIP, 0, STRIP, COLORS.gold, 7)
+		strip.BackgroundTransparency = 0.78
+		hex.strips[row] = strip
+	end
+	self.hex = hex
+	self:_drawHexagon()
+	self.hexDriver = RunService.Heartbeat:Connect(function(dt)
+		self:_stepHexagon(dt)
+	end)
 end
 
--- Lights one stat: its card border, its hexagon vertex and its label. `index` nil puts everything back.
+function ProfilePanel:_drawHexagon()
+	local hex = self.hex
+	local points = {}
+	for index = 1, 6 do
+		points[index] = { hex.point(index, hex.values[index] + hex.push[index]) }
+	end
+	for index = 1, 6 do
+		local a, b = points[index], points[index % 6 + 1]
+		place(hex.edges[index], a[1], a[2], b[1], b[2])
+		self.dots[index].Position = UDim2.fromOffset(a[1], a[2])
+	end
+	for _, strip in ipairs(hex.strips) do
+		local middle = strip.Position.Y.Offset + STRIP / 2
+		local low, high = math.huge, -math.huge
+		for index = 1, 6 do
+			local a, b = points[index], points[index % 6 + 1]
+			if (a[2] <= middle) ~= (b[2] <= middle) then
+				local x = a[1] + (middle - a[2]) / (b[2] - a[2]) * (b[1] - a[1])
+				low, high = math.min(low, x), math.max(high, x)
+			end
+		end
+		strip.Visible = high > low
+		if strip.Visible then
+			strip.Position = UDim2.fromOffset(low, strip.Position.Y.Offset)
+			strip.Size = UDim2.fromOffset(high - low, STRIP)
+		end
+	end
+end
+
+-- Apertura, deformación y el vértice del atributo resaltado, que sale un poco hacia fuera.
+function ProfilePanel:_stepHexagon(dt)
+	local hex = self.hex
+	hex.age += dt
+	local moving = hex.age < MORPH_DELAY + MORPH_SECONDS + 0.1
+	local morph = ease((hex.age - MORPH_DELAY) / MORPH_SECONDS)
+	for index = 1, 6 do
+		local open = ease((hex.age - (index - 1) * 0.05) / OPEN_SECONDS)
+		hex.values[index] = (hex.from[index] + (hex.to[index] - hex.from[index]) * morph) * open
+		local goal = self.lit == index and 7 or 0
+		local push = hex.push[index] + (goal - hex.push[index]) * math.min(1, dt * 12)
+		if math.abs(goal - push) < 0.05 then
+			push = goal
+		end
+		if push ~= hex.push[index] then
+			moving = true
+			hex.push[index] = push
+		end
+	end
+	if moving then
+		self:_drawHexagon()
+	end
+end
+
+function ProfilePanel:_stopHexagon()
+	if self.hexDriver then
+		self.hexDriver:Disconnect()
+		self.hexDriver = nil
+	end
+	self.hex = nil
+end
+
+-- Resalta un atributo: su bloque crece, los demás se apagan y su punta del hexágono sale. `nil` devuelve todo.
 function ProfilePanel:_highlight(index)
 	if self.lit == index then
 		return
@@ -650,25 +731,25 @@ function ProfilePanel:_highlight(index)
 	self.lit = index
 	for position, card in ipairs(self.cards) do
 		local on = position == index
-		card.stroke.Color = on and COLORS.gold or COLORS.tileEdge
-		card.stroke.Thickness = on and 2 or 1
+		card.frame.ZIndex = on and 8 or 5
+		tween(card.scale, 0.18, { Scale = on and 1.1 or 1 })
+		tween(card.frame, 0.18, { BackgroundTransparency = on and 0 or 1,
+			GroupTransparency = (index and not on) and 0.55 or 0 })
 	end
 	for position, dot in ipairs(self.dots) do
 		local on = position == index
-		dot.BackgroundColor3 = on and Color3.new(1, 1, 1) or COLORS.gold
-		tween(dot, 0.12, { Size = on and UDim2.fromOffset(14, 14) or UDim2.fromOffset(8, 8),
-			Position = on and UDim2.fromOffset(dot.Position.X.Offset - (14 - dot.Size.X.Offset) / 2,
-				dot.Position.Y.Offset - (14 - dot.Size.Y.Offset) / 2)
-				or UDim2.fromOffset(dot.Position.X.Offset + (dot.Size.X.Offset - 8) / 2,
-					dot.Position.Y.Offset + (dot.Size.Y.Offset - 8) / 2) })
+		dot.BackgroundColor3 = on and COLORS.gold or COLORS.text
+		tween(dot, 0.18, { Size = on and UDim2.fromOffset(9, 9) or UDim2.fromOffset(5, 5) })
 	end
 	for position, axis in ipairs(self.axes) do
-		axis.TextColor3 = position == index and COLORS.gold or COLORS.text
+		local on = position == index
+		axis.TextColor3 = on and COLORS.text or COLORS.soft
+		tween(axis, 0.18, { TextSize = on and 14 or 11 })
 	end
 end
 
--- Six cards (name, value, main bar and its sub-stats) and, under them, the best stat. Everything enters one
--- after the other: the card rises and fades in, its bars fill and its numbers climb.
+-- Seis bloques (nombre, valor y sub-atributos), sin cajas. Entran uno tras otro; cada número y barra va del
+-- valor anterior al actual, con lo ganado en verde y lo perdido en rojo.
 function ProfilePanel:_renderStats()
 	for _, holder in ipairs({ self.stats, self.radar }) do
 		for _, child in ipairs(holder:GetChildren()) do
@@ -678,55 +759,69 @@ function ProfilePanel:_renderStats()
 		end
 	end
 	self:_stopCounting()
-	self.cards, self.lit = {}, nil
+	self.cards, self.lit, self.tapped = {}, nil, nil
 	local data = self.data
 	self:_hexagon(self.radar, data.stats)
 	local cardWidth = self.cardWidth
-	local inner = cardWidth - 20
-	local rowHeights = ROW_HEIGHTS
-	local function bar(parent, y, height, value, delay, seconds)
-		local track = box(parent, "Track", 10, y, inner, height, COLORS.track, 6, 1)
-		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7, 1)
-		tween(fill, seconds, { Size = UDim2.fromOffset(inner * math.clamp(value, 0, 100) / 100, height) }, delay)
-	end
-	local best
-	for index, stat in ipairs(data.stats) do
-		if not best or stat.value > best.value then
-			best = stat
+	local inner = cardWidth - 16
+	local function bar(parent, y, height, value, change, delay)
+		local old = math.clamp(value - (change or 0), 0, 100)
+		local track = box(parent, "Track", 8, y, inner, height, COLORS.track, 6)
+		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7)
+		tween(fill, 0.6, { Size = UDim2.fromOffset(inner * old / 100, height) }, delay)
+		if not change or change == 0 then
+			return
 		end
+		local gain = change > 0
+		local low, span = math.min(old, value), math.abs(change)
+		-- El tramo cambiado nunca se ve menor que 3 px: una subida pequeña también se nota.
+		local size = math.max(3, inner * span / 100)
+		local delta = box(track, "Delta", inner * low / 100, 0, gain and 0 or size, height,
+			gain and COLORS.high or COLORS.low, 8)
+		if gain then
+			tween(delta, 0.7, { Size = UDim2.fromOffset(size, height) }, delay + MORPH_DELAY)
+		else
+			tween(fill, 0.7, { Size = UDim2.fromOffset(inner * value / 100, height) }, delay + MORPH_DELAY)
+			tween(delta, 0.7, { BackgroundTransparency = 0.55 }, delay + MORPH_DELAY)
+		end
+	end
+	for index, stat in ipairs(data.stats) do
 		local column, row = (index - 1) % 3, (index - 1) // 3
-		local x, y = column * (cardWidth + CARD_GAP), row == 0 and 0 or rowHeights[1] + CARD_GAP
+		local x = STATS_PAD + column * (cardWidth + CARD_GAP) + cardWidth / 2
+		local y = STATS_PAD + (row == 0 and 0 or ROW_HEIGHTS[1] + CARD_GAP) + ROW_HEIGHTS[row + 1] / 2
 		local delay = 0.05 + (index - 1) * 0.07
 		local card = create("CanvasGroup", self.stats, {
 			Name = "Stat",
-			Position = UDim2.fromOffset(x, y + 14),
-			Size = UDim2.fromOffset(cardWidth, rowHeights[row + 1]),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(x, y + 12),
+			Size = UDim2.fromOffset(cardWidth, ROW_HEIGHTS[row + 1]),
 			BackgroundColor3 = COLORS.tile,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 			GroupTransparency = 1,
 			ZIndex = 5,
 		})
-		create("UICorner", card, { CornerRadius = UDim.new(0, 6) })
-		local stroke = create("UIStroke", card, { Color = COLORS.tileEdge, Thickness = 1 })
-		self.cards[index] = { stroke = stroke }
-		tween(card, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(x, y) }, delay)
-		local color = ProfilePanel.colorOf(stat.value)
-		-- The big number with what the last match changed beside it, then the name.
-		local value = label(card, "Value", "0", 10, 4, 52, 34, 30, color, 7)
-		self:_count(value, math.floor(stat.value), delay + 0.1, 0.8)
-		changeLabel(card, "Change", stat.change, 56, 12, 40, 16, 6)
-		label(card, "Name", stat.label, 96, 8, cardWidth - 104, 22, 13, COLORS.text, 6, Enum.TextXAlignment.Right)
-		bar(card, 40, 4, stat.value, delay + 0.15, 0.7)
-		for order, sub in ipairs(stat.subs) do
-			local top = 52 + (order - 1) * 28
-			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, cardWidth - 92, 16, 12, COLORS.soft, 6)
-			changeLabel(card, "SubChange", sub.change, cardWidth - 82, top, 40, 16, 6)
-			local number = label(card, "SubValue", "0", cardWidth - 40, top, 30, 16, 12, ProfilePanel.colorOf(sub.value), 6,
-				Enum.TextXAlignment.Right)
-			self:_count(number, math.floor(sub.value), delay + 0.2 + order * 0.05, 0.7)
-			bar(card, top + 19, 2, sub.value, delay + 0.2 + order * 0.05, 0.6)
+		create("UICorner", card, { CornerRadius = UDim.new(0, 8) })
+		self.cards[index] = { frame = card, scale = create("UIScale", card, { Scale = 1 }) }
+		tween(card, 0.4, { GroupTransparency = 0, Position = UDim2.fromOffset(x, y) }, delay)
+		local function counted(textLabel, value, change, wait)
+			self:_count(textLabel, math.floor(value), wait, 0.7, nil, math.floor(value - (change or 0)))
 		end
-		-- Hover (or a tap on a phone) lights the same stat in the hexagon.
+		label(card, "Name", stat.label, 8, 4, inner, 16, 12, COLORS.soft, 6)
+		local value = label(card, "Value", "", 8, 20, 48, 30, 28, ProfilePanel.colorOf(stat.value), 7, nil, true)
+		counted(value, stat.value, stat.change, delay + MORPH_DELAY)
+		changeLabel(card, "Change", stat.change, inner - 36, 28, 44, 16, 6)
+		bar(card, 52, 3, stat.value, stat.change, delay + 0.1)
+		for order, sub in ipairs(stat.subs) do
+			local top = 60 + (order - 1) * 21
+			label(card, "SubName", SHORT[sub.label] or sub.label, 8, top, inner - 46, 14, 11, COLORS.soft, 6)
+			changeLabel(card, "SubChange", sub.change, inner - 56, top, 40, 14, 6)
+			local number = label(card, "SubValue", "", inner - 12, top, 20, 14, 11, COLORS.text, 6,
+				Enum.TextXAlignment.Right, true)
+			counted(number, sub.value, sub.change, delay + MORPH_DELAY)
+			bar(card, top + 16, 2, sub.value, sub.change, delay + 0.1 + order * 0.05)
+		end
+		-- El cursor o el dedo encima amplía el bloque; un toque lo deja fijado.
 		local hit = create("TextButton", card, {
 			Name = "StatHit",
 			Size = UDim2.fromScale(1, 1),
@@ -735,44 +830,31 @@ function ProfilePanel:_renderStats()
 			Text = "",
 			ZIndex = 20,
 		})
-		hit.MouseEnter:Connect(function()
+		local function over()
 			self:_highlight(index)
-		end)
-		hit.MouseLeave:Connect(function()
-			self:_highlight(nil)
-		end)
-		hit.SelectionGained:Connect(function()
-			self:_highlight(index)
-		end)
-		hit.SelectionLost:Connect(function()
-			self:_highlight(nil)
+		end
+		local function out()
+			self:_highlight(self.tapped)
+		end
+		hit.MouseEnter:Connect(over)
+		hit.MouseLeave:Connect(out)
+		hit.SelectionGained:Connect(over)
+		hit.SelectionLost:Connect(out)
+		hit.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				over()
+			end
 		end)
 		hit.Activated:Connect(function()
-			self:_highlight(self.lit == index and nil or index)
+			if self.tapped == index then
+				self.tapped = nil
+				self:_highlight(nil)
+			else
+				self.tapped = index
+				self:_highlight(index)
+			end
 		end)
 	end
-	-- Best stat, in the strip under the cards.
-	local stripY = rowHeights[1] + rowHeights[2] + CARD_GAP * 2
-	local strip = create("CanvasGroup", self.stats, {
-		Name = "Highlight",
-		Position = UDim2.fromOffset(0, stripY + 10),
-		Size = UDim2.fromOffset(cardWidth * 3 + CARD_GAP * 2, 36),
-		BackgroundColor3 = COLORS.tile,
-		BorderSizePixel = 0,
-		GroupTransparency = 1,
-		ZIndex = 5,
-	})
-	create("UICorner", strip, { CornerRadius = UDim.new(0, 6) })
-	create("UIStroke", strip, { Color = COLORS.tileEdge, Thickness = 1 })
-	box(strip, "Accent", 0, 0, 5, 36, COLORS.gold, 6)
-	label(strip, "Caption", "DESTACADO", 18, 0, 110, 36, 12, COLORS.gold, 6)
-	label(strip, "BestName", best.label, 132, 0, 200, 36, 16, COLORS.text, 6)
-	local bestValue = label(strip, "BestValue", "0", cardWidth * 3 + CARD_GAP * 2 - 74, 0, 62, 36, 22, ProfilePanel.colorOf(best.value), 6,
-		Enum.TextXAlignment.Right)
-	self:_count(bestValue, math.floor(best.value), 0.65, 0.8)
-	tween(strip, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(0, stripY) }, 0.55)
-
-	-- Career totals in the banner.
 	local totals = data.totals or { matches = data.matches or 0, goals = 0, assists = 0 }
 	self.totals.Visible = true
 	self:_count(self.totalLabels.TotalMatches, totals.matches or 0, 0.2, 0.8)

@@ -341,6 +341,10 @@ function AvatarStage:_update(dt)
 		self.gesture, self.time = nil, 0
 		self.view:SetAttribute("Gesture", nil)
 	end
+	-- Quieto un rato: hace un gesto solo, para que la página no se vea congelada.
+	if not self.gesture and self.time >= 8 then
+		self:play()
+	end
 	local pose = self.gesture and Poses.gesture(self.gesture, self.time) or Poses.idle(self.time)
 	local at = solve(rig, pose.joints)
 	local height = self.height

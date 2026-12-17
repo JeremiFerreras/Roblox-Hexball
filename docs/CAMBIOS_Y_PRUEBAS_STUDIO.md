@@ -9,6 +9,14 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Perfil animado en una sola página
+- El hexágono pasa a la página de Atributos; se abre desde el centro y se deforma de los valores anteriores a los nuevos, con líneas más finas.
+- Cada categoría crece al pasar el cursor o el dedo (un toque la deja fijada) y resalta su punta del hexágono.
+- Números y barras van del valor anterior al actual: lo ganado en verde, lo perdido en rojo.
+- Texto sin mayúsculas sostenidas, negrita solo en nombre y números. Se quitó "Destacado".
+- El avatar hace un gesto solo tras 8 s quieto.
+- **Probar en Studio:** prueba 65.
+
 ### 17-dic-2026 — Repetición de gol más frecuente y mejor presentada
 - Antes solo salía con goles muy buenos (puntaje 45 o más y mucha seguridad): en una partida normal casi nunca. Ahora sale con cualquier gol de grado «normal» para arriba (30 o más; 22 con finta o pared), hasta 8 por partido y con 15 s de separación. Los goles de caramelo, regalados y los autogoles siguen sin repetición.
 - Nueva presentación: bordes oscuros, punto rojo de grabación que parpadea, «Gol de X» (y «Asistencia de Y») arriba con una línea del color del equipo, línea de progreso, marca «Cámara lenta» y un destello al empezar.
@@ -241,6 +249,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 62 | Probar con un avatar con ropa en capas, pelo largo y accesorios grandes | Nada queda flotando ni fuera de la vista | ➖ |
 | 63 | Terminar un partido y abrir el perfil | Cada estadística que cambió muestra su +/- | ➖ |
 | 64 | Jugar un partido normal con bots y marcar varios goles de jugada (no solo remates perfectos) | Salen repeticiones en varios goles, no en todos; barras, nombre del goleador, punto rojo, línea de progreso y «Cámara lenta» se ven bien y no tapan la jugada; Saltar funciona | ➖ |
+| 65 | Abrir el perfil tras un partido; pasar el cursor y tocar categorías; probar en teléfono | El hexágono se abre y se deforma, la categoría crece sin cortarse y las demás se apagan | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
