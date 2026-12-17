@@ -1367,6 +1367,14 @@ do
     mvpResult.TextColor3 = Color3.fromRGB(160, 230, 150)
     mvpResult.TextXAlignment = Enum.TextXAlignment.Right
     mvpResult.Parent = mvpPanel
+    -- lobbyGui uses the default (global) ZIndex order, and the lobby room draws its walls, court and discs at
+    -- ZIndex 1+, so a panel left at ZIndex 1 ended up underneath them. Lift it and everything inside it above the room.
+    mvpPanel.ZIndex = 90
+    for _, item in ipairs(mvpPanel:GetDescendants()) do
+        if item:IsA("GuiObject") then
+            item.ZIndex = 90 + item.ZIndex
+        end
+    end
 
     local performancePlayers = {}
     local performanceRevision = 0
