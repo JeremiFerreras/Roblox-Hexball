@@ -45,18 +45,15 @@ local COLORS = {
 	low = Color3.fromRGB(230, 72, 82),
 	mid = Color3.fromRGB(244, 196, 48),
 	high = Color3.fromRGB(62, 200, 96),
-	pitch = Color3.fromRGB(30, 78, 44),
-	stripe = Color3.fromRGB(35, 88, 50),
-	line = Color3.fromRGB(214, 232, 212),
+	line = Color3.fromRGB(92, 108, 126),
 }
--- Heat ramp, from the faint rim of a zone to its core.
+-- Un solo tono, de ámbar apagado a casi blanco, a juego con el resto del perfil.
 local HEAT = {
-	{ 0, Color3.fromRGB(150, 220, 80) },
-	{ 0.35, Color3.fromRGB(248, 218, 50) },
-	{ 0.65, Color3.fromRGB(255, 134, 36) },
-	{ 1, Color3.fromRGB(226, 40, 48) },
+	{ 0, Color3.fromRGB(150, 110, 40) },
+	{ 0.6, Color3.fromRGB(247, 196, 72) },
+	{ 1, Color3.fromRGB(255, 240, 200) },
 }
-local HEAT_STEP = 4 -- size of one painted square of the heat map, in pixels
+local HEAT_STEP = 3 -- size of one painted square of the heat map, in pixels
 local HEAT_LEVELS = 14
 -- Shorter names for the long sub-stats.
 local SHORT = { ["Potencia de disparo"] = "Potencia", ["Duelos ganados"] = "Duelos", ["Tiros lejanos"] = "Tiros lejos",
@@ -179,7 +176,7 @@ end
 
 -- options: playerGui, remote (RemoteEvent "Profile"), userId (the local player's)
 function ProfilePanel.new(options)
-	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, map = "heat", page = "stats",
+	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, page = "stats",
 		counters = {}, cards = {}, dots = {}, axes = {} }, ProfilePanel)
 	options.remote.OnClientEvent:Connect(function(kind, value, extra)
 		self:_receive(kind, value, extra)
@@ -357,41 +354,42 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 	self.radar.BackgroundTransparency = 1
 end
 
+-- Las dos canchas a la vez (actividad y goles), cada una con su reparto por tercios debajo.
 function ProfilePanel:_buildMapsPage(body, width, height)
 	local page = create("Frame", body, { Name = "MapsPage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 		Visible = false, ZIndex = 3 })
 	self.mapsPage = page
-	local zoom = math.clamp(math.min((width - 48) / MAP_WIDTH, (height - 90) / (MAP_HEIGHT + 56)), 0.8, 2.4)
-	local mapWidth, mapHeight = math.floor(MAP_WIDTH * zoom), math.floor(MAP_HEIGHT * zoom)
-	local gap = math.floor((width - mapWidth) / 2)
-	local y = math.max(8, math.floor((height - mapHeight - 90) / 2))
-	-- A block laid out at the map's own size and enlarged as one.
-	local function column(name, x, contentHeight)
-		local frame = box(page, name, x, y, MAP_WIDTH, contentHeight, COLORS.card, 4, 8)
-		frame.BackgroundTransparency = 1
-		create("UIScale", frame, { Scale = zoom })
-		return frame
+	local blockHeight = MAP_HEIGHT + 100
+	local zoom = math.clamp(math.min((width - 72) / 2 / MAP_WIDTH, (height - 40) / blockHeight), 0.8, 1.9)
+	local gap = math.floor((width - MAP_WIDTH * zoom * 2) / 3)
+	local y = math.max(8, math.floor((height - blockHeight * zoom) / 2) - 12)
+	self.maps = {}
+	for index, entry in ipairs({ { "heat", "Heat", "Actividad" }, { "goals", "Goal", "Goles" } }) do
+		local kind, name = entry[1], entry[2]
+		local x = math.floor(gap * index + MAP_WIDTH * zoom * (index - 1))
+		-- Se diseña a tamaño de cancha y se amplía entero.
+		local column = box(page, name .. "Column", x, y, MAP_WIDTH, blockHeight, COLORS.card, 4)
+		column.BackgroundTransparency = 1
+		create("UIScale", column, { Scale = zoom })
+		label(column, name .. "Title", entry[3], 0, 0, 120, 18, 14, COLORS.text, 5)
+		local note = label(column, name .. "Note", "", 100, 0, 200, 18, 10, COLORS.soft, 5, Enum.TextXAlignment.Right)
+		local host = box(column, name .. "Map", 0, 24, MAP_WIDTH, MAP_HEIGHT, COLORS.tile, 4, 6)
+		host.ClipsDescendants = true
+		local thirds = {}
+		for third, caption in ipairs({ "Defensa", "Medio", "Ataque" }) do
+			local top = 24 + MAP_HEIGHT + 10 + (third - 1) * 18
+			label(column, "ThirdName", caption, 0, top, 60, 14, 11, COLORS.soft, 5)
+			local track = box(column, "ThirdTrack", 64, top + 5, 196, 4, COLORS.track, 5, 2)
+			thirds[third] = {
+				bar = box(track, "ThirdBar", 0, 0, 0, 4, COLORS.gold, 6, 2),
+				value = label(column, name .. "Third" .. third, "", 264, top, 36, 14, 11, COLORS.text, 5,
+					Enum.TextXAlignment.Right, true),
+			}
+		end
+		self.maps[kind] = { host = host, note = note, thirds = thirds }
 	end
-	local maps = column("MapColumn", gap, MAP_HEIGHT + 56)
-	local tabs = box(maps, "Tabs", 0, 0, 300, 30, COLORS.card, 4, 6)
-	self.tabIndicator = box(tabs, "TabIndicator", 2, 27, 146, 3, COLORS.gold, 5)
-	self.heatTab = button(tabs, "HeatTab", "Actividad", 0, 0, 150, 30, 6)
-	self.goalTab = button(tabs, "GoalTab", "Goles", 150, 0, 150, 30, 6)
-	for _, item in ipairs({ self.heatTab, self.goalTab }) do
-		item.BackgroundTransparency = 1
-		item.AutoButtonColor = false
-	end
-	self.heatTab.Activated:Connect(function()
-		self:setMap("heat")
-	end)
-	self.goalTab.Activated:Connect(function()
-		self:setMap("goals")
-	end)
-	self.mapHost = box(maps, "Map", 0, 36, MAP_WIDTH, MAP_HEIGHT, COLORS.pitch, 4)
-	self.mapHost.ClipsDescendants = true
-	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 6) })
-	self.mapNote = label(maps, "MapNote", "", 0, MAP_HEIGHT + 40, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
 end
+
 
 function ProfilePanel:setPage(page)
 	self.page = page
@@ -401,6 +399,10 @@ function ProfilePanel:setPage(page)
 	self.statsTab.TextColor3 = maps and COLORS.soft or COLORS.text
 	self.mapsTab.TextColor3 = maps and COLORS.text or COLORS.soft
 	tween(self.pageIndicator, 0.25, { Position = UDim2.fromOffset(maps and 142 or 2, BAR - 19) }, 0, Enum.EasingStyle.Back)
+	-- Los mapas se animan cada vez que se miran.
+	if maps and self.data then
+		self:_renderMaps()
+	end
 end
 
 function ProfilePanel:open(userId)
@@ -413,7 +415,6 @@ function ProfilePanel:open(userId)
 	self:_build()
 	self.targetId = userId
 	self.data = nil
-	self.map = "heat"
 	self.isOpen = true
 	self.gui.Enabled = true
 	self.body.Visible = false
@@ -927,50 +928,20 @@ function ProfilePanel:_heat(layer, values, columns, rows, sigma, floor, gamma)
 	end
 end
 
-function ProfilePanel:setMap(kind)
-	self.map = kind
-	local data = self.data
-	if not data then
-		return
-	end
-	for tab, item in pairs({ heat = self.heatTab, goals = self.goalTab }) do
-		item.TextColor3 = tab == kind and COLORS.text or COLORS.soft
-	end
-	tween(self.tabIndicator, 0.25, { Position = UDim2.fromOffset(kind == "heat" and 2 or 152, 27) }, 0, Enum.EasingStyle.Back)
-	-- Cross-fade: the old map fades out while the new one fades in over it.
-	local previous = self.mapLayer
-	if previous then
-		local fade = tween(previous, 0.25, { GroupTransparency = 1 })
-		fade.Completed:Connect(function()
-			previous:Destroy()
-		end)
-	end
-	local layer = create("CanvasGroup", self.mapHost, {
-		Name = "MapLayer",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		GroupTransparency = 1,
-		ZIndex = 4,
-	})
-	self.mapLayer = layer
-	tween(layer, 0.3, { GroupTransparency = 0 })
-	local width, height = MAP_WIDTH, MAP_HEIGHT
-	local bounds, play = Profile.Bounds, Profile.PlayArea
-	for stripe = 1, 9, 2 do
-		box(layer, "Stripe", stripe * width / 10, 0, width / 10, height, COLORS.stripe, 4)
-	end
-	local values = data[kind]
-	local total = 0
-	for _, value in ipairs(values) do
+-- Parte del total en cada tercio de la cancha (se ataca hacia la derecha).
+local function thirdsOf(values, columns)
+	local sums, total = { 0, 0, 0 }, 0
+	for index, value in ipairs(values) do
+		local third = math.min(3, math.floor(((index - 1) % columns + 0.5) / columns * 3) + 1)
+		sums[third] += value
 		total += value
 	end
-	if kind == "heat" then
-		self:_heat(layer, values, data.columns, data.rows, 17, 0, 0.7)
-	else
-		-- A repeated spot burns hotter than a single goal.
-		self:_heat(layer, values, data.columns, data.rows, 13, 1.6, 1)
-	end
-	-- Pitch lines on top of the cells.
+	return sums, total
+end
+
+local function pitchLines(layer)
+	local width, height = MAP_WIDTH, MAP_HEIGHT
+	local bounds, play = Profile.Bounds, Profile.PlayArea
 	local function px(x)
 		return (x + bounds.halfWidth) / bounds.spanWidth * width
 	end
@@ -978,7 +949,7 @@ function ProfilePanel:setMap(kind)
 		return (bounds.halfHeight - y) / bounds.spanHeight * height
 	end
 	local function segment(x1, y1, x2, y2)
-		line(layer, px(x1), py(y1), px(x2), py(y2), COLORS.line, 1.5, 8)
+		line(layer, px(x1), py(y1), px(x2), py(y2), COLORS.line, 1, 8)
 	end
 	local goal = Profile.Goals
 	segment(play.minX, play.maxY, play.maxX, play.maxY)
@@ -993,17 +964,65 @@ function ProfilePanel:setMap(kind)
 		segment(back, goal.halfHeight, back, -goal.halfHeight)
 	end
 	local diameter = 150 / bounds.spanWidth * width
-	local circle = box(layer, "Circle", width / 2 - diameter / 2, height / 2 - diameter / 2, diameter, diameter, COLORS.line, 8, diameter / 2)
+	local circle = box(layer, "Circle", width / 2 - diameter / 2, height / 2 - diameter / 2, diameter, diameter,
+		COLORS.line, 8, diameter / 2)
 	circle.BackgroundTransparency = 1
-	create("UIStroke", circle, { Color = COLORS.line, Thickness = 1.5 })
+	create("UIStroke", circle, { Color = COLORS.line, Thickness = 1 })
+end
 
-	if total == 0 then
-		self.mapNote.Text = kind == "heat" and "Todavía sin partidos terminados." or "Todavía sin goles."
-	else
-		self.mapNote.Text = kind == "heat" and "Zonas de actividad · ataca hacia la derecha →"
-			or "Desde dónde marcó · ataca hacia la derecha →"
+function ProfilePanel:_renderMaps()
+	local data = self.data
+	for kind, map in pairs(self.maps) do
+		for _, child in ipairs(map.host:GetChildren()) do
+			if not child:IsA("UICorner") then
+				child:Destroy()
+			end
+		end
+		local layer = create("CanvasGroup", map.host, {
+			Name = "MapLayer",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			GroupTransparency = 1,
+			ZIndex = 4,
+		})
+		tween(layer, 0.6, { GroupTransparency = 0 })
+		local values = data[kind]
+		local sums, total = thirdsOf(values, data.columns)
+		if kind == "heat" then
+			self:_heat(layer, values, data.columns, data.rows, 17, 0, 0.8)
+		else
+			-- Cada zona de gol es un punto, más grande cuantos más goles salieron de ahí.
+			local order = 0
+			for index, value in ipairs(values) do
+				if value > 0 then
+					local x = ((index - 1) % data.columns + 0.5) * MAP_WIDTH / data.columns
+					local y = ((index - 1) // data.columns + 0.5) * MAP_HEIGHT / data.rows
+					local size = math.min(18, 7 + value * 2)
+					local mark = box(layer, "GoalMark", x, y, 0, 0, COLORS.gold, 9, 9)
+					mark.AnchorPoint = Vector2.new(0.5, 0.5)
+					mark.BackgroundTransparency = 0.15
+					create("UIStroke", mark, { Color = COLORS.text, Thickness = 1 })
+					tween(mark, 0.35, { Size = UDim2.fromOffset(size, size) }, 0.2 + math.min(order, 20) * 0.04,
+						Enum.EasingStyle.Back)
+					order += 1
+				end
+			end
+		end
+		pitchLines(layer)
+		for third, row in ipairs(map.thirds) do
+			local share = total > 0 and sums[third] / total or 0
+			row.bar.Size = UDim2.fromOffset(0, 4)
+			tween(row.bar, 0.7, { Size = UDim2.fromOffset(196 * share, 4) }, 0.15 + third * 0.08)
+			row.value.Text = total > 0 and string.format("%d%%", math.floor(share * 100 + 0.5)) or "-"
+		end
+		if total == 0 then
+			map.note.Text = kind == "heat" and "Todavía sin partidos terminados." or "Todavía sin goles."
+		else
+			map.note.Text = "Se ataca hacia la derecha →"
+		end
 	end
 end
+
 
 function ProfilePanel:_render()
 	local data = self.data
@@ -1015,17 +1034,10 @@ function ProfilePanel:_render()
 	CountryFlags.draw(self.flag, data.country)
 	self.country.Text = CountryFlags.name(data.country)
 	self.clubLine.Text = data.club and ("Club: " .. data.club) or ""
-	-- A fresh profile starts from nothing: no map from the previous one, tab back on the first.
-	for _, child in ipairs(self.mapHost:GetChildren()) do
-		if not child:IsA("UICorner") then
-			child:Destroy()
-		end
-	end
-	self.mapLayer = nil
+	-- Stats, like button and both maps.
 	self:_renderStats()
 	self:_renderLike(true)
-	self:setMap(self.map)
-	self.tabIndicator.Position = UDim2.fromOffset(self.map == "heat" and 2 or 152, 27)
+	self:_renderMaps()
 	self:_showStage(data.userId)
 end
 
