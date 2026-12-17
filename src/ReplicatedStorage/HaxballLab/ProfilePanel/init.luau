@@ -1103,20 +1103,21 @@ function ProfilePanel:_renderOvr(animate)
 
 	if animate then
 		-- Keep the diamond still: only the compact badge settles into place.
-		self.ovrScale.Scale = 0.88
-		self.ovrArrow.GroupTransparency = 1
-		local entrance = tween(self.ovrScale, 0.28, { Scale = 1.04 }, 0.12, Enum.EasingStyle.Back)
+		local scale, arrow = self.ovrScale, self.ovrArrow
+		scale.Scale = 0.88
+		arrow.GroupTransparency = 1
+		local entrance = tween(scale, 0.28, { Scale = 1.04 }, 0.12, Enum.EasingStyle.Back)
 		entrance.Completed:Connect(function(state)
-			if state == Enum.PlaybackState.Completed and self.ovrScale and self.ovrScale.Parent then
-				tween(self.ovrScale, 0.12, { Scale = 1 }, 0, Enum.EasingStyle.Quad)
+			if state == Enum.PlaybackState.Completed and scale.Parent then
+				tween(scale, 0.12, { Scale = 1 }, 0, Enum.EasingStyle.Quad)
 			end
 		end)
 
-		local arrowFade = tween(self.ovrArrow, 0.2, { GroupTransparency = 0 }, 0.28, Enum.EasingStyle.Quad)
+		local arrowFade = tween(arrow, 0.2, { GroupTransparency = 0 }, 0.28, Enum.EasingStyle.Quad)
 		arrowFade.Completed:Connect(function(state)
-			if state == Enum.PlaybackState.Completed and self.isOpen and self.ovrArrow and self.ovrArrow.Parent then
-				-- Very restrained breathing on the green chevron; the silver frame stays still.
-				self.ovrPulse = TweenService:Create(self.ovrArrow,
+			if state == Enum.PlaybackState.Completed and self.isOpen and self.ovrArrow == arrow and arrow.Parent then
+				-- An old profile's delayed callback must never animate a newly built badge.
+				self.ovrPulse = TweenService:Create(arrow,
 					TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
 					{ GroupTransparency = 0.18 })
 				self.ovrPulse:Play()
