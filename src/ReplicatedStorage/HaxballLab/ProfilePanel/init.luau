@@ -323,58 +323,63 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 		end
 	end)
 	-- OVR badge at the left; career totals start immediately to its right.
-	local totals = box(info, "Totals", 0, 76, right, 50, COLORS.card, 4, 6)
+	local totals = box(info, "Totals", 0, 76, right, 54, COLORS.card, 4, 6)
 	totals.BackgroundTransparency = 1
 	self.totals = totals
 
-	local ovrBadge = box(totals, "OVRBadge", 0, 0, 58, 48, COLORS.card, 5)
+	local ovrBadge = box(totals, "OVRBadge", 0, 0, 58, 54, COLORS.card, 5)
 	ovrBadge.BackgroundTransparency = 1
-	ovrBadge:SetAttribute("Metric", "OVR")
 	self.ovrBadge = ovrBadge
 	self.ovrScale = create("UIScale", ovrBadge, { Scale = 1 })
-	self.ovrGlow = box(ovrBadge, "OVRGlow", 9, 6, 38, 38, Color3.fromRGB(48, 190, 105), 4, 3)
-	self.ovrGlow.Rotation = 45
-	self.ovrGlow.BackgroundTransparency = 0.94
-	self.ovrGlowStroke = create("UIStroke", self.ovrGlow, {
-		Color = Color3.fromRGB(66, 232, 130),
-		Thickness = 2,
-		Transparency = 0.72,
+
+	-- Compact FC-style plate: a fine metallic diamond, dark inset and no square glow/backplate.
+	self.ovrOuter = box(ovrBadge, "OVROuterDiamond", 10.5, 8.5, 37, 37, COLORS.dark, 5)
+	self.ovrOuter.Rotation = 45
+	self.ovrOuter.BackgroundTransparency = 1
+	self.ovrOuterStroke = create("UIStroke", self.ovrOuter, {
+		Color = Color3.fromRGB(112, 124, 132),
+		Thickness = 1.35,
+		Transparency = 0.22,
 	})
-	self.ovrDiamond = box(ovrBadge, "OVRDiamond", 11, 8, 34, 34, Color3.fromRGB(24, 34, 46), 5, 3)
+	self.ovrDiamond = box(ovrBadge, "OVRDiamond", 12.5, 10.5, 33, 33, Color3.fromRGB(27, 36, 43), 6)
 	self.ovrDiamond.Rotation = 45
 	create("UIGradient", self.ovrDiamond, {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(53, 72, 88)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 23, 34)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(35, 45, 52)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 29, 35)),
 		}),
 		Rotation = 90,
 	})
 	create("UIStroke", self.ovrDiamond, {
-		Color = Color3.fromRGB(131, 151, 164),
-		Thickness = 1.4,
-		Transparency = 0.26,
+		Color = Color3.fromRGB(64, 76, 84),
+		Thickness = 1,
+		Transparency = 0.28,
 	})
-	self.ovrNumber = label(ovrBadge, "OVRNumber", "40", 0, 10, 58, 29, 27, COLORS.text, 7,
+
+	-- The rating deliberately overlaps the diamond's horizontal axis, as in the FC reference.
+	self.ovrNumber = label(ovrBadge, "OVRNumber", "40", 0, 14, 58, 34, 30, Color3.fromRGB(250, 252, 252), 7,
 		Enum.TextXAlignment.Center, true)
 	self.ovrNumber.Font = Enum.Font.GothamBlack
-	self.ovrNumber.TextStrokeColor3 = Color3.fromRGB(9, 14, 21)
-	self.ovrNumber.TextStrokeTransparency = 0.65
+	self.ovrNumber.TextStrokeColor3 = Color3.fromRGB(5, 9, 13)
+	self.ovrNumber.TextStrokeTransparency = 0.36
+
+	-- Small green upward chevron at the top vertex (no arrow stem).
 	self.ovrArrow = create("CanvasGroup", ovrBadge, {
 		Name = "OVRArrow",
-		Position = UDim2.fromOffset(19, -3),
-		Size = UDim2.fromOffset(20, 16),
+		Position = UDim2.fromOffset(21, 3),
+		Size = UDim2.fromOffset(16, 10),
 		BackgroundTransparency = 1,
 		GroupTransparency = 0,
 		ZIndex = 8,
 	})
-	-- Draw the upward marker from three slim strokes instead of relying on a font glyph.
-	line(self.ovrArrow, 2, 10, 9, 3, Color3.fromRGB(75, 245, 139), 2, 9)
-	line(self.ovrArrow, 9, 3, 16, 10, Color3.fromRGB(75, 245, 139), 2, 9)
-	line(self.ovrArrow, 9, 3, 9, 13, Color3.fromRGB(75, 245, 139), 2, 9)
+	line(self.ovrArrow, 2, 8, 8, 2, Color3.fromRGB(12, 24, 18), 3, 8)
+	line(self.ovrArrow, 8, 2, 14, 8, Color3.fromRGB(12, 24, 18), 3, 8)
+	line(self.ovrArrow, 2, 7, 8, 1, Color3.fromRGB(69, 244, 139), 2, 9)
+	line(self.ovrArrow, 8, 1, 14, 7, Color3.fromRGB(69, 244, 139), 2, 9)
 
 	local careerX = 66
 	local careerWidth = right - careerX
-	local careerTotals = box(totals, "CareerTotals", careerX, 0, careerWidth, 48, COLORS.card, 4, 6)
+	local careerTotals = box(totals, "CareerTotals", careerX, 3, careerWidth, 48, COLORS.card, 4, 6)
 	careerTotals.BackgroundTransparency = 1
 	self.careerTotals = careerTotals
 	self.totalLabels = {}
@@ -1097,33 +1102,30 @@ function ProfilePanel:_renderOvr(animate)
 	self:_stopOvrPulse()
 
 	if animate then
-		self.ovrScale.Scale = 0.72
-		self.ovrDiamond.Rotation = 28
+		-- Keep the diamond still: only the compact badge settles into place.
+		self.ovrScale.Scale = 0.88
 		self.ovrArrow.GroupTransparency = 1
-		self.ovrGlow.BackgroundTransparency = 1
-		self.ovrGlowStroke.Transparency = 0.94
-
-		local entrance = tween(self.ovrScale, 0.42, { Scale = 1.08 }, 0.18, Enum.EasingStyle.Back)
-		entrance.Completed:Connect(function()
-			if self.ovrScale and self.ovrScale.Parent then
-				tween(self.ovrScale, 0.16, { Scale = 1 }, 0, Enum.EasingStyle.Quad)
+		local entrance = tween(self.ovrScale, 0.28, { Scale = 1.04 }, 0.12, Enum.EasingStyle.Back)
+		entrance.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and self.ovrScale and self.ovrScale.Parent then
+				tween(self.ovrScale, 0.12, { Scale = 1 }, 0, Enum.EasingStyle.Quad)
 			end
 		end)
-		tween(self.ovrDiamond, 0.48, { Rotation = 45 }, 0.18, Enum.EasingStyle.Back)
-		tween(self.ovrArrow, 0.24, { GroupTransparency = 0 }, 0.42, Enum.EasingStyle.Quad)
-		tween(self.ovrGlow, 0.34, { BackgroundTransparency = 0.94 }, 0.3, Enum.EasingStyle.Quad)
-		self:_count(self.ovrNumber, value, 0.28, 0.82, "%d", 40)
 
-		-- A soft green pulse remains while the profile is open and is cancelled on close.
-		self.ovrPulse = TweenService:Create(self.ovrGlowStroke,
-			TweenInfo.new(0.92, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Transparency = 0.32 })
-		self.ovrPulse:Play()
+		local arrowFade = tween(self.ovrArrow, 0.2, { GroupTransparency = 0 }, 0.28, Enum.EasingStyle.Quad)
+		arrowFade.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and self.isOpen and self.ovrArrow and self.ovrArrow.Parent then
+				-- Very restrained breathing on the green chevron; the silver frame stays still.
+				self.ovrPulse = TweenService:Create(self.ovrArrow,
+					TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+					{ GroupTransparency = 0.18 })
+				self.ovrPulse:Play()
+			end
+		end)
+		self:_count(self.ovrNumber, value, 0.18, 0.72, "%d", 40)
 	else
 		self.ovrScale.Scale = 1
-		self.ovrDiamond.Rotation = 45
 		self.ovrArrow.GroupTransparency = 0
-		self.ovrGlow.BackgroundTransparency = 0.94
 		self.ovrNumber.Text = tostring(value)
 	end
 end

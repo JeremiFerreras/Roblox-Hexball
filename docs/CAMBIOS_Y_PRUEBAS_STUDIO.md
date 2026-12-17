@@ -296,7 +296,7 @@ Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qu�
 
 ## Distintivo OVR del perfil (2026-12-17)
 
-- Emblema inspirado en la referencia de FC: rombo oscuro con contorno metálico, rating blanco y triángulo verde animado. Se ubica debajo del país, inmediatamente a la izquierda de Partidos.
-- El número sube al abrir el perfil, el rombo entra con rebote corto y el brillo verde pulsa mientras el perfil está abierto; el pulso se cancela al cerrar.
+- Insignia compacta más cercana a la referencia de FC: rombo oscuro de doble capa, contorno metálico fino, número blanco dominante cruzando el centro y pequeño chevrón verde en el vértice superior. Sin placa rectangular ni halo cuadrado.
+- La insignia entra con un rebote de escala corto; el número cuenta hasta el OVR y el chevrón aparece con un pulso muy leve. El rombo permanece fijo; el pulso se cancela al cerrar.
 - Cálculo provisional, independiente de los datos guardados: 90% promedio ponderado (Movilidad 18%, Disparo 18%, Pase 17%, Regate 17%, Defensa 15%, Físico 15%) + 10% promedio de las tres estadísticas más bajas. El cálculo dinámico futuro puede reemplazar esta función sin rediseñar el badge ni migrar DataStore.
 - Pendiente: prueba visual 69 en Roblox Studio, especialmente resolución compacta y móvil.
