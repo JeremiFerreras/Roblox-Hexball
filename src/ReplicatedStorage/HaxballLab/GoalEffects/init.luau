@@ -10,7 +10,10 @@
 -- context = { team = "red"|"blue", color = <team colour>, ball = <ball colour> }
 -- at      = { x, y = goal effect origin on screen, scale = pixels per world unit, dirX = 1 right goal / -1 left }
 -- kit     = { dot(name, color), ring(name, color, thickness), square(name, color), bar(name, color),
---             place(part, x, y, size, transparency, rotation), line(part, x1, y1, x2, y2, thickness, transparency) }
+--             place(part, x, y, size, transparency, rotation), line(part, x1, y1, x2, y2, thickness, transparency),
+--             pill(name, color), box(part, x, y, width, height, transparency, rotation),
+--             text(name, string, color, outline), write(part, x, y, height, transparency, rotation), color(r, g, b) }
+-- Parts are layered in the order build creates them.
 -- Everything a kit creates is destroyed by the player when the effect ends.
 local GoalEffects = {}
 
@@ -59,12 +62,12 @@ end
 
 local function makeKit(player, made)
 	local ui = player.ui
-	local function shape(name, round)
-		local frame = ui.new("Frame")
+	local function shape(name, round, class)
+		local frame = ui.new(class or "Frame")
 		frame.Name = name
 		frame.AnchorPoint = ui.vector(0.5, 0.5)
 		frame.BorderSizePixel = 0
-		frame.ZIndex = 23
+		frame.ZIndex = 23 + #made
 		frame.Visible = false
 		if round then
 			local corner = ui.new("UICorner")
@@ -76,6 +79,41 @@ local function makeKit(player, made)
 		return frame
 	end
 	return {
+		color = function(r, g, b)
+			return ui.color(r, g, b)
+		end,
+		pill = function(name, color)
+			local frame = shape(name, true)
+			frame.BackgroundColor3 = color
+			return { frame = frame }
+		end,
+		box = function(part, x, y, width, height, transparency, rotation)
+			local frame = part.frame
+			frame.Position = ui.offset(x, y)
+			frame.Size = ui.offset(width, height)
+			frame.Rotation = rotation or 0
+			frame.BackgroundTransparency = transparency
+			frame.Visible = transparency < 1
+		end,
+		text = function(name, text, color, outline)
+			local label = shape(name, false, "TextLabel")
+			label.BackgroundTransparency = 1
+			label.Font = ui.boldFont
+			label.Text = text
+			label.TextColor3 = color
+			label.TextStrokeColor3 = outline
+			return { frame = label }
+		end,
+		write = function(part, x, y, height, transparency, rotation)
+			local label = part.frame
+			label.Position = ui.offset(x, y)
+			label.Size = ui.offset(height * 6, height)
+			label.TextSize = math.max(1, math.floor(height))
+			label.Rotation = rotation or 0
+			label.TextTransparency = transparency
+			label.TextStrokeTransparency = transparency
+			label.Visible = transparency < 1
+		end,
 		dot = function(name, color)
 			local frame = shape(name, true)
 			frame.BackgroundColor3 = color
@@ -242,37 +280,311 @@ local function easeOut(value)
 	return 1 - (1 - value) ^ 3
 end
 
--- Black hole: spiral arms are swallowed by a growing core, which then snaps shut with a shockwave.
-local ARMS, PER_ARM = 3, 9
+-- The story effects below swap the real ball for a stand-in (`standIn`) so they can move and squash it.
+local function standIn(kit, context)
+	return kit.pill("GoalStandIn", context.ball)
+end
 
-GoalEffects.register("vortex", {
-	duration = 0.95,
-	delay = 0.15,
-	ballFade = { delay = 0.25, seconds = 0.3 },
+local function swapBall(delay)
+	return { delay = delay, seconds = 0.01 }
+end
+
+-- Black hole: space darkens, a tilted accretion disc spins up, the ball spirals in stretching like spaghetti,
+-- and the hole snaps shut with a flash.
+local DISC = 30
+
+GoalEffects.register("blackhole", {
+	duration = 1,
+	delay = 0.12,
+	ballFade = swapBall(0.12),
 	build = function(kit, context)
-		local parts = { arms = {} }
-		parts.halo = kit.ring("GoalHalo", context.color, 5)
-		for index = 1, ARMS * PER_ARM do
-			parts.arms[index] = kit.dot("GoalSwirl", index % 2 == 0 and context.ball or context.color)
+		local parts = { back = {}, front = {} }
+		parts.shade = kit.dot("GoalShade", kit.color(20, 8, 40))
+		for index = 1, DISC do
+			parts.back[index] = kit.pill("GoalAccretion", kit.color(255, 120 + index % 3 * 55, 40))
 		end
-		parts.core = kit.dot("GoalCore", context.color)
-		parts.wave = kit.ring("GoalWave", context.ball, 3)
+		parts.lens = kit.ring("GoalLens", kit.color(255, 214, 140), 3)
+		parts.hole = kit.dot("GoalHole", kit.color(0, 0, 0))
+		for index = 1, DISC do
+			parts.front[index] = kit.pill("GoalAccretion", kit.color(255, 150 + index % 3 * 45, 60))
+		end
+		parts.ball = standIn(kit, context)
+		parts.flash = kit.dot("GoalSnap", kit.color(255, 255, 255))
 		return parts
 	end,
 	draw = function(parts, t, kit, at)
-		local pull = clamp01(t / 0.65)
-		local core = t < 0.65 and 46 * easeOut(clamp01(t / 0.4)) or 46 * (1 - clamp01((t - 0.65) / 0.12))
-		kit.place(parts.core, at.x, at.y, core * at.scale, core > 0 and 0.05 or 1)
-		kit.place(parts.halo, at.x, at.y, (core + 14) * at.scale, core > 0 and 0.35 or 1)
-		for index, dot in ipairs(parts.arms) do
-			local arm, step = (index - 1) % ARMS, math.floor((index - 1) / ARMS)
-			local reach = (18 + step * 9) * (1 - pull ^ 2)
-			local angle = arm / ARMS * TAU + step * 0.42 + t * 9 * at.dirX
-			kit.place(dot, at.x + math.cos(angle) * reach * at.scale, at.y + math.sin(angle) * reach * at.scale,
-				(9 - step * 0.6) * at.scale, pull >= 1 and 1 or step / (PER_ARM * 1.4))
+		local s = at.scale
+		local size = easeOut(clamp01(t / 0.3)) * (1 - clamp01((t - 0.8) / 0.08))
+		kit.place(parts.shade, at.x, at.y, 170 * size * s, size > 0 and 0.55 or 1)
+		kit.place(parts.hole, at.x, at.y, 44 * size * s, size > 0 and 0 or 1)
+		kit.place(parts.lens, at.x, at.y, 52 * size * s, size > 0 and 0.1 or 1)
+		for index = 1, DISC do
+			local angle = index / DISC * TAU + t * 7
+			local reach = (48 + index % 4 * 7) * size
+			local x = at.x + math.cos(angle) * reach * s
+			local y = at.y + math.sin(angle) * reach * 0.32 * s
+			local heading = math.deg(math.atan2(math.cos(angle) * 0.32, -math.sin(angle)))
+			local near = math.sin(angle) > 0
+			kit.box(parts.front[index], x, y, 15 * size * s, 5 * size * s, (near and size > 0) and 0.05 or 1, heading)
+			kit.box(parts.back[index], x, y, 13 * size * s, 4 * size * s, (not near and size > 0) and 0.3 or 1, heading)
 		end
-		local wave = clamp01((t - 0.72) / 0.23)
-		kit.place(parts.wave, at.x, at.y, (10 + 140 * easeOut(wave)) * at.scale, t < 0.72 and 1 or wave)
+		local pull = clamp01(t / 0.7)
+		local angle = math.pi + pull ^ 2 * 9
+		local reach = 66 * (1 - pull ^ 2)
+		local x = at.x + math.cos(angle) * reach * s
+		local y = at.y + math.sin(angle) * reach * 0.6 * s
+		local stretch = 1 + 3 * pull ^ 3
+		kit.box(parts.ball, x, y, 20 * stretch * (1 - pull * 0.7) * s, 20 / stretch * (1 - pull * 0.5) * s,
+			pull < 1 and 0 or 1, math.deg(angle) + 90)
+		local flash = clamp01((t - 0.85) / 0.15)
+		kit.place(parts.flash, at.x, at.y, (8 + 90 * easeOut(flash)) * s, t < 0.85 and 1 or flash)
+	end,
+})
+
+-- Cartoon: a comic "¡POW!" splash, smoke puffs and dizzy stars going round.
+local SPIKES, PUFFS, STARS = 14, 8, 5
+
+GoalEffects.register("cartoon", {
+	duration = 0.95,
+	delay = 0.15,
+	ballFade = swapBall(0.15),
+	build = function(kit, context)
+		local ink, yellow, red = kit.color(25, 20, 20), kit.color(255, 222, 40), kit.color(235, 55, 45)
+		local parts = { puffs = {}, shadows = {}, spikes = {}, stars = {} }
+		for index = 1, PUFFS do
+			parts.shadows[index] = kit.dot("GoalPuffInk", ink)
+		end
+		for index = 1, PUFFS do
+			parts.puffs[index] = kit.dot("GoalPuff", kit.color(245, 245, 245))
+		end
+		for index = 1, SPIKES do
+			parts.spikes[index] = kit.bar("GoalSpike", index % 2 == 0 and red or yellow)
+		end
+		parts.splashInk = kit.dot("GoalSplashInk", ink)
+		parts.splash = kit.dot("GoalSplash", yellow)
+		parts.word = kit.text("GoalWord", "¡POW!", red, ink)
+		for index = 1, STARS do
+			parts.stars[index] = kit.text("GoalStar", "★", yellow, ink)
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		-- A little toward the pitch so the word is not cut off at the screen edge.
+		at.x -= 36 * at.dirX * s
+		-- Pops with an overshoot, like a comic panel.
+		local pop = clamp01(t / 0.18)
+		local size = pop < 1 and pop * 1.35 or 1 + 0.35 * math.max(0, 1 - (t - 0.18) / 0.12)
+		local out = clamp01((t - 0.72) / 0.23)
+		for index = 1, PUFFS do
+			local angle = index / PUFFS * TAU
+			local reach = 30 + 45 * easeOut(clamp01(t / 0.7))
+			local x, y = at.x + math.cos(angle) * reach * s, at.y + math.sin(angle) * reach * s
+			local diameter = (22 + index % 3 * 8) * (1 - out) * s
+			kit.place(parts.shadows[index], x, y, diameter + 5 * s, out < 1 and 0 or 1)
+			kit.place(parts.puffs[index], x, y, diameter, out < 1 and 0 or 1)
+		end
+		for index = 1, SPIKES do
+			local angle = index / SPIKES * TAU + 0.1
+			local reach = (index % 2 == 0 and 68 or 52) * size * (1 - out)
+			kit.line(parts.spikes[index], at.x, at.y, at.x + math.cos(angle) * reach * s,
+				at.y + math.sin(angle) * reach * s, 9 * s, out < 1 and 0 or 1)
+		end
+		kit.place(parts.splashInk, at.x, at.y, 68 * size * (1 - out) * s, out < 1 and 0 or 1)
+		kit.place(parts.splash, at.x, at.y, 60 * size * (1 - out) * s, out < 1 and 0 or 1)
+		kit.write(parts.word, at.x, at.y, 30 * size * s, out, -12 + math.sin(t * 30) * 3)
+		for index = 1, STARS do
+			local angle = index / STARS * TAU + t * 6
+			kit.write(parts.stars[index], at.x + math.cos(angle) * 55 * s, at.y - (42 - math.sin(angle) * 16) * s,
+				22 * s, t < 0.25 and 1 or out)
+		end
+	end,
+})
+
+-- UFO: a saucer swoops in, beams the ball up and zooms away.
+local LIGHTS = 5
+
+GoalEffects.register("ufo", {
+	duration = 1,
+	delay = 0.1,
+	ballFade = swapBall(0.1),
+	build = function(kit, context)
+		local parts = { beam = {}, lights = {} }
+		for index = 1, 6 do
+			parts.beam[index] = kit.pill("GoalBeam", kit.color(150, 255, 190))
+		end
+		parts.ball = standIn(kit, context)
+		parts.dome = kit.dot("GoalDome", kit.color(140, 225, 255))
+		parts.alien = kit.dot("GoalAlien", kit.color(90, 210, 90))
+		parts.eyes = { kit.dot("GoalEye", kit.color(10, 10, 10)), kit.dot("GoalEye", kit.color(10, 10, 10)) }
+		parts.rim = kit.pill("GoalSaucer", kit.color(90, 98, 120))
+		parts.hull = kit.pill("GoalSaucerTop", kit.color(176, 184, 204))
+		for index = 1, LIGHTS do
+			parts.lights[index] = kit.dot("GoalLight", context.color)
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local arrive = easeOut(clamp01(t / 0.25))
+		local leave = clamp01((t - 0.75) / 0.25) ^ 2
+		local x = at.x - (110 * (1 - arrive) + 300 * leave) * at.dirX * s
+		local y = at.y - (78 + 60 * (1 - arrive) + 120 * leave - math.sin(t * 14) * 3) * s
+		local tilt = (1 - arrive) * 18 - leave * 25
+		local lift = clamp01((t - 0.35) / 0.38)
+		local beaming = t > 0.25 and t < 0.75
+		for index = 1, 6 do
+			local depth = index / 6
+			kit.box(parts.beam[index], x, y + 78 * depth * s, (20 + 46 * depth) * s, 15 * s,
+				beaming and 0.5 + 0.1 * ((index + math.floor(t * 18)) % 3) or 1)
+		end
+		kit.box(parts.ball, at.x + math.sin(t * 25) * 4 * lift * s, at.y - 74 * lift ^ 2 * s,
+			20 * (1 - lift * 0.5) * s, 20 * (1 - lift * 0.5) * s, lift < 1 and 0 or 1)
+		kit.place(parts.dome, x, y - 14 * s, 38 * s, 0.25)
+		kit.place(parts.alien, x, y - 16 * s, 22 * s, 0)
+		for side, eye in ipairs(parts.eyes) do
+			kit.box(eye, x + (side == 1 and -5 or 5) * s, y - 18 * s, 6 * s, 9 * s, 0, side == 1 and -30 or 30)
+		end
+		kit.box(parts.rim, x, y, 92 * s, 24 * s, 0, tilt)
+		kit.box(parts.hull, x, y - 5 * s, 62 * s, 16 * s, 0, tilt)
+		for index = 1, LIGHTS do
+			local offset = (index - (LIGHTS + 1) / 2) * 17
+			kit.place(parts.lights[index], x + offset * s, y + (3 + offset * math.sin(math.rad(tilt))) * s,
+				7 * s, (index + math.floor(t * 12)) % 2 == 0 and 0 or 0.65)
+		end
+	end,
+})
+
+-- Ghost: the ball "dies" and its little soul floats up, halo and all.
+GoalEffects.register("ghost", {
+	duration = 1,
+	delay = 0.12,
+	ballFade = swapBall(0.12),
+	build = function(kit, context)
+		local white, ink = kit.color(236, 244, 255), kit.color(20, 24, 40)
+		local parts = { tail = {} }
+		parts.body = standIn(kit, context)
+		parts.marks = { kit.text("GoalDead", "✕", ink, ink), kit.text("GoalDead", "✕", ink, ink) }
+		for index = 1, 3 do
+			parts.tail[index] = kit.dot("GoalGhostTail", white)
+		end
+		parts.robe = kit.pill("GoalGhostRobe", white)
+		parts.head = kit.dot("GoalGhost", white)
+		parts.eyes = { kit.dot("GoalGhostEye", ink), kit.dot("GoalGhostEye", ink) }
+		parts.mouth = kit.dot("GoalGhostMouth", ink)
+		parts.halo = kit.pill("GoalHaloRing", kit.color(255, 220, 60))
+		parts.hole = kit.pill("GoalHaloHole", white)
+		parts.word = kit.text("GoalRip", "R.I.P.", white, ink)
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		-- The empty shell stays on the floor, flattened, with crossed eyes.
+		local flat = clamp01(t / 0.15)
+		local shell = clamp01((t - 0.75) / 0.25)
+		kit.box(parts.body, at.x, at.y + 4 * flat * s, (22 + 10 * flat) * s, (22 - 8 * flat) * s, shell)
+		for side, mark in ipairs(parts.marks) do
+			kit.write(mark, at.x + (side == 1 and -7 or 7) * s, at.y + 3 * s, 12 * s, shell)
+		end
+		local rise = clamp01((t - 0.12) / 0.88)
+		local x = at.x + math.sin(rise * 10) * 13 * s
+		local y = at.y - 112 * rise * s
+		local fade = t < 0.12 and 1 or 0.08 + 0.92 * clamp01((rise - 0.65) / 0.35)
+		for index, puff in ipairs(parts.tail) do
+			kit.place(puff, x + ((index - 2) * 11 + math.sin(t * 18 + index * 2) * 3) * s, y + 30 * s, 13 * s, fade)
+		end
+		kit.box(parts.robe, x, y + 17 * s, 36 * s, 30 * s, fade)
+		kit.place(parts.head, x, y, 38 * s, fade)
+		for side, eye in ipairs(parts.eyes) do
+			kit.box(eye, x + (side == 1 and -7 or 7) * s, y - 2 * s, 7 * s, 11 * s, fade)
+		end
+		kit.place(parts.mouth, x, y + 11 * s, 8 * s, fade)
+		kit.box(parts.halo, x, y - 30 * s, 30 * s, 10 * s, fade)
+		kit.box(parts.hole, x, y - 30 * s, 18 * s, 4 * s, fade)
+		kit.write(parts.word, at.x, at.y + 34 * s, 18 * s, t < 0.3 and 1 or shell)
+	end,
+})
+
+-- Bomb: the ball turns into a cartoon bomb, the fuse burns down and it goes "¡BOOM!".
+local SMOKE, DEBRIS = 14, 16
+
+GoalEffects.register("bomb", {
+	duration = 1,
+	delay = 0.1,
+	ballFade = swapBall(0.1),
+	build = function(kit)
+		local ink, white = kit.color(28, 28, 34), kit.color(255, 255, 255)
+		local parts = { fuse = {}, smoke = {}, fire = {}, debris = {} }
+		parts.bomb = kit.dot("GoalBomb", ink)
+		parts.shine = kit.dot("GoalBombShine", white)
+		parts.cap = kit.pill("GoalBombCap", kit.color(120, 124, 140))
+		for index = 1, 3 do
+			parts.fuse[index] = kit.bar("GoalFuse", kit.color(190, 150, 90))
+		end
+		parts.spark = kit.text("GoalFuseSpark", "✸", kit.color(255, 200, 40), kit.color(235, 70, 30))
+		for index = 1, SMOKE do
+			parts.smoke[index] = kit.dot("GoalSmoke", index % 2 == 0 and kit.color(95, 92, 100) or kit.color(150, 146, 152))
+		end
+		for index = 1, 7 do
+			parts.fire[index] = kit.dot("GoalFire",
+				index <= 4 and kit.color(255, 110 + index * 15, 30) or kit.color(255, 225, 90))
+		end
+		for index = 1, DEBRIS do
+			parts.debris[index] = kit.bar("GoalDebris", index % 2 == 0 and ink or kit.color(255, 170, 40))
+		end
+		parts.word = kit.text("GoalBoom", "¡BOOM!", kit.color(255, 232, 60), ink)
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		-- A little toward the pitch so the word is not cut off at the screen edge.
+		at.x -= 36 * at.dirX * s
+		local fuse = clamp01(t / 0.45)
+		local armed = t < 0.45
+		local swell = 1 + 0.12 * fuse * math.sin(t * 55)
+		kit.place(parts.bomb, at.x, at.y, 40 * swell * s, armed and 0 or 1)
+		kit.place(parts.shine, at.x - 9 * s, at.y - 9 * s, 9 * s, armed and 0.2 or 1)
+		kit.box(parts.cap, at.x + 11 * s, at.y - 19 * s, 15 * s, 10 * s, armed and 0 or 1, 35)
+		local rope = { { 14, -23 }, { 24, -34 }, { 37, -32 }, { 43, -44 } }
+		local burning = 3 * (1 - fuse)
+		for index = 1, 3 do
+			local a, b = rope[index], rope[index + 1]
+			local left = clamp01(burning - (index - 1))
+			kit.line(parts.fuse[index], at.x + a[1] * s, at.y + a[2] * s,
+				at.x + (a[1] + (b[1] - a[1]) * left) * s, at.y + (a[2] + (b[2] - a[2]) * left) * s,
+				3.5 * s, (armed and left > 0) and 0 or 1)
+		end
+		local tip = math.clamp(math.floor(burning) + 1, 1, 3)
+		local part = clamp01(burning - (tip - 1))
+		local a, b = rope[tip], rope[tip + 1]
+		kit.write(parts.spark, at.x + (a[1] + (b[1] - a[1]) * part) * s, at.y + (a[2] + (b[2] - a[2]) * part) * s,
+			(20 + 8 * (math.floor(t * 20) % 2)) * s, armed and 0 or 1, t * 400)
+		local boom = clamp01((t - 0.45) / 0.55)
+		local out = easeOut(boom)
+		for index, puff in ipairs(parts.smoke) do
+			local angle = index / SMOKE * TAU
+			local reach = (index % 2 == 0 and 58 or 36) * out
+			kit.place(puff, at.x + math.cos(angle) * reach * s, at.y + (math.sin(angle) * reach - 26 * boom) * s,
+				(24 + 20 * out) * s, armed and 1 or 0.1 + 0.9 * boom ^ 2)
+		end
+		for index, flame in ipairs(parts.fire) do
+			local angle = index * 2.4
+			local reach = 22 * out
+			local heat = clamp01(boom / 0.6)
+			kit.place(flame, at.x + math.cos(angle) * reach * s, at.y + math.sin(angle) * reach * s,
+				(index <= 4 and 62 or 34) * (0.4 + out * 0.6) * (1 - heat ^ 2) * s, (armed or heat >= 1) and 1 or 0)
+		end
+		for index, chunk in ipairs(parts.debris) do
+			local angle = index / DEBRIS * TAU + 0.2
+			local near, far = 100 * out, 100 * out + 16 * (1 - boom)
+			local drop = 40 * boom ^ 2
+			kit.line(parts.debris[index], at.x + math.cos(angle) * near * s, at.y + (math.sin(angle) * near + drop) * s,
+				at.x + math.cos(angle) * far * s, at.y + (math.sin(angle) * far + drop) * s,
+				4 * s, armed and 1 or boom ^ 2)
+		end
+		local pop = clamp01((t - 0.47) / 0.12)
+		kit.write(parts.word, at.x, at.y - 8 * s, (10 + 26 * pop) * s,
+			t < 0.47 and 1 or clamp01((t - 0.85) / 0.15), 8)
 	end,
 })
 

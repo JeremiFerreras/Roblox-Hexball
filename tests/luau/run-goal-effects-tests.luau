@@ -11,13 +11,14 @@ local made, alive = 0, 0
 local ui = {
 	new = function(className)
 		-- Only frames are counted: corners and strokes go with their frame.
-		if className ~= "Frame" then
+		if className ~= "Frame" and className ~= "TextLabel" then
 			return {}
 		end
 		made += 1
 		alive += 1
 		return { Destroy = function() alive -= 1 end }
 	end,
+	color = function(r, g, b) return { r, g, b } end,
 	offset = function(x, y) return { x = x, y = y } end,
 	vector = function(x, y) return { x = x, y = y } end,
 	udim = function(s, o) return { s = s, o = o } end,
