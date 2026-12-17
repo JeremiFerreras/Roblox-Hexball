@@ -31,7 +31,18 @@ end
 -- so callers run it in its own thread.
 function RatingsKeeper:applyMatch(entries)
 	local results = {}
+	-- Equipos con al menos un humano: sin rivales humanos, las subidas valen la mitad.
+	local humans = {}
 	for _, entry in ipairs(entries or {}) do
+		if not entry.isBot and entry.team then
+			humans[entry.team] = true
+		end
+	end
+	for _, entry in ipairs(entries or {}) do
+		if entry.team and type(entry.inputs) == "table" then
+			local rival = entry.team == "red" and "blue" or "red"
+			entry.inputs.gainScale = humans[rival] and 1 or 0.5
+		end
 		local userId = entry.userId
 		if not entry.isBot and type(userId) == "number" and userId > 0 and results[userId] == nil then
 			local ok, failure = pcall(function()

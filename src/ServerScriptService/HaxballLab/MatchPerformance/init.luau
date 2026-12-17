@@ -160,6 +160,8 @@ function Performance:RegisterPlayer(userId, name, displayName, slot, team, isBot
             assists = 0,
             preAssists = 0,
             passes = 0,
+            passesCompleted = 0, -- todo pase que llega a un compañero (solo para Precisión)
+            passesFailed = 0,    -- todo pase que se queda un rival
             shotsOnTarget = 0,
             interceptions = 0,
             defensiveActions = 0,
@@ -444,10 +446,16 @@ function Performance:_finishInterception(flight, tick, awards)
         end
         local award = self:_award(flight.opponentTouchSlot, label, amount, tick, "interception", self.tickRate * 2, flight.opponentTouchUserId)
         if award then table.insert(awards, award) end
+    elseif flight.opponentTouchUserId then
+        local award = self:_award(flight.opponentTouchSlot, "Recuperación", Performance.Points.Recovery, tick,
+            "recovery", self.tickRate * 4, flight.opponentTouchUserId)
+        if award then table.insert(awards, award) end
     end
 
     local passer = self.records[flight.passerUserId]
     if passer then
+        -- Un despeje o un tiro no son un pase fallado.
+        if not flight.isClearance then passer.passesFailed = (passer.passesFailed or 0) + 1 end
         self:_penalizeDangerousLoss(flight.passerSlot, {
             team = flight.team,
             x = flight.startX,
@@ -495,6 +503,9 @@ function Performance:_completePass(flight, receiverSlot, receiver, tick, awards)
         end
         self.possessionFrontier = math.max(frontier, receiverProgress)
     end
+
+    local passerRecord = flight.passerUserId and self.records[flight.passerUserId]
+    if passerRecord then passerRecord.passesCompleted = (passerRecord.passesCompleted or 0) + 1 end
 
     -- Keep every completed pass in the goal-assist chain, even when it earns no
     -- standalone points. A pass that directly creates a goal is still an assist.
@@ -821,6 +832,7 @@ function Performance:_observeContests(result, state, tick, carrierBefore)
 
     -- Settle the attempts: the rival got the ball (lost), the carrier left him behind with the ball still
     -- his team's (won), or neither happened in time (nothing).
+    local lostBy = {}
     for key, attempt in pairs(self.challenges) do
         local carrier, rival = players[attempt.carrier], players[attempt.rival]
         local direction = attempt.team == "red" and 1 or -1
@@ -830,7 +842,10 @@ function Performance:_observeContests(result, state, tick, carrierBefore)
             self.challenges[key] = nil
             self.challengeCooldowns[key] = tick + contest.DribbleCooldownTicks
             local record = not attempt.contact and self:_recordOf(attempt.carrier)
-            if record then record.dribblesLost += 1 end
+            if record and not lostBy[attempt.carrier] then
+                lostBy[attempt.carrier] = true
+                record.dribblesLost += 1
+            end
         elseif tick - attempt.tick > contest.DribbleWindowTicks then
             self.challenges[key] = nil
         elseif self.lastPossessionTeam == attempt.team
@@ -863,11 +878,11 @@ function Performance:RatingInputs()
                 activityRatio = ratio,
                 goals = record.goals,
                 shotsOnTarget = record.shotsOnTarget or 0,
-                passes = record.passes,
+                passes = record.passesCompleted or 0,
                 keyPasses = record.keyPasses,
                 assists = record.assists,
                 preAssists = record.preAssists,
-                losses = record.losses,
+                losses = math.max(record.losses, record.passesFailed or 0),
                 interceptions = record.interceptions,
                 defensiveActions = record.defensiveActions,
                 recoveries = record.recoveries,
@@ -901,14 +916,14 @@ function Performance:Observe(result, state)
 
     -- Goal confirmation is emitted on the transition into goalPause. All other
     -- non-playing phases (kickoff, intermission, finished) are deliberately scoreless.
-    if result.phase ~= "playing" then
+    if result.phase ~= "playing" or result.freeKick then
         -- Positions are re-anchored after every pause: a kickoff reset is not running.
         self.anchors = {}
     end
     if result.phase ~= "playing" and result.phase ~= "goalPause" then
         return awards
     end
-    if result.phase == "playing" then
+    if result.phase == "playing" and not result.freeKick then
         self:_trackMovement(players, tick)
     end
 

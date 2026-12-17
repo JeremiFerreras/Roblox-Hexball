@@ -86,7 +86,7 @@ end
 -- Mobility: standing still costs, running earns
 local rested = PlayerRatings.sanitize({ stats = { mobility = 60 } })
 local _, still = PlayerRatings.apply(rested, quiet({ activityRatio = 0, movingSeconds = 0 }))
-check("a static player loses 5 mobility", near(still.stats.mobility, -5))
+check("a static player at 60 loses less than at 40", near(still.stats.mobility, -2.7))
 local _, runner = PlayerRatings.apply(fresh, quiet({ activityRatio = 0.45, movingSeconds = 180 * 0.85 }))
 check("a very active player gains +6 mobility", near(runner.stats.mobility, 6))
 local _, neutral = PlayerRatings.apply(fresh, quiet())
@@ -96,7 +96,7 @@ check("pace and constancy are rated separately", near(jogger.subs.pace, 6) and j
 
 -- Losing hurts less than winning pays, and the floor holds
 local _, bad = PlayerRatings.apply(PlayerRatings.sanitize({ stats = { passing = 70 } }), quiet({ passes = 1, losses = 20 }))
-check("a terrible passing match costs at most 5", bad.subs.accuracy < -4.5 and bad.subs.accuracy >= -5 and bad.stats.passing >= -5)
+check("a terrible passing match costs less at 70", bad.subs.accuracy < -1.4 and bad.subs.accuracy >= -1.8 and bad.stats.passing >= -5)
 local floorAfter = PlayerRatings.apply(fresh, quiet({ losses = 100, ownGoals = 50, duelsLost = 100, dribblesLost = 50 }))
 check("ratings never go under 40", floorAfter.stats.passing == 40 and floorAfter.stats.defense == 40
 	and floorAfter.stats.physical >= 40 and floorAfter.stats.dribbling == 40 and floorAfter.subs.duels == 40)

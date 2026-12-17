@@ -373,6 +373,7 @@ function Match:step(rawInputs)
 	end
 	s.tick = s.coreWorld.tick
 	self:_masks()
+	result.freeKick = self.freeKick ~= nil
 	result.phase = m.phase
 	result.round = self.round
 	return result

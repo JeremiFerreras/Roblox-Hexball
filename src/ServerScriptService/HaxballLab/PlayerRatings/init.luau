@@ -88,6 +88,7 @@ PlayerRatings.Tuning = {
 	-- not a myth.
 	HeadroomExponent = 1.5,
 	HeadroomFloor = 0.04,
+	DropFloor = 0.35,
 	-- Ratio sub-stats: `neutral` changes nothing, `perfect` earns the full +6; `min` = attempts needed to count.
 	Pace = { neutral = 0.22, perfect = 0.45 },
 	Stamina = { neutral = 0.5, perfect = 0.85 },
@@ -304,9 +305,11 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 			change = math.min(
 				PlayerRatings.MaxGain,
 				score * PlayerRatings.MaxGain * PlayerRatings.headroom(current.subs[sub]) * PlayerRatings.styleBonus(styleId, sub)
+					* clamp(type(inputs.gainScale) == "number" and inputs.gainScale or 1, 0, 1)
 			)
 		else
 			change = score * PlayerRatings.MaxDrop
+				* math.max(tuning.DropFloor, PlayerRatings.headroom(current.subs[sub]))
 		end
 		local old = current.subs[sub]
 		local new = round1(clamp(old + change * weight, PlayerRatings.Min, PlayerRatings.Max))
