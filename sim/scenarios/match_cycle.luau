@@ -108,6 +108,15 @@ function Scenario.run(sim)
 		end)
 		sim:check("flow: humans return to the Hub menu after the result", backInHub)
 		sim:screenshot(watcher, "02-regreso-al-hub")
+		-- The menu lobby must really be entered (not thrown out by a stale server reply): its room is sized by the
+		-- camera, so it fills the view and our own disc is drawn in it a moment later.
+		local lobbyRoom
+		local lobbyWorks = sim:waitUntil(6, function()
+			lobbyRoom = sim:findGui(watcher, "LobbyRoom")
+			return lobbyRoom ~= nil and lobbyRoom.Size.X.Offset ~= 800
+		end)
+		sim:check("flow: the menu lobby opens after the match (room sized by its camera)", lobbyWorks)
+		sim:screenshot(watcher, "02b-lobby-del-menu")
 		sim:check("physics: players can move during the result screen", moved > 20, string.format("%.1f", moved))
 
 		-- A second match, to catch state left over from the first: everybody queues again.
