@@ -1,4 +1,7 @@
 local PlayerRatings = require("../../src/ServerScriptService/HaxballLab/PlayerRatings")
+-- Las comprobaciones de abajo miden el ritmo normal; la colocación se prueba al final.
+local placementBoost = PlayerRatings.Tuning.PlacementBoost
+PlayerRatings.Tuning.PlacementBoost = 1
 
 local passed = 0
 local function check(name, condition)
@@ -203,5 +206,11 @@ check("a version 1 save becomes sub-stats at the saved stat", old.subs.finishing
 check("sanitize rounds to one decimal", PlayerRatings.sanitize({ subs = { duels = 55.5678 } }).subs.duels == 55.6)
 local junk = PlayerRatings.apply({ stats = "no" }, nil)
 check("apply survives junk ratings and junk inputs", junk.stats.physical == 40 and junk.matches == 0)
+
+-- Colocación: las primeras partidas suben mucho más y después se estabiliza.
+PlayerRatings.Tuning.PlacementBoost = placementBoost
+check("first match is boosted", PlayerRatings.placement(0) == placementBoost)
+check("boost ends after placement", PlayerRatings.placement(PlayerRatings.Tuning.PlacementMatches) == 1
+	and PlayerRatings.placement(500) == 1)
 
 print(string.format("%d player ratings checks", passed))
