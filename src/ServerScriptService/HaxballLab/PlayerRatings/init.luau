@@ -2,7 +2,7 @@
 --
 -- Six stats (movilidad, disparo, pase, regate, defensa, físico), each one the average of its sub-stats (two to
 -- four per stat, see PlayerRatings.Subs). The sub-stats are what is really rated and saved; a stat is just their
--- average, so it can never rise more than its best sub-stat. There is NO single overall rating here.
+-- average, so it can never rise more than its best sub-stat. A provisional OVR is derived for display, never persisted.
 --
 -- Rules (pure functions, no Roblox services, so the whole thing is unit-tested):
 --   * Every sub-stat starts at 40 and can never leave 40..99.

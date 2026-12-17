@@ -359,11 +359,18 @@ function ProfilePanel:_buildStatsPage(body, width, height)
 	self.ovrNumber.Font = Enum.Font.GothamBlack
 	self.ovrNumber.TextStrokeColor3 = Color3.fromRGB(9, 14, 21)
 	self.ovrNumber.TextStrokeTransparency = 0.65
-	self.ovrArrow = label(ovrBadge, "OVRArrow", "▲", 19, -3, 20, 15, 11,
-		Color3.fromRGB(75, 245, 139), 8, Enum.TextXAlignment.Center, true)
-	self.ovrArrow.Font = Enum.Font.GothamBlack
-	self.ovrArrow.TextStrokeColor3 = Color3.fromRGB(35, 180, 91)
-	self.ovrArrow.TextStrokeTransparency = 0.38
+	self.ovrArrow = create("CanvasGroup", ovrBadge, {
+		Name = "OVRArrow",
+		Position = UDim2.fromOffset(19, -3),
+		Size = UDim2.fromOffset(20, 16),
+		BackgroundTransparency = 1,
+		GroupTransparency = 0,
+		ZIndex = 8,
+	})
+	-- Draw the upward marker from three slim strokes instead of relying on a font glyph.
+	line(self.ovrArrow, 2, 10, 9, 3, Color3.fromRGB(75, 245, 139), 2, 9)
+	line(self.ovrArrow, 9, 3, 16, 10, Color3.fromRGB(75, 245, 139), 2, 9)
+	line(self.ovrArrow, 9, 3, 9, 13, Color3.fromRGB(75, 245, 139), 2, 9)
 
 	local careerX = 66
 	local careerWidth = right - careerX
@@ -1092,7 +1099,7 @@ function ProfilePanel:_renderOvr(animate)
 	if animate then
 		self.ovrScale.Scale = 0.72
 		self.ovrDiamond.Rotation = 28
-		self.ovrArrow.TextTransparency = 1
+		self.ovrArrow.GroupTransparency = 1
 		self.ovrGlow.BackgroundTransparency = 1
 		self.ovrGlowStroke.Transparency = 0.94
 
@@ -1103,7 +1110,7 @@ function ProfilePanel:_renderOvr(animate)
 			end
 		end)
 		tween(self.ovrDiamond, 0.48, { Rotation = 45 }, 0.18, Enum.EasingStyle.Back)
-		tween(self.ovrArrow, 0.24, { TextTransparency = 0 }, 0.42, Enum.EasingStyle.Quad)
+		tween(self.ovrArrow, 0.24, { GroupTransparency = 0 }, 0.42, Enum.EasingStyle.Quad)
 		tween(self.ovrGlow, 0.34, { BackgroundTransparency = 0.94 }, 0.3, Enum.EasingStyle.Quad)
 		self:_count(self.ovrNumber, value, 0.28, 0.82, "%d", 40)
 
@@ -1115,7 +1122,7 @@ function ProfilePanel:_renderOvr(animate)
 	else
 		self.ovrScale.Scale = 1
 		self.ovrDiamond.Rotation = 45
-		self.ovrArrow.TextTransparency = 0
+		self.ovrArrow.GroupTransparency = 0
 		self.ovrGlow.BackgroundTransparency = 0.94
 		self.ovrNumber.Text = tostring(value)
 	end
