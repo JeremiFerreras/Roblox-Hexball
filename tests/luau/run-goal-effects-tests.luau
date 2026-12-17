@@ -71,4 +71,18 @@ check("after the film the effect does not start again", tracker:frame(state, 14,
 state.matchPhase = "kickoff"
 check("no effect outside the goal pause", tracker:frame(state, 15, false) == nil)
 
+-- Every registered effect draws through its whole life, fits in the replay's lead and cleans up.
+for _, id in ipairs(Effects.ids()) do
+	if id ~= "test-keep" then
+		local definition = Effects.get(id)
+		local length = (definition.delay or 0) + definition.duration
+		check(id .. " ends before the replay starts", length <= 70 / 60)
+		local one = Effects.newPlayer(ui, {})
+		for step = 0, 90 do
+			one:update({ key = id, id = id, elapsed = step / 60, team = "blue", dirX = -1 }, ball, toScreen, 1.5, colors)
+		end
+		check(id .. " cleans up", alive == 0)
+	end
+end
+
 print(string.format("Goal effects: %d checks passed", passed))
