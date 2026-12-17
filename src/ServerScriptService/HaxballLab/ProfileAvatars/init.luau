@@ -34,6 +34,20 @@ local RIGS = {
 	},
 }
 
+local function jointEnds(item)
+	if item:IsA("Motor6D") or item:IsA("Weld") then
+		return item.Part0, item.Part1
+	elseif item:IsA("AnimationConstraint") or item:IsA("RigidConstraint") then
+		local a, b = item.Attachment0, item.Attachment1
+		if a and b then
+			return a.Parent, b.Parent
+		end
+	end
+	return nil
+end
+
+-- Same readiness rule as the client: every required body part must be reachable from the root
+-- through its named joints. Existence alone is not enough; a disconnected limb will not animate.
 local function isUsableModel(model)
 	if typeof(model) ~= "Instance" or not model:IsA("Model") then
 		return false
@@ -44,20 +58,46 @@ local function isUsableModel(model)
 	if not humanoid or not root or not root:IsA("BasePart") or not rig then
 		return false
 	end
+
+	local requiredParts = {}
 	for _, name in ipairs(rig.parts) do
 		local bodyPart = model:FindFirstChild(name, true)
 		if not bodyPart or not bodyPart:IsA("BasePart") then
 			return false
 		end
+		requiredParts[name] = bodyPart
 	end
+
 	local joints = {}
 	for _, item in ipairs(model:GetDescendants()) do
 		if item:IsA("Motor6D") or item:IsA("AnimationConstraint") then
-			joints[item.Name] = true
+			local a, b = jointEnds(item)
+			if a and b then
+				table.insert(joints, { name = item.Name, parent = a, child = b })
+			end
 		end
 	end
+
+	local solved, connectedNames = { [root] = true }, {}
+	local progress = true
+	while progress do
+		progress = false
+		for _, joint in ipairs(joints) do
+			if solved[joint.parent] and not solved[joint.child] then
+				solved[joint.child] = true
+				connectedNames[joint.name] = true
+				progress = true
+			end
+		end
+	end
+
 	for _, name in ipairs(rig.joints) do
-		if not joints[name] then
+		if not connectedNames[name] then
+			return false
+		end
+	end
+	for _, bodyPart in pairs(requiredParts) do
+		if not solved[bodyPart] then
 			return false
 		end
 	end
