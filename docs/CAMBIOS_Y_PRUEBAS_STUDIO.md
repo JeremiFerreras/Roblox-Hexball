@@ -9,6 +9,15 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 16-dic-2026 — Tiro libre (sin detección de faltas todavía)
+- **/tr** (solo admin): te da un tiro libre donde estás. Necesita el balón en juego (no durante el saque ni las pausas).
+- El balón queda fijo; un rival al azar hace de barrera (nunca el más cercano a su arco) y solo se mueve de lado. Los demás no entran al círculo. El reloj se detiene.
+- 5 segundos para cobrar; si no, el balón se libera. Se puede tirar directo.
+- El cobrador no pierde fuerza por estar quieto y gana hasta un 50 % según la distancia al arco.
+- A menos de 150 unidades del arco rival, el balón se coloca más atrás.
+- Pendiente: la detección de faltas y la ventaja.
+- **Probar en Studio:** prueba 59.
+
 ### 16-dic-2026 — Perfil de jugador (issue #12) y estadísticas visibles (issue #13)
 - Botón **PERFIL** en el lobby (arriba a la derecha, bajo Configuración). En el disco de otro jugador, el primer toque lo resalta y el segundo abre su perfil.
 - La ventana muestra nombre, usuario, país con bandera dibujada, gráfica hexagonal, barras con sus subestadísticas, mapa de actividad, mapa de goles y «Me gusta» (uno por jugador, sin retirarlo; el total solo lo ve el dueño).
@@ -220,6 +229,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 56 | Con 2 clientes, tocar dos veces el disco del otro (con el joystick activo en celular) | Primer toque: contorno y aviso; segundo: su perfil; el joystick no estorba | ➖ |
 | 57 | Dar «Me gusta», salir y volver (juego publicado) | Sigue marcado y el dueño ve el total | ➖ |
 | 58 | Terminar un partido con un gol (juego publicado) y revisar el perfil | País correcto, estadísticas actualizadas, mapa de actividad y marca del gol | ➖ |
+| 59 | Con bots (`/v4`), balón en juego, escribir `/tr` lejos y cerca del arco; cobrar, y en otro dejar pasar 5 s | Aparece el círculo y la barrera; nadie más entra; el tiro lejano sale más fuerte; a los 5 s el juego sigue | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

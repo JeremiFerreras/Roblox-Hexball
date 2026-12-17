@@ -29,6 +29,10 @@ check("/mn non-numeric amounts are rejected", AdminCommandConfig.Parse("/mn abc"
 check("/mn unsafe integer amounts are rejected",
 	AdminCommandConfig.Parse("/mn 9007199254740992") == nil)
 
+local freeKick = AdminCommandConfig.Parse("  /TR ")
+check("/tr parses as a free kick", freeKick ~= nil and freeKick.action == "freeKick")
+check("/tr takes no arguments", AdminCommandConfig.Parse("/tr 2") == nil)
+
 local add = AdminCommandConfig.Parse("/v3 b")
 check("existing /v3 b command still targets blue", add ~= nil
 	and add.action == "add" and add.count == 3 and add.team == "blue")

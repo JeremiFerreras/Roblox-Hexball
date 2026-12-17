@@ -571,6 +571,8 @@ local function noteMap(id)
     end
 end
 
+-- Área del tiro libre en curso, según el último aviso del servidor.
+local freeKickView = nil
 processStadiumEvent = function(kind, payload)
     if kind == "mapTheme" then
         noteMap(payload and payload.map)
@@ -578,6 +580,12 @@ processStadiumEvent = function(kind, payload)
     end
     if kind == "matchSync" and payload then
         noteMap(payload.map)
+        freeKickView = payload.freeKick and payload.freeKick.active and payload.freeKick or nil
+        if freeKickView then freeKickView.matchId, freeKickView.round = payload.matchId, payload.round end
+    end
+    if kind == "freeKick" then
+        freeKickView = payload and payload.active and payload or nil
+        return
     end
     if kind == "goalReplay" and type(payload) == "table" and type(payload.goalTick) == "number"
         and type(payload.startTick) == "number" and type(payload.endTick) == "number" then
@@ -3117,8 +3125,17 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local poses, status = presentation:sample(now)
 	local ownX, ownY, predictedRemotePoses
+	local freeKick = freeKickView
+	if freeKick and (replayPoses or latest.matchPhase ~= "playing"
+		or freeKick.matchId ~= latest.matchId or freeKick.round ~= latest.round) then
+		freeKick = nil
+	end
+	renderFrame.freeKick = freeKick
 	if replayPoses then
 		poses = replayPoses
+		pred.gate:reset()
+	elseif ownSlot and freeKick then
+		-- El servidor mueve y limita los discos: se dibuja su estado, sin predicción.
 		pred.gate:reset()
 	elseif ownSlot then
 		ownX, ownY, predictedRemotePoses = pred.draw(now, dt, move, kick, poses)

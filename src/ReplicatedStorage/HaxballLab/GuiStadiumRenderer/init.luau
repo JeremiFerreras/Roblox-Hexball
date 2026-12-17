@@ -1125,6 +1125,7 @@ function Renderer:render(frame, focus)
         end
     end
 
+    self:_renderFreeKick(frame.freeKick, layout, camera)
     self:_renderTrail(frame.trail, layout, camera)
 
     local debug = frame.debugLines or EMPTY_LIST
@@ -1141,6 +1142,35 @@ function Renderer:render(frame, focus)
         end
     end
     return true
+end
+
+-- Ring around a free kick spot. Built the first time one is taken.
+function Renderer:_renderFreeKick(freeKick, layout, camera)
+    local ring = self.freeKickRing
+    if not freeKick then
+        if ring and ring.Visible then
+            ring.Visible = false
+        end
+        return
+    end
+    if not ring then
+        ring = create(self.ui, "Frame", self.ballToken.Parent, {
+            Name = "FreeKickArea",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            BackgroundColor3 = self.ui.color(255, 255, 255),
+            BackgroundTransparency = 0.9,
+            BorderSizePixel = 0,
+            ZIndex = math.max(1, self.ballToken.ZIndex - 2),
+        })
+        create(self.ui, "UICorner", ring, { CornerRadius = self.ui.circleCorner })
+        create(self.ui, "UIStroke", ring, { Color = self.ui.color(255, 214, 90), Thickness = 2 })
+        self.freeKickRing = ring
+    end
+    local x, y = self.sceneApi.toViewport(freeKick.x, freeKick.y, layout, camera)
+    local diameter = freeKick.radius * 2 * layout.scale
+    ring.Position = self.ui.offset(x, y)
+    ring.Size = self.ui.offset(diameter, diameter)
+    ring.Visible = true
 end
 
 -- Fading dots behind the ball. Created only for views that supply a trail.

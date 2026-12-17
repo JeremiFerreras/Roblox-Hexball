@@ -6,6 +6,7 @@
 --   /v4: fill the opposing team to four; /v4 a and /v4 b target a side directly.
 --   /bot remove: remove every bot from the current match and disable automatic balancing.
 --   /nobot: legacy alias for /bot remove.
+--   /tr: give yourself a free kick where you stand.
 --   /mn <amount>: grant that amount of in-game money to the authorized sender.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
@@ -39,6 +40,10 @@ function AdminCommandConfig.Parse(message)
 	local normalized = string.lower(string.match(message, "^%s*(.-)%s*$") or "")
 	if normalized == "/bot remove" or normalized == "/nobot" then
 		return { action = "removeAll" }
+	end
+
+	if normalized == "/tr" then
+		return { action = "freeKick" }
 	end
 
 	local amountText = string.match(normalized, "^/mn%s+(%d+)$")

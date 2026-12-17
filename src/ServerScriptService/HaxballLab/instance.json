@@ -147,10 +147,12 @@
     "ServerScriptService/HaxballLab/UserCommandConfig",
     "ServerScriptService/HaxballLab/ProfileData",
     "ServerScriptService/HaxballLab/LikeStore",
-    "ServerScriptService/HaxballLab/ProfileService"
+    "ServerScriptService/HaxballLab/ProfileService",
+    "ServerScriptService/HaxballLab/FreeKick2D"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

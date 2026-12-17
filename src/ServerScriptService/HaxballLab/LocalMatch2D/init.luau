@@ -2,6 +2,7 @@
 local Core = require(script.Parent:WaitForChild("PhysicsCore2D"))
 local Rules = require(script.Parent:WaitForChild("MatchRules2D"))
 local KickoffTimer = require(script.Parent:WaitForChild("KickoffPossessionTimer"))
+local FreeKick = require(script.Parent:WaitForChild("FreeKick2D"))
 local Match = {}
 Match.__index = Match
 
@@ -109,6 +110,7 @@ end
 function Match:_resetRound(team)
 	local s, m = self.state, self.match
 	Rules.resetKickoff(s.ball, s.players, s.spawnPoints)
+	self.freeKick = nil
 	stop(s)
 	self.round += 1
 	m.lastTouch = nil
@@ -130,6 +132,7 @@ function Match:_finish(winner, reason, event)
 	local s, m = self.state, self.match
 	m.phase, m.remainingTicks, m.kickoffTeam = "finished", self.endRules and self.endRules.restartTicks or 0, nil
 	m.winner = winner
+	self.freeKick = nil
 	m.endReason = reason
 	m.lastTouch = nil
 	s.coreWorld.lastTouch = nil
@@ -171,6 +174,25 @@ function Match:restart(team)
 	self.match.lastGoal = nil
 	self.match.winner = nil
 	self:_resetRound(team)
+end
+-- Tiro libre para el jugador de ese slot, en el punto donde está. Solo con el balón en juego.
+function Match:startFreeKick(slot, random)
+	local m = self.match
+	if m.phase ~= "playing" or m.kickoffTeam or self.freeKick then
+		return false
+	end
+	local fk = FreeKick.start(self.state, slot, random)
+	if not fk then
+		return false
+	end
+	self.freeKick = fk
+	m.lastTouch = nil
+	self.state.coreWorld.lastTouch = nil
+	-- Una patada ya pulsada no cobra el tiro: hay que soltarla primero.
+	for index in ipairs(self.state.players) do
+		self.needsKickRelease[index] = true
+	end
+	return true
 end
 function Match:step(rawInputs)
 	rawInputs = rawInputs or {}
@@ -255,10 +277,48 @@ function Match:step(rawInputs)
 			event("kickoffComplete", { teamToKick = m.kickoffTeam })
 		end
 	else
-		if not m.kickoffTeam then
+		local fk = self.freeKick
+		if fk then
+			local taker = s.players[fk.takerSlot]
+			if not taker or taker.enabled == false or taker.ownerUserId ~= fk.takerUserId then
+				fk, self.freeKick = nil, nil
+			end
+		end
+		-- El reloj no corre ni en el saque ni mientras se cobra un tiro libre.
+		if not m.kickoffTeam and not fk then
 			self.elapsedTicks += 1
 		end
+		-- El cobrador dispara quieto: sin penalización por estilo y con más fuerza cuanto más lejos.
+		local taker, strength, rest, run
+		if fk then
+			taker = s.players[fk.takerSlot]
+			strength, rest, run = taker.kickStrength, taker.kickScaleRest, taker.kickScaleRun
+			local full = math.max(rest, run)
+			taker.kickStrength, taker.kickScaleRest, taker.kickScaleRun = strength * fk.boost, full, full
+		end
 		local _, events, substeps = Core.stepWorld(s.coreWorld, inputs)
+		if fk then
+			taker.kickStrength, taker.kickScaleRest, taker.kickScaleRun = strength, rest, run
+			local taken = false
+			for _, e in ipairs(events) do
+				if e.kind == "kick" and e.targetId == s.ball.id and e.playerId == taker.id then
+					taken = true
+					break
+				end
+			end
+			fk.remainingTicks -= 1
+			if taken then
+				self.freeKick = nil
+				event("freeKickTaken", { playerId = taker.id, team = taker.team })
+			else
+				FreeKick.hold(s, fk)
+				s.coreWorld.motionSegments = {}
+				if fk.remainingTicks <= 0 then
+					self.freeKick = nil
+					event("freeKickExpired", { playerId = taker.id, team = taker.team })
+				end
+			end
+		end
 		result.physicsEvents, result.substeps = events, substeps
 		for _, e in ipairs(events) do
 			local slot, kind

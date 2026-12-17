@@ -297,6 +297,24 @@ function MatchSession.new(config)
 		}
 	end
 
+	-- El cliente solo necesita saber dónde dibujar el área y que no debe predecir su disco.
+	local announcedFreeKick = nil
+	local function freeKickPayload()
+		local fk = localMatch and localMatch.freeKick
+		return {
+			active = fk ~= nil,
+			x = fk and fk.x, y = fk and fk.y, radius = fk and fk.radius,
+			takerSlot = fk and fk.takerSlot,
+		}
+	end
+	local function syncFreeKick()
+		local fk = localMatch and localMatch.freeKick
+		if fk ~= announcedFreeKick then
+			announcedFreeKick = fk
+			publishStadiumEvent("freeKick", freeKickPayload(), state.tick)
+		end
+	end
+
 	local function sendStadiumSync(player)
 		publishStadiumEvent("matchSync", {
 			phase = matchState.phase,
@@ -304,6 +322,7 @@ function MatchSession.new(config)
 			elapsedMatchTicks = localMatch and localMatch.elapsedTicks or 0,
 			performance = matchPerformance:Snapshot(),
 			map = currentMap,
+			freeKick = freeKickPayload(),
 		}, state.tick, player)
 		local slot = playerUserSlots[player.UserId]
 		local applied = state.coreWorld and state.coreWorld.lastBreakawayAssistApplied
@@ -1762,6 +1781,7 @@ function MatchSession.new(config)
 				currentInput = currentInputs[1]
 				local wasIntermission = matchState.phase == "finished"
 				local result = localMatch:step(currentInputs)
+				syncFreeKick()
 				local isIntermission = result.phase == "finished"
 				if wasIntermission ~= isIntermission then
 					for _, participant in pairs(participants) do
@@ -2143,6 +2163,14 @@ function MatchSession.new(config)
 		-- /nobot is independent of the admin's team slot.
 		if parsed.action == "removeAll" then
 			removeAllBots()
+			return
+		end
+
+		if parsed.action == "freeKick" then
+			local slot = playerUserSlots[player.UserId]
+			if slot and localMatch and localMatch:startFreeKick(slot) then
+				syncFreeKick()
+			end
 			return
 		end
 
