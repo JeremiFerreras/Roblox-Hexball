@@ -2706,7 +2706,7 @@ function replay.start(info)
         touchControls:setEnabled(false)
     end
     cameraFocus = nil -- the first film frame starts on the ball, not where the camera was
-    replay.view:show({ title = info.title, detail = info.detail })
+    replay.view:show({ title = info.title, detail = info.detail, scorer = info.scorer, assist = info.assist, team = info.team })
     return true
 end
 -- Returns the replay poses to draw this frame, or nil when the live match is being shown.
@@ -2719,6 +2719,7 @@ function replay.update(dt, now)
         local film = replay.state.player
         film:advance(dt)
         film:sample(replay.poses)
+        replay.view:setProgress(film:progress(), film:speed() < 1)
         if stadiumRenderer then
             stadiumRenderer:setZoom(film:zoom())
         end

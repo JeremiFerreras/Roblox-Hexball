@@ -16,7 +16,7 @@ decida qué goles vale la pena mostrar.
 |---|---|
 | `score` | 0–100, entero |
 | `grade` | `epico` (≥75), `bueno` (≥55), `normal` (≥30), `caramelo` |
-| `highlight` | `true` si merece replay (`score ≥ 45`, o ≥ 38 con finta o pared) |
+| `highlight` | `true` si merece replay (`score ≥ 30`, es decir, de grado «normal» para arriba, o ≥ 22 con finta o pared) |
 | `tags` | `jugada_colectiva`, `regate`, `finta`, `pared`, `remate_lejano`, `esquinado`, `bajo_presion`, `entre_defensas`, `desvio`, `autogol`, `regalo`, `porteria_vacia` (`GoalQuality.TagLabels` los traduce) |
 | `factors` | `team`, `skill`, `shot`, `overcame`, `gift` (0–1) |
 | `details` | goleador, asistente, pases, regates, fintas, distancia y velocidad del remate, defensores... |
@@ -46,4 +46,4 @@ Pruebas: `luau tests/luau/run-goal-quality-tests.luau`.
 - Feint: ball at the carrier's feet, ≥60° turn, rival closing in, rival goes on the old way, carrier gains ≥18 units on him.
 - Wall play: same player before and after, ball moving ≥2 before the bounce, a rival near the pass line who ends behind the ball.
 - The goal-line crossing y comes from the recorded path (bank shots).
-- The verdict has `confidence` (0-1); `highlight` requires ≥0.6.
+- The verdict has `confidence` (0-1); `highlight` requires ≥0.5.

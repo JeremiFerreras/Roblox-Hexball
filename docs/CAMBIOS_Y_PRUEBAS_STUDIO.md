@@ -9,6 +9,12 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Repetición de gol más frecuente y mejor presentada
+- Antes solo salía con goles muy buenos (puntaje 45 o más y mucha seguridad): en una partida normal casi nunca. Ahora sale con cualquier gol de grado «normal» para arriba (30 o más; 22 con finta o pared), hasta 8 por partido y con 15 s de separación. Los goles de caramelo, regalados y los autogoles siguen sin repetición.
+- Nueva presentación: bordes oscuros, punto rojo de grabación que parpadea, «Gol de X» (y «Asistencia de Y») arriba con una línea del color del equipo, línea de progreso, marca «Cámara lenta» y un destello al empezar.
+- Simulador: la comprobación de discos solapados ignora la pausa de gol (los discos están congelados), los escenarios `bot_idle` y `bot_zone` solo miden con el balón en juego y `prediction_safety` lee el pronóstico de los demás discos de `visual`, donde ahora está. El `FreeKick2D` tenía los mismos identificadores que `UserCommandConfig` (rompía el build del lugar): ahora son únicos.
+- **Probar en Studio:** prueba 64.
+
 ### 16-dic-2026 — Tiro libre (sin detección de faltas todavía)
 - **/tr** (solo admin): te da un tiro libre donde estás. Necesita el balón en juego (no durante el saque ni las pausas).
 - El balón queda fijo; un rival al azar hace de barrera (nunca el más cercano a su arco) y solo se mueve de lado. Los demás no entran al círculo. El reloj se detiene.
@@ -234,6 +240,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 61 | Dejar que pasen varios gestos tocando el personaje; arrastrarlo (dedo, mouse, stick derecho) | Los brazos y piernas no se separan del cuerpo, los pies pisan el césped y gira | ➖ |
 | 62 | Probar con un avatar con ropa en capas, pelo largo y accesorios grandes | Nada queda flotando ni fuera de la vista | ➖ |
 | 63 | Terminar un partido y abrir el perfil | Cada estadística que cambió muestra su +/- | ➖ |
+| 64 | Jugar un partido normal con bots y marcar varios goles de jugada (no solo remates perfectos) | Salen repeticiones en varios goles, no en todos; barras, nombre del goleador, punto rojo, línea de progreso y «Cámara lenta» se ven bien y no tapan la jugada; Saltar funciona | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

@@ -1414,7 +1414,25 @@ function MatchSession.new(config)
 				table.insert(labels, text)
 			end
 		end
+		local function nameOf(slot)
+			if type(slot) ~= "number" then
+				return nil
+			end
+			if slotBotIds[slot] then
+				return "BOT"
+			end
+			local userId = slotUserIds[slot]
+			local member = userId and participants[userId]
+			return member and member.DisplayName or nil
+		end
+		local details = verdict.details or {}
+		local scorer = nameOf(details.scorerSlot)
+		local assist = nameOf(details.assistSlot)
+		if assist == scorer then
+			assist = nil
+		end
 		publishStadiumEvent("goalReplay", {
+			scorer = scorer, assist = assist,
 			startTick = startTick, goalTick = goalTick, endTick = endTick, holdTicks = hold,
 			grade = verdict.grade, score = verdict.score,
 			title = GRADE_TITLES[verdict.grade] or "Gol destacado", detail = table.concat(labels, " · "),

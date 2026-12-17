@@ -20,8 +20,8 @@ Director.POST_SPEED = 0.9
 Director.KICK_JUMP = 1.5    -- ball speed change in one tick that counts as a kick (a hard kick adds about 5)
 Director.APPROACH_SLOW = 36 -- slow part when the goal came without a final kick (the ball just arrived)
 Director.CAPACITY = 960     -- recorded ticks (16 s)
-Director.MAX_PER_MATCH = 5  -- replays per match: a replay is a treat, not a routine
-Director.MIN_GAP = 1500     -- ticks between two replays (25 s)
+Director.MAX_PER_MATCH = 8  -- replays per match
+Director.MIN_GAP = 900      -- ticks between two replays (15 s)
 Director.EXTRA_HOLD = 15    -- the server keeps the match paused this long after the film ends
 
 -- Which ticks to show for a goal: { startTick, endTick }.
@@ -246,6 +246,22 @@ function Player:tick()
 		end
 	end
 	return plan.lastTick
+end
+
+-- Playback speed right now (1 = normal, below 1 = slow motion).
+function Player:speed()
+	for _, segment in ipairs(self.plan.segments) do
+		if self.time <= segment.endSeconds then
+			return segment.speed
+		end
+	end
+	return 1
+end
+
+-- How much of the film has played, 0 to 1.
+function Player:progress()
+	local duration = self.plan.duration
+	return duration > 0 and math.clamp(self.time / duration, 0, 1) or 1
 end
 
 -- Fills out = { ball = {x,y}, players = { [slot] = {x,y} } } with the poses at the current time.

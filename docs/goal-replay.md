@@ -11,13 +11,16 @@ la repetición exacta de la jugada, como en una película.
 2. **Cliente** (`LabClient`): cada cliente guarda las últimas 16 s de snapshots que ya recibe
    (`ReplayDirector.newRecorder`), así que no viaja ningún dato extra. Al llegar el último tick del tramo copia los
    fotogramas, apaga el HUD (`SimpleSoccerHUD`), quita los controles táctiles y enseña `ReplayView` (dos barras
-   negras arriba y abajo con el rótulo "Repetición · Gol destacado" y las etiquetas de la jugada).
+   negras arriba y abajo, bordes oscuros, el rótulo "Repetición" con un punto rojo que parpadea, «Gol de X» y la
+   asistencia arriba, las etiquetas de la jugada, una línea de progreso y la marca «Cámara lenta» cuando toca).
+   Un destello corto marca el corte a la película.
 3. **Cámara y ritmo** (`ReplayDirector.plan`, `Player:zoom`): velocidad normal en la carrera previa, 0,4× en los
    últimos instantes y 0,7× tras el gol.
    - *Disparo* (hay un golpe al balón en el último 1,5 s): acercamiento brusco en el golpe que se asienta mientras
      el balón vuela a la portería.
    - *Sin disparo* (el balón llega rodando, regate o desvío): acercamiento suave hacia el balón.
-4. Al terminar las barras salen, el HUD vuelve y el partido sigue hacia el saque.
+4. Se muestra una repetición por gol que merezca (`score ≥ 30`), hasta 8 por partido y con 15 s entre una y otra.
+5. Al terminar las barras salen, el HUD vuelve y el partido sigue hacia el saque.
 
 Si el cliente no tiene al menos 2,5 s de carrera grabada (se acaba de unir, por ejemplo) no muestra el replay.
 

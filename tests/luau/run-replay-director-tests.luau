@@ -98,6 +98,11 @@ do
 	check("the film ends on the last frame", math.abs(player:tick() - plan.lastTick) < 1e-6)
 	player:sample(out)
 	check("the last pose is the ball in the net", out.ball.x > 0)
+	check("progress ends at one", player:progress() == 1)
+	local again = Director.newPlayer(frames, plan)
+	check("progress starts at zero and the first stretch is at normal speed", again:progress() == 0 and again:speed() == 1)
+	again:advance(plan.segments[2].startSeconds + 0.05)
+	check("the final stretch is slow motion", again:speed() < 1 and again:progress() > 0 and again:progress() < 1)
 end
 
 -- A goal with no final kick: a push-in instead of a punch
