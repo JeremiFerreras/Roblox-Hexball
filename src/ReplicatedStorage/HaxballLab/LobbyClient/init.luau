@@ -28,6 +28,11 @@ function Client.new(deps)
 		lastAuthorityAt = 0,
 		nextReadyAt = 0,
 		enteredAt = 0,
+		-- Server answers still on their way. They survive _resetNet on purpose: a visit can end and a new one begin
+		-- (intermission room -> menu lobby) before the server has answered the old one, and the replies come in order
+		-- (entered, left, entered). Without counting, the stale 'left' would throw the new visit out.
+		enterPending = 0, -- 'enter' requests not answered yet (entered / busy / full)
+		staleLefts = 0, -- 'left' replies still owed for leaves we sent ourselves
 		-- Callbacks the UI can set: onChanged(active), onFull(), onBusy(), onFailed(reason), onBeltLevel(level).
 		onChanged = nil,
 		onFull = nil,
@@ -90,15 +95,22 @@ function Client:enter()
 	self:_resetNet()
 	self.entering = true
 	self.enteredAt = self.clock()
+	self.enterPending += 1
 	self.deps.remotes.control:FireServer("enter")
 	return true
+end
+
+-- Every leave we send is answered by one 'left' that must not end a later visit.
+function Client:_sendLeave()
+	self.staleLefts += 1
+	self.deps.remotes.control:FireServer("leave")
 end
 
 function Client:leave()
 	if not (self.active or self.entering) then
 		return
 	end
-	self.deps.remotes.control:FireServer("leave")
+	self:_sendLeave()
 	self:_finish()
 end
 
@@ -158,10 +170,25 @@ function Client:_accept(s)
 end
 
 function Client:handleControl(kind, value, extra)
+	if kind == "entered" or kind == "busy" or kind == "full" then
+		if self.enterPending > 0 then
+			self.enterPending -= 1
+		end
+		if self.enterPending > 0 then
+			-- Answer to an earlier visit; a newer 'enter' is still waiting for its own answer.
+			return
+		end
+		if kind == "entered" then
+			self.staleLefts = 0 -- every older leave was answered before this reply (the server answers in order)
+		end
+	elseif kind == "left" and self.staleLefts > 0 then
+		self.staleLefts -= 1
+		return
+	end
 	if kind == "entered" then
 		if not self.entering then
 			-- We gave up (or left) before the answer arrived: undo it on the server.
-			self.deps.remotes.control:FireServer("leave")
+			self:_sendLeave()
 			return
 		end
 		self.entering, self.active = false, true
@@ -288,7 +315,8 @@ end
 function Client:update(dt, move, kick)
 	local now = self.clock()
 	if self.entering and now - self.enteredAt > ENTER_TIMEOUT then
-		self.deps.remotes.control:FireServer("leave")
+		self.enterPending, self.staleLefts = 0, 0 -- give up on every answer still owed
+		self:_sendLeave()
 		self:_finish()
 		self:_notify("onFailed", "timeout")
 		return false

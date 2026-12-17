@@ -208,6 +208,32 @@ local leavesBefore = count(log, "control", "leave")
 client:handleControl("entered", 2)
 check("a late 'entered' after giving up is undone on the server", count(log, "control", "leave") == leavesBefore + 1 and not client.active)
 
+-- Intermission room -> menu lobby: enter, leave, enter again before the server answered. It replies in order
+-- (entered, left, entered) and the stale 'left' must not throw the new visit out.
+do
+	client:leave()
+	local leaves = count(log, "control", "leave")
+	client:enter()
+	client:handleControl("left")
+	check("a 'left' owed to our own earlier leave does not end the new visit", client.entering and not client.active)
+	client:handleControl("entered", 4)
+	check("the new visit then becomes active and is not undone", client.active and count(log, "control", "leave") == leaves)
+	client:leave()
+
+	-- Same, but the first enter had not been answered yet when we left.
+	local before = count(log, "control", "leave")
+	client:enter()
+	client:leave()
+	client:enter()
+	client:handleControl("entered", 4)
+	check("the answer to the abandoned visit is skipped", not client.active and client.entering)
+	client:handleControl("left")
+	client:handleControl("entered", 5)
+	check("only the last visit's answer opens the room", client.active and client.slot == 5 and count(log, "control", "leave") == before + 1)
+	client:handleControl("left")
+	check("a real eviction afterwards still ends the visit", not client:isInside())
+end
+
 -- The old team-plate event is gone: nothing reaches the UI and nothing breaks.
 client:enter()
 client:handleControl("entered", 1)
