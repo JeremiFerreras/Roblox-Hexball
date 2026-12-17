@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Carga fiable del avatar 3D del perfil
+- El servidor valida el rig R15/R6 y reintenta hasta 3 veces si el servicio de avatares falla o devuelve un modelo incompleto.
+- El cliente espera la marca de publicación y la replicación de todas las piezas y articulaciones antes de clonar; reintenta al llegar descendientes, con comprobación agrupada.
+- El retrato 2D permanece hasta que el modelo 3D está realmente montado. Cerrar el perfil cancela las esperas y conexiones pendientes.
+- El solver solo acepta cadenas de articulaciones conectadas desde HumanoidRootPart; ya no puede mostrar un avatar parcialmente replicado.
+- **Probar en Studio:** prueba 67. El simulador no representa el render 3D ni la replicación real.
+
 ### 17-dic-2026 — Mapas rehechos y primeras partidas más rápidas
 - Actividad y goles juntos, en el estilo del perfil, con reparto Defensa / Medio / Ataque. Los goles son puntos.
 - Las primeras 8 partidas suben hasta 3 veces más (baja poco a poco hasta el ritmo normal).
@@ -256,6 +263,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 64 | Jugar un partido normal con bots y marcar varios goles de jugada (no solo remates perfectos) | Salen repeticiones en varios goles, no en todos; barras, nombre del goleador, punto rojo, línea de progreso y «Cámara lenta» se ven bien y no tapan la jugada; Saltar funciona | ➖ |
 | 65 | Abrir el perfil tras un partido; pasar el cursor y tocar categorías; probar en teléfono | El hexágono se abre y se deforma, la categoría crece sin cortarse y las demás se apagan | ➖ |
 | 66 | Cuenta nueva: jugar 3 partidas y abrir Perfil y Mapas | Subidas grandes al inicio; los dos mapas se animan al abrir la pestaña | ➖ |
+| 67 | Tras entrar al servidor, abrir PERFIL por primera vez y no cerrarlo ni reabrirlo; repetir con dos clientes en Studio | El retrato 2D permanece mientras replica el avatar; el 3D aparece solo al completar el rig, sin tener que cerrar y abrir de nuevo; cerrar mientras carga y reabrir no muestra un avatar viejo | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
