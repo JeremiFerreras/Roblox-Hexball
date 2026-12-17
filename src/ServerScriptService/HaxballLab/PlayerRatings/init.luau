@@ -89,6 +89,10 @@ PlayerRatings.Tuning = {
 	HeadroomExponent = 1.5,
 	HeadroomFloor = 0.04,
 	DropFloor = 0.35,
+	-- Primeras partidas: las subidas se multiplican para colocar rápido al jugador. Empieza en PlacementBoost
+	-- y baja en partes iguales hasta 1 al llegar a PlacementMatches, donde ya se avanza al ritmo normal.
+	PlacementMatches = 8,
+	PlacementBoost = 3,
 	-- Ratio sub-stats: `neutral` changes nothing, `perfect` earns the full +6; `min` = attempts needed to count.
 	Pace = { neutral = 0.22, perfect = 0.45 },
 	Stamina = { neutral = 0.5, perfect = 0.85 },
@@ -280,6 +284,13 @@ function PlayerRatings.headroom(rating)
 	return math.max(tuning.HeadroomFloor, (1 - t) ^ tuning.HeadroomExponent)
 end
 
+-- Multiplicador de subida según las partidas ya contadas.
+function PlayerRatings.placement(matches)
+	local tuning = PlayerRatings.Tuning
+	local left = clamp(1 - number(matches) / tuning.PlacementMatches, 0, 1)
+	return 1 + (tuning.PlacementBoost - 1) * left
+end
+
 -- Gain multiplier of a play style on a sub-stat.
 function PlayerRatings.styleBonus(styleId, sub)
 	local bonuses = type(styleId) == "string" and PlayerRatings.StyleBonus[styleId]
@@ -310,14 +321,16 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 
 	local weight = clamp(activeSeconds / tuning.FullActiveSeconds, 0, 1)
 	local performance = PlayerRatings.performance(inputs)
+	local placement = PlayerRatings.placement(current.matches)
 	for _, sub in ipairs(PlayerRatings.SubList) do
 		local score = performance[sub] or 0
 		local change
 		if score >= 0 then
 			change = math.min(
-				PlayerRatings.MaxGain,
+				PlayerRatings.MaxGain * placement,
 				score * PlayerRatings.MaxGain * PlayerRatings.headroom(current.subs[sub]) * PlayerRatings.styleBonus(styleId, sub)
 					* clamp(type(inputs.gainScale) == "number" and inputs.gainScale or 1, 0, 1)
+					* placement
 			)
 		else
 			change = score * PlayerRatings.MaxDrop
