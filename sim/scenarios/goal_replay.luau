@@ -6,7 +6,7 @@ function Scenario.options(bundle)
 	local key = "ServerScriptService/HaxballLab/MatchGoalQuality/init.luau"
 	local source = assert(bundle.sources[key], "MatchGoalQuality source not found")
 	local replaced
-	source, replaced = string.gsub(source, "GoalQuality.HighlightScore = 45", "GoalQuality.HighlightScore = 0")
+	source, replaced = string.gsub(source, "GoalQuality.HighlightScore = 30", "GoalQuality.HighlightScore = 0")
 	assert(replaced == 1, "goal_replay: HighlightScore not found; update the scenario")
 	bundle.sources[key] = source
 	return {}
@@ -42,10 +42,16 @@ function Scenario.run(sim)
 
 	sim:check("replay: a goal is scored", sim:waitUntil(120, function() return goalAt ~= nil end))
 	local replayGui = nil
-	local seen = sim:waitUntil(8, function()
+	-- Poll in small steps: the film is a few seconds long and the checks below look at its first moments.
+	local seen = false
+	for _ = 1, 160 do
 		replayGui = sim:findGui(watcher, "SimpleSoccerReplay")
-		return replayGui ~= nil and replayGui.Enabled
-	end)
+		if replayGui ~= nil and replayGui.Enabled then
+			seen = true
+			break
+		end
+		sim:run(0.05)
+	end
 	sim:check("replay: the film starts after the goal", seen)
 	if not seen then
 		return
@@ -59,9 +65,22 @@ function Scenario.run(sim)
 		and bottom.Position.Y.Scale > 0.8)
 	local tag = bottom and bottom:FindFirstChild("ReplayTag")
 	sim:check("replay: it says what it is", tag ~= nil and string.find(tag.Text, "Repetici", 1, true) ~= nil)
+	local scorer = top and top:FindFirstChild("Scorer")
+	sim:check("replay: it names the scorer", scorer ~= nil and string.find(scorer.Text, "Gol", 1, true) == 1, scorer and scorer.Text)
+	sim:check("replay: a recording mark, progress line and slow-motion badge exist",
+		replayGui:FindFirstChild("RecDot", true) ~= nil and replayGui:FindFirstChild("Progress", true) ~= nil
+		and replayGui:FindFirstChild("SlowBadge", true) ~= nil)
 	sim:screenshot(watcher, "01-replay-bars")
-	sim:run(0.2)
+	local progress = replayGui:FindFirstChild("Progress", true)
+	sim:check("replay: the progress line advances", progress ~= nil and progress.Size.X.Scale > 0 and progress.Size.X.Scale < 1,
+		progress and tostring(progress.Size.X.Scale))
 	sim:screenshot(watcher, "02-replay-later")
+	local sawSlow = sim:waitUntil(12, function()
+		local badge = replayGui:FindFirstChild("SlowBadge", true)
+		return badge ~= nil and badge.Visible
+	end)
+	sim:check("replay: the slow-motion badge shows near the goal", sawSlow)
+	sim:screenshot(watcher, "03-replay-slow")
 	local ended = sim:waitUntil(20, function() return replayGui.Enabled == false end)
 	sim:check("replay: it ends and the bars leave", ended)
 	hud = sim:findGui(watcher, "SimpleSoccerHUD")

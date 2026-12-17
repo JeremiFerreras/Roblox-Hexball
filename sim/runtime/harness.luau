@@ -199,12 +199,26 @@ function Harness:hook(world, name, module)
 		module.advance = function(prediction, targetTick, mask)
 			local before = prediction.world and prediction.world.tick or 0
 			local started = os.clock()
-			local actor, ball, remotePoses = advance(prediction, targetTick, mask)
+			local actor, ball = advance(prediction, targetTick, mask)
 			local pred = world.pred
 			if prediction.tickOffset ~= nil then
 				pred.costs[#pred.costs + 1] = (os.clock() - started) * 1e6
 				pred.ticks[#pred.ticks + 1] = prediction.world and (prediction.world.tick - before) or 0
 			end
+			if actor and prediction.tickOffset ~= nil then
+				local state = world.state
+				pred.last = { tick = targetTick, round = state and state.round, slot = prediction.slot,
+					x = actor.x, y = actor.y }
+			else
+				pred.last = nil
+			end
+			return actor, ball
+		end
+		-- The forecast of every other disc comes out of `visual` (the fourth value), not out of `advance`.
+		local visual = module.visual
+		module.visual = function(prediction, ...)
+			local actor, ball, blend, remotePoses = visual(prediction, ...)
+			local pred = world.pred
 			if actor and remotePoses then
 				local remoteCount, invalid = 0, false
 				for slot, pose in pairs(remotePoses) do
@@ -218,14 +232,7 @@ function Harness:hook(world, name, module)
 				pred.remoteSlots = math.max(pred.remoteSlots or 0, remoteCount)
 				pred.invalidRemoteFrames = (pred.invalidRemoteFrames or 0) + (invalid and 1 or 0)
 			end
-			if actor and prediction.tickOffset ~= nil then
-				local state = world.state
-				pred.last = { tick = targetTick, round = state and state.round, slot = prediction.slot,
-					x = actor.x, y = actor.y }
-			else
-				pred.last = nil
-			end
-			return actor, ball, remotePoses
+			return actor, ball, blend, remotePoses
 		end
 		local restore = module.restore
 		module.restore = function(prediction, ...)
@@ -271,8 +278,10 @@ function Harness:observeStep(match, result)
 			end
 		end
 	end
-	-- Active players never end a tick deeply inside each other.
-	for i = 1, #state.players do
+	-- Active players never end a tick deeply inside each other. In a goal pause the discs are frozen (and the
+	-- pause can be extended for a replay): nothing is simulated, and the round resets to the spawn points after it.
+	local frozen = self.match and self.match.match and self.match.match.phase == "goalPause"
+	for i = 1, frozen and 0 or #state.players do
 		local a = state.players[i]
 		if a.enabled ~= false then
 			for j = i + 1, #state.players do

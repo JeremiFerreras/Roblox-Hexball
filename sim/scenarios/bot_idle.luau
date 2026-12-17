@@ -31,7 +31,8 @@ function Scenario.run(sim)
 	human.script = function(harness, client)
 		frames += 1
 		harness:keyboardDrive(client, 0, 0, false) -- the human only holds a seat
-		if frames % 6 ~= 0 then
+		-- Only with the ball in play: the discs are frozen in a goal pause (longer when a replay is shown).
+		if frames % 6 ~= 0 or harness.match.match.phase ~= "playing" then
 			return
 		end
 		local state = harness.match.state

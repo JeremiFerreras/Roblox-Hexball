@@ -61,6 +61,8 @@ def cell(text):
 
 
 def number(value):
+    if value is None:
+        return "n/a"
     if isinstance(value, float) and not value.is_integer():
         return "%.3f" % value if abs(value) < 10 else "%.1f" % value
     return "%d" % value

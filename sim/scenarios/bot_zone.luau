@@ -25,7 +25,8 @@ function Scenario.run(sim)
 			end
 			lastBall = { x = ball.x, y = ball.y }
 		end
-		if frames % 6 ~= 0 or not ball then return end
+		-- Only with the ball in play: the discs are frozen in a goal pause (longer when a replay is shown).
+		if frames % 6 ~= 0 or not ball or harness.match.match.phase ~= "playing" then return end
 		for slot, disc in ipairs(state.players) do
 			if disc.ownerUserId ~= nil and disc.isBot then
 				local speed = math.sqrt((disc.vx or 0) ^ 2 + (disc.vy or 0) ^ 2)
