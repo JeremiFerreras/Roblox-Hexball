@@ -94,14 +94,70 @@ V3 = define("Vector3", {}, {
 })
 Types.Vector3 = { new = vector3, zero = vector3(0, 0, 0) }
 
--- Only what the game uses to aim its camera.
-local CF = define("CFrame", {})
+-- Position and a 3x3 rotation (row major), with the arithmetic the game uses on it.
+local CF
+local function cframe(x, y, z, r)
+	return make(CF, { x = x, y = y, z = z, r = r or { 1, 0, 0, 0, 1, 0, 0, 0, 1 } })
+end
+local function times(a, b)
+	local out = {}
+	for row = 0, 2 do
+		for column = 1, 3 do
+			out[row * 3 + column] = a[row * 3 + 1] * b[column] + a[row * 3 + 2] * b[column + 3] + a[row * 3 + 3] * b[column + 6]
+		end
+	end
+	return out
+end
+local function apply(r, x, y, z)
+	return r[1] * x + r[2] * y + r[3] * z, r[4] * x + r[5] * y + r[6] * z, r[7] * x + r[8] * y + r[9] * z
+end
+local cfMethods = {}
+function cfMethods:Inverse()
+	local r = self.r
+	local t = { r[1], r[4], r[7], r[2], r[5], r[8], r[3], r[6], r[9] }
+	local x, y, z = apply(t, -self.x, -self.y, -self.z)
+	return cframe(x, y, z, t)
+end
+CF = define("CFrame", cfMethods, {
+	__index = function(self, key)
+		if key == "Position" then
+			return vector3(self.x, self.y, self.z)
+		elseif key == "LookVector" then
+			local r = self.r
+			return vector3(-r[3], -r[6], -r[9])
+		elseif cfMethods[key] then
+			return cfMethods[key]
+		end
+		error(tostring(key) .. " is not a valid member of CFrame", 2)
+	end,
+	__mul = function(a, b)
+		local x, y, z = apply(a.r, b.x, b.y, b.z)
+		return cframe(a.x + x, a.y + y, a.z + z, times(a.r, b.r))
+	end,
+})
 Types.CFrame = {
+	new = function(x, y, z)
+		return cframe(x or 0, y or 0, z or 0)
+	end,
+	Angles = function(rx, ry, rz)
+		local cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
+		local rotation = times(times({ 1, 0, 0, 0, cx, -sx, 0, sx, cx }, { cy, 0, sy, 0, 1, 0, -sy, 0, cy }),
+			{ cz, -sz, 0, sz, cz, 0, 0, 0, 1 })
+		return cframe(0, 0, 0, rotation)
+	end,
 	lookAt = function(eye, target)
 		local look = target - eye
 		local length = look.Magnitude
 		assert(length > 0, "CFrame.lookAt: the eye is on the target")
-		return make(CF, { Position = eye, LookVector = vector3(look.X / length, look.Y / length, look.Z / length) })
+		local lx, ly, lz = look.X / length, look.Y / length, look.Z / length
+		local rx, rz = -lz, lx
+		local across = math.sqrt(rx * rx + rz * rz)
+		if across < 1e-6 then
+			rx, rz, across = 1, 0, 1
+		end
+		rx, rz = rx / across, rz / across
+		local ux, uy, uz = -rz * ly, rz * lx - rx * lz, rx * ly
+		return cframe(eye.X, eye.Y, eye.Z, { rx, ux, -lx, 0, uy, -ly, rz, uz, -lz })
 	end,
 }
 

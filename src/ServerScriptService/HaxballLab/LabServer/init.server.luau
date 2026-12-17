@@ -759,10 +759,15 @@ do
             end
         end,
     })
+    local avatars = require(script.Parent:WaitForChild("ProfileAvatars"))
     remote.OnServerEvent:Connect(function(player, action, targetId)
+        if action == "get" and type(targetId) == "number" and findPlayer(targetId) then
+            task.spawn(avatars.ensure, targetId)
+        end
         profileService:handle(player.UserId, action, targetId)
     end)
     Players.PlayerRemoving:Connect(function(player)
+        avatars.release(player.UserId)
         task.spawn(function()
             profileService:release(player.UserId)
         end)

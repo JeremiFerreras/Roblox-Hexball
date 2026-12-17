@@ -225,11 +225,15 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 ### 3.9 Perfil de jugador
 | # | Prueba | Resultado esperado | Estado |
 |---|---|---|---|
-| 55 | Pulsar PERFIL en PC, celular horizontal y con mando | Se abre el perfil propio, el lobby se ve detrás; X, fuera de la ventana y B lo cierran | ➖ |
+| 55 | Pulsar PERFIL en PC, celular horizontal y con mando | Se abre el perfil propio a pantalla completa; X y B lo cierran | ➖ |
 | 56 | Con 2 clientes, tocar dos veces el disco del otro (con el joystick activo en celular) | Primer toque: contorno y aviso; segundo: su perfil; el joystick no estorba | ➖ |
 | 57 | Dar «Me gusta», salir y volver (juego publicado) | Sigue marcado y el dueño ve el total | ➖ |
 | 58 | Terminar un partido con un gol (juego publicado) y revisar el perfil | País correcto, estadísticas actualizadas, mapa de actividad y marca del gol | ➖ |
 | 59 | Con bots (`/v4`), balón en juego, escribir `/tr` lejos y cerca del arco; cobrar, y en otro dejar pasar 5 s | Aparece el círculo y la barrera; nadie más entra; el tiro lejano sale más fuerte; a los 5 s el juego sigue | ➖ |
+| 60 | Abrir PERFIL en el juego publicado (PC y celular horizontal) | Pantalla completa; aparece tu avatar en 3D con su ropa y accesorios; hace un gesto | ➖ |
+| 61 | Dejar que pasen varios gestos tocando el personaje; arrastrarlo (dedo, mouse, stick derecho) | Los brazos y piernas no se separan del cuerpo, los pies pisan el césped y gira | ➖ |
+| 62 | Probar con un avatar con ropa en capas, pelo largo y accesorios grandes | Nada queda flotando ni fuera de la vista | ➖ |
+| 63 | Terminar un partido y abrir el perfil | Cada estadística que cambió muestra su +/- | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

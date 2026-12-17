@@ -592,6 +592,12 @@ function Services.install(system, types, enum, scheduler, layout)
 			end
 			return out
 		end,
+		-- A plain R15 rig (with one hat), enough for code that poses an avatar; it looks like nobody.
+		CreateHumanoidModelFromUserIdAsync = function(self, userId)
+			local world = record(self).world
+			assert(world.kind == "server", "CreateHumanoidModelFromUserIdAsync is server only")
+			return Services.buildAvatar(system, types, world)
+		end,
 		GetPlayerByUserId = function(self, userId)
 			for _, child in ipairs(record(self).children) do
 				if record(child).class == "Player" and child.UserId == userId then
@@ -670,6 +676,54 @@ function Services.install(system, types, enum, scheduler, layout)
 
 	api.stepTweens, api.stepSounds, api.stepGeometry = stepTweens, stepSounds, stepGeometry
 	return api
+end
+
+-- Part name, size, parent part and where the joint sits on the parent and on the child.
+local R15 = {
+	{ "LowerTorso", { 2, 0.4, 1 }, "HumanoidRootPart", "Root", { 0, -1, 0 }, { 0, -0.2, 0 } },
+	{ "UpperTorso", { 2, 1.6, 1 }, "LowerTorso", "Waist", { 0, 0.2, 0 }, { 0, -0.8, 0 } },
+	{ "Head", { 1.2, 1.2, 1.2 }, "UpperTorso", "Neck", { 0, 0.8, 0 }, { 0, -0.6, 0 } },
+}
+for _, side in ipairs({ { "Right", 1 }, { "Left", -1 } }) do
+	local name, x = side[1], side[2]
+	table.insert(R15, { name .. "UpperArm", { 1, 1.17, 1 }, "UpperTorso", name .. "Shoulder", { x, 0.56, 0 }, { -x * 0.5, 0.39, 0 } })
+	table.insert(R15, { name .. "LowerArm", { 1, 1.05, 1 }, name .. "UpperArm", name .. "Elbow", { 0, -0.33, 0 }, { 0, 0.26, 0 } })
+	table.insert(R15, { name .. "Hand", { 1, 0.3, 1 }, name .. "LowerArm", name .. "Wrist", { 0, -0.5, 0 }, { 0, 0.12, 0 } })
+	table.insert(R15, { name .. "UpperLeg", { 1, 1.22, 1 }, "LowerTorso", name .. "Hip", { x * 0.5, -0.2, 0 }, { 0, 0.42, 0 } })
+	table.insert(R15, { name .. "LowerLeg", { 1, 1.19, 1 }, name .. "UpperLeg", name .. "Knee", { 0, -0.4, 0 }, { 0, 0.38, 0 } })
+	table.insert(R15, { name .. "Foot", { 1, 0.3, 1 }, name .. "LowerLeg", name .. "Ankle", { 0, -0.55, 0 }, { 0, 0.1, 0 } })
+end
+
+function Services.buildAvatar(system, types, world)
+	local model = system.create(world, "Model", "Avatar")
+	local parts = {}
+	local function part(name, size)
+		local item = system.create(world, name == "HumanoidRootPart" and "Part" or "MeshPart", name)
+		item.Size = types.Vector3.new(size[1], size[2], size[3])
+		item.Parent = model
+		parts[name] = item
+		return item
+	end
+	part("HumanoidRootPart", { 2, 2, 1 })
+	for _, entry in ipairs(R15) do
+		local child = part(entry[1], entry[2])
+		local joint = system.create(world, "Motor6D", entry[4])
+		joint.Part0, joint.Part1 = parts[entry[3]], child
+		joint.C0 = types.CFrame.new(table.unpack(entry[5]))
+		joint.C1 = types.CFrame.new(table.unpack(entry[6]))
+		joint.Parent = child
+	end
+	-- An accessory held by a shared attachment, as on a model that was never in the world.
+	local hat = system.create(world, "Part", "Handle")
+	hat.Size = types.Vector3.new(1.3, 0.35, 1.3)
+	local own = system.create(world, "Attachment", "HatAttachment")
+	own.CFrame = types.CFrame.new(0, -0.15, 0)
+	own.Parent = hat
+	local seat = system.create(world, "Attachment", "HatAttachment")
+	seat.CFrame = types.CFrame.new(0, 0.6, 0)
+	seat.Parent = parts.Head
+	hat.Parent = model
+	return model
 end
 
 return Services

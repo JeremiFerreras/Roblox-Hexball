@@ -30,12 +30,13 @@ function ProfileService:build(requesterId, targetId)
 	end
 	local ratings = options.keeper:get(targetId)
 	local stats = {}
+	local last = ratings.last or { stats = {}, subs = {} }
 	for _, stat in ipairs(options.ratings.Stats) do
 		local subs = {}
 		for _, sub in ipairs(options.ratings.Subs[stat]) do
-			table.insert(subs, { label = options.ratings.SubLabels[sub], value = ratings.subs[sub] })
+			table.insert(subs, { label = options.ratings.SubLabels[sub], value = ratings.subs[sub], change = last.subs[sub] })
 		end
-		table.insert(stats, { label = options.ratings.Labels[stat], value = ratings.stats[stat], subs = subs })
+		table.insert(stats, { label = options.ratings.Labels[stat], value = ratings.stats[stat], change = last.stats[stat], subs = subs })
 	end
 	local activity = options.activity:load(targetId) or options.data.new()
 	local own = requesterId == targetId

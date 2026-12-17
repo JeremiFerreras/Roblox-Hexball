@@ -50,11 +50,48 @@ function Scenario.run(sim)
 		texts(gui, "DisplayName") == "Ana" and texts(gui, "UserName") == "@Ana" and texts(gui, "Country") == "República Dominicana",
 		texts(gui, "DisplayName") .. " / " .. texts(gui, "Country"))
 	sim:check("ui: the owner sees the like total", texts(gui, "LikeButton") == "0 ME GUSTA", texts(gui, "LikeButton"))
-	sim:check("ui: the hexagon is drawn", gui:FindFirstChild("Hexagon", true) ~= nil)
+	local function visible(name)
+		local item = gui:FindFirstChild(name, true)
+		while item and item ~= gui do
+			if not item.Visible then
+				return false
+			end
+			item = item.Parent
+		end
+		return item ~= nil
+	end
+	sim:check("ui: the picture stands in while there is no 3D avatar", visible("Portrait"))
 	sim:screenshot(ana, "02-perfil-propio")
+
+	-- The avatar arrives: it goes on stage and makes a gesture.
+	sim:publishAvatar(ana, ana.userId)
+	sim:run(0.5)
+	local stage = gui:FindFirstChild("AvatarStage", true)
+	local avatar = stage and stage:FindFirstChild("Avatar", true)
+	sim:check("3d: the avatar is on stage", avatar ~= nil and not visible("Portrait"))
+	if not avatar then
+		return
+	end
+	local first = stage:GetAttribute("Gesture")
+	sim:check("3d: it opens with a gesture", first ~= nil, tostring(first))
+	local foot, head, hat = avatar:FindFirstChild("LeftFoot"), avatar:FindFirstChild("Head"), avatar:FindFirstChild("Handle")
+	sim:run(6)
+	sim:check("3d: the gesture ends", stage:GetAttribute("Gesture") == nil)
+	sim:check("3d: it stands on the grass", math.abs(foot.CFrame.Position.Y - foot.Size.Y / 2) < 0.1, tostring(foot.CFrame.Position))
+	local apart = hat.CFrame.Position - head.CFrame.Position
+	sim:check("3d: the hat stays on the head", apart.Magnitude > 0.6 and apart.Magnitude < 0.9, tostring(apart.Magnitude))
+	sim:check("3d: a tap asks for another gesture", sim:tap(ana, "StageDrag"))
+	sim:run(0.3)
+	local second = stage:GetAttribute("Gesture")
+	sim:check("3d: a different one", second ~= nil and second ~= first, tostring(second))
+	sim:check("ui: the maps tab opens", sim:tap(ana, "MapsTab"))
+	sim:run(0.8)
+	sim:check("ui: the hexagon is drawn", visible("Hexagon"))
+	sim:screenshot(ana, "02b-mapas")
 	sim:tap(ana, "CloseButton")
 	sim:run(0.5)
 	sim:check("ui: it closes", gui.Enabled == false)
+	sim:check("3d: closing removes the stage", gui:FindFirstChild("AvatarStage", true) == nil)
 
 	-- Beto's disc: one tap highlights, the second opens.
 	local view = sim:findGui(ana, "LobbyRoomView")
@@ -82,6 +119,8 @@ function Scenario.run(sim)
 	sim:tap(ana, "LikeButton")
 	sim:run(1)
 	sim:check("ui: the like is taken", texts(gui, "LikeButton") == "TE GUSTA", texts(gui, "LikeButton"))
+	sim:tap(ana, "MapsTab")
+	sim:run(0.5)
 	sim:tap(ana, "GoalTab")
 	sim:run(0.3)
 	sim:check("ui: the goal map can be chosen", texts(gui, "MapNote") == "Todavía sin goles.", texts(gui, "MapNote"))
@@ -156,6 +195,16 @@ function Scenario.run(sim)
 	sim:check("data: the match was rated", texts(gui, "TotalMatches") == "1", texts(gui, "TotalMatches"))
 	sim:check("data: the totals show goals and assists", texts(gui, "TotalGoals") ~= "" and texts(gui, "TotalAssists") ~= "",
 		texts(gui, "TotalGoals") .. "/" .. texts(gui, "TotalAssists"))
+	local changes = 0
+	for _, item in ipairs(gui:GetDescendants()) do
+		if (item.Name == "Change" or item.Name == "SubChange") and item.Text ~= "" then
+			changes += 1
+		end
+	end
+	sim:check("data: the last match's changes are shown", changes > 0, tostring(changes))
+	sim:screenshot(ana, "07a-atributos-tras-partido")
+	sim:tap(ana, "MapsTab")
+	sim:run(0.5)
 	local cells = count(gui, "Zone")
 	sim:check("data: the activity map has zones", cells > 0, tostring(cells))
 	sim:screenshot(ana, "07-perfil-tras-partido")

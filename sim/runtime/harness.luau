@@ -379,6 +379,20 @@ function Harness:start()
 	self:run(0.25)
 end
 
+-- Instances the server creates at run time are not replicated by the simulator, so a scenario puts a copy of a
+-- built avatar where the client would receive it.
+function Harness:publishAvatar(client, userId)
+	local storage = client.service("ReplicatedStorage")
+	local folder = storage:FindFirstChild("ProfileAvatars")
+	if not folder then
+		folder = self.system.create(client, "Folder", "ProfileAvatars")
+		folder.Parent = storage
+	end
+	local model = Services.buildAvatar(self.system, Types, client)
+	model.Name = tostring(userId)
+	model.Parent = folder
+end
+
 -- Players -----------------------------------------------------------------------
 function Harness:addPlayer(name, config)
 	config = config or {}

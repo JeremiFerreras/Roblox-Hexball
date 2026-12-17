@@ -132,4 +132,34 @@ service:applyMatch({ [1] = { heat = { [3] = 4 }, goals = { [5] = 1 } }, [-7] = {
 local after = ask(2, "get", 1)[3]
 check("a finished match shows on the maps", after.heat[3] == 4 and after.goals[5] == 1)
 
+-- What the last match changed is saved with the ratings and reaches the profile.
+local played90 = PlayerRatings.apply(PlayerRatings.new(), { activeSeconds = 600, activityRatio = 1, movingSeconds = 600 }, nil)
+check("a counted match keeps what it changed", played90.last.subs.pace > 0 and played90.last.stats.mobility > 0)
+local reloaded = PlayerRatings.sanitize(played90)
+check("and it survives saving", reloaded.last.subs.pace == played90.last.subs.pace)
+local skipped = PlayerRatings.apply(played90, { activeSeconds = 1 }, nil)
+check("a match that does not count leaves the last changes", skipped.last.subs.pace == played90.last.subs.pace)
+check("old saves have no changes", PlayerRatings.sanitize({ stats = {} }).last == nil)
+
+local Poses = require("../../src/ReplicatedStorage/HaxballLab/AvatarPoses")
+check("there are several gestures", #Poses.Gestures >= 4)
+for index, gesture in ipairs(Poses.Gestures) do
+	local start, finish = Poses.gesture(index, 0), Poses.gesture(index, Poses.duration(index))
+	local ordered = true
+	for key = 2, #gesture.keys do
+		ordered = ordered and gesture.keys[key][1] > gesture.keys[key - 1][1]
+	end
+	check(gesture.name .. " starts and ends standing with the ball at rest", ordered and start.lift == 0 and finish.lift == 0
+		and finish.yaw % 360 == 0 and finish.joints.RightHip[1] == 0 and finish.ball[1] == Poses.BallRest[1]
+		and finish.ball[2] == Poses.BallRest[2])
+end
+local repeats = false
+for previous = 1, #Poses.Gestures do
+	for step = 0, 99 do
+		local picked = Poses.pick(previous, step / 100)
+		repeats = repeats or picked == previous or picked < 1 or picked > #Poses.Gestures
+	end
+end
+check("the next gesture is never the same one", not repeats)
+
 print(string.format("%d profile checks passed", passed))

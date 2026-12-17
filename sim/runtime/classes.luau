@@ -97,7 +97,7 @@ function Classes.build(types, enum)
 	class("Model", "Instance", { ModelStreamingMode = enum.ModelStreamingMode.Default })
 	class("BasePart", "Instance", {
 		Anchored = false, CanCollide = true, CanTouch = true, CanQuery = true, CastShadow = true,
-		Position = types.Vector3.new(0, 0, 0), Size = types.Vector3.new(4, 1, 2),
+		CFrame = types.CFrame.new(), Position = types.Vector3.new(0, 0, 0), Size = types.Vector3.new(4, 1, 2),
 		Orientation = types.Vector3.new(0, 0, 0),
 		Color = Color3.fromRGB(163, 162, 165), Transparency = 0,
 		Material = enum.Material.Plastic, TopSurface = enum.SurfaceType.Smooth,
@@ -105,6 +105,13 @@ function Classes.build(types, enum)
 		AssemblyAngularVelocity = types.Vector3.new(0, 0, 0),
 	})
 	class("Part", "BasePart", { Shape = enum.PartType.Block })
+	class("MeshPart", "BasePart")
+	class("Attachment", "Instance", { CFrame = types.CFrame.new() })
+	class("Motor6D", "Instance", { Part0 = NONE, Part1 = NONE, C0 = types.CFrame.new(), C1 = types.CFrame.new() })
+	class("Weld", "Instance", { Part0 = NONE, Part1 = NONE, C0 = types.CFrame.new(), C1 = types.CFrame.new() })
+	class("AnimationConstraint", "Instance", { Attachment0 = NONE, Attachment1 = NONE })
+	class("RigidConstraint", "Instance", { Attachment0 = NONE, Attachment1 = NONE })
+	class("WorldModel", "Model")
 	class("ProximityPrompt", "Instance", {
 		ActionText = "", ObjectText = "", HoldDuration = 0, MaxActivationDistance = 10,
 		RequiresLineOfSight = true, Enabled = true,
@@ -136,6 +143,10 @@ function Classes.build(types, enum)
 	}, { "InputBegan", "InputChanged", "InputEnded", "MouseEnter", "MouseLeave", "MouseMoved",
 		"SelectionGained", "SelectionLost" })
 	class("Frame", "GuiObject")
+	class("ViewportFrame", "GuiObject", {
+		CurrentCamera = NONE, Ambient = Color3.fromRGB(200, 200, 200), LightColor = Color3.fromRGB(140, 140, 140),
+		LightDirection = types.Vector3.new(-1, -1, -1), ImageColor3 = Color3.new(1, 1, 1), ImageTransparency = 0,
+	})
 	class("CanvasGroup", "GuiObject", { GroupTransparency = 0, GroupColor3 = Color3.new(1, 1, 1) })
 	class("ScrollingFrame", "GuiObject", {
 		Active = true, CanvasSize = UDim2.new(0, 0, 2, 0), CanvasPosition = Vector2.new(0, 0),

@@ -1,5 +1,7 @@
--- The player profile window (#12): identity, stat ratings (#13: hexagon and bars), the activity and goal
--- maps and "Me gusta". It only draws what the server sends over the Profile remote.
+-- The player profile page (#12), full screen: the 3D player, identity and "Me gusta", the stat ratings (#13)
+-- with what the last match changed, and on a second tab the activity and goal maps and the hexagon. It only
+-- draws what the server sends over the Profile remote.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -8,13 +10,18 @@ local lab = script.Parent
 local UiFeedback = require(lab:WaitForChild("UiFeedback"))
 local CountryFlags = require(lab:WaitForChild("CountryFlags"))
 local UiIcons = require(lab:WaitForChild("UiIcons"))
+local AvatarStage = require(lab:WaitForChild("AvatarStage"))
 local Profile = require(lab:WaitForChild("StadiumReference2D"))
 
 local ProfilePanel = {}
 ProfilePanel.__index = ProfilePanel
 
-local WIDTH, HEIGHT = 800, 456
-local HEADER = 92
+-- The page is laid out on a canvas as tall as this and as wide as the screen's shape, then scaled to fill it.
+local HEIGHT, COMPACT_HEIGHT = 600, 480
+local BAR = 56
+-- Six stat cards: three across, two rows.
+local CARD_GAP, ROW_HEIGHTS = 8, { 168, 112 }
+local STATS_HEIGHT = ROW_HEIGHTS[1] + ROW_HEIGHTS[2] + CARD_GAP * 3 + 36
 local MAP_WIDTH, MAP_HEIGHT = 300, 144
 -- Dark slate (the home screen's ink and card colours) with the game's gold as the one accent: gold banner,
 -- ring, tabs and hexagon. The rating bars climb from slate through gold to green; the pitch stays green.
@@ -143,6 +150,17 @@ local function button(parent, name, content, x, y, width, height, z)
 	return item
 end
 
+-- "+2", "-0.4" or nothing, green or red.
+local function changeLabel(parent, name, change, x, y, width, height, z)
+	change = change or 0
+	local text = ""
+	if change ~= 0 then
+		text = (string.gsub(string.format("%+.1f", change), "%.0$", ""))
+	end
+	return label(parent, name, text, x, y, width, height, 11, change < 0 and COLORS.low or COLORS.high, z,
+		Enum.TextXAlignment.Right)
+end
+
 -- A straight line between two points (pixels inside `parent`).
 local function line(parent, x1, y1, x2, y2, color, thickness, z)
 	local dx, dy = x2 - x1, y2 - y1
@@ -160,37 +178,45 @@ end
 
 -- options: playerGui, remote (RemoteEvent "Profile"), userId (the local player's)
 function ProfilePanel.new(options)
-	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, map = "heat", counters = {}, cards = {}, dots = {}, axes = {} }, ProfilePanel)
+	local self = setmetatable({ options = options, isOpen = false, targetId = nil, data = nil, map = "heat", page = "stats",
+		counters = {}, cards = {}, dots = {}, axes = {} }, ProfilePanel)
 	options.remote.OnClientEvent:Connect(function(kind, value, extra)
 		self:_receive(kind, value, extra)
 	end)
 	return self
 end
 
+-- Canvas size in its own pixels, the scale that makes it fill the screen and the room taken by Roblox's top bar.
+function ProfilePanel:_measure()
+	local size = self.gui.AbsoluteSize
+	if not (size and size.X > 0 and size.Y > 0) then
+		size = Vector2.new(1280, 720)
+	end
+	local height = size.Y < 560 and COMPACT_HEIGHT or HEIGHT
+	local scale = math.min(size.Y / height, size.X / 860)
+	local inset = GuiService:GetGuiInset()
+	return math.floor(size.X / scale), math.floor(size.Y / scale), scale, math.floor(inset.Y / scale)
+end
+
+-- Built again on every opening, so it always fits the screen as it is now.
 function ProfilePanel:_build()
-	self.gui = create("ScreenGui", self.options.playerGui, {
-		Name = "SimpleSoccerProfile",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		-- Above the menu (15) and the touch controls (30), below the settings window (40).
-		DisplayOrder = 35,
-		Enabled = false,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	})
-	-- A light dim: the lobby stays visible around the window.
-	local scrim = create("TextButton", self.gui, {
-		Name = "Scrim",
-		Selectable = false,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(6, 10, 14),
-		BackgroundTransparency = 0.55,
-		AutoButtonColor = false,
-		Text = "",
-		ZIndex = 1,
-	})
-	scrim.Activated:Connect(function()
-		self:close()
-	end)
+	if not self.gui then
+		self.gui = create("ScreenGui", self.options.playerGui, {
+			Name = "SimpleSoccerProfile",
+			ResetOnSpawn = false,
+			IgnoreGuiInset = true,
+			-- Above the menu (15) and the touch controls (30), below the settings window (40).
+			DisplayOrder = 35,
+			Enabled = false,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		})
+	end
+	if self.window then
+		self.window:Destroy()
+	end
+	local width, height, scale, inset = self:_measure()
+	self.fitScale, self.width, self.height = scale, width, height
+	-- A button, so that nothing under the page can be pressed through it.
 	local window = create("TextButton", self.gui, {
 		Name = "Window",
 		Selectable = false,
@@ -198,93 +224,149 @@ function ProfilePanel:_build()
 		Text = "",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(WIDTH, HEIGHT),
-		BackgroundColor3 = COLORS.window,
+		Size = UDim2.fromOffset(width, height),
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
-	create("UICorner", window, { CornerRadius = UDim.new(0, 10) })
-	create("UIStroke", window, { Color = COLORS.tileEdge, Thickness = 1 })
-	self.window = window
-	self.scale = create("UIScale", window, { Scale = 1 })
-
-	-- White under the gradient, which gives it its colours.
-	local header = box(window, "Header", 10, 10, WIDTH - 20, HEADER - 14, Color3.new(1, 1, 1), 3, 8)
-	header.ClipsDescendants = true
-	self.header = header
-	create("UIGradient", header, {
+	create("UIGradient", window, {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 40, 30)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(24, 30, 41)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 21, 30)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(34, 34, 34)),
+			ColorSequenceKeypoint.new(0.4, COLORS.card),
+			ColorSequenceKeypoint.new(1, COLORS.window),
 		}),
-		Rotation = 8,
+		Rotation = 70,
 	})
-	box(header, "AccentLine", 0, HEADER - 17, WIDTH - 20, 3, COLORS.gold, 4)
-	local ring = box(header, "AvatarRing", 12, 7, 60, 60, COLORS.gold, 4, 30)
-	self.avatar = create("ImageLabel", ring, {
-		Name = "Avatar",
-		Position = UDim2.fromOffset(2, 2),
-		Size = UDim2.fromOffset(56, 56),
-		BackgroundColor3 = COLORS.card,
-		BorderSizePixel = 0,
-		ZIndex = 5,
+	self.window = window
+	self.scale = create("UIScale", window, { Scale = scale })
+
+	local barTop = inset + 4
+	label(window, "Title", "PERFIL", 24, barTop, 120, BAR - 8, 24, COLORS.gold, 4)
+	local tabsX = math.floor(width / 2 - 140)
+	local tabs = box(window, "PageTabs", tabsX, barTop + 6, 280, BAR - 16, COLORS.card, 4, 6)
+	self.pageIndicator = box(tabs, "PageIndicator", 2, BAR - 19, 136, 3, COLORS.gold, 5)
+	self.statsTab = button(tabs, "StatsTab", "ATRIBUTOS", 0, 0, 140, BAR - 16, 6)
+	self.mapsTab = button(tabs, "MapsTab", "MAPAS", 140, 0, 140, BAR - 16, 6)
+	for _, item in ipairs({ self.statsTab, self.mapsTab }) do
+		item.BackgroundTransparency = 1
+		item.AutoButtonColor = false
+	end
+	self.statsTab.Activated:Connect(function()
+		self:setPage("stats")
+	end)
+	self.mapsTab.Activated:Connect(function()
+		self:setPage("maps")
+	end)
+	local close = button(window, "CloseButton", "X", width - 68, barTop + 4, 48, 40, 4)
+	close.TextSize = 18
+	close.Activated:Connect(function()
+		self:close()
+	end)
+	local top = barTop + BAR
+	box(window, "AccentLine", 24, top - 4, width - 48, 2, COLORS.gold, 4)
+
+	local body = create("Frame", window, {
+		Name = "Body",
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.fromOffset(width, height - top),
+		BackgroundTransparency = 1,
+		ZIndex = 3,
 	})
-	create("UICorner", self.avatar, { CornerRadius = UDim.new(1, 0) })
-	self.displayName = label(header, "DisplayName", "", 86, 7, 250, 28, 23, COLORS.text, 4)
-	self.userName = label(header, "UserName", "", 86, 34, 250, 16, 12, COLORS.gold, 4)
-	self.flag = box(header, "Flag", 86, 53, 22, 14, COLORS.pill, 4)
-	self.flag.ClipsDescendants = true
-	self.country = label(header, "Country", "", 114, 51, 220, 18, 12, COLORS.soft, 4)
-	-- Career totals, the first thing the eye lands on in the banner.
-	local totals = create("Frame", header, {
-		Name = "Totals",
-		Position = UDim2.fromOffset(336, 6),
-		Size = UDim2.fromOffset(234, 46),
+	self.body = body
+	local bodyHeight = height - top
+	self.status = label(window, "Status", "", 0, height - 34, width, 24, 16, COLORS.soft, 8, Enum.TextXAlignment.Center)
+	self:_buildStatsPage(body, width, bodyHeight)
+	self:_buildMapsPage(body, width, bodyHeight)
+end
+
+-- The player on the left; identity, "Me gusta", totals and the six stats on the right.
+function ProfilePanel:_buildStatsPage(body, width, height)
+	local page = create("Frame", body, { Name = "StatsPage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
+	self.statsPage = page
+	local right = math.clamp(math.floor(width * 0.57), 500, 660)
+	local left = width - right - 24
+	self.stageBox = { 12, 4, left - 20, height - 34 }
+	-- The picture of the avatar stands in until the 3D one arrives (or if it never does).
+	local side = math.min(left - 40, height - 80)
+	self.portrait = create("ImageLabel", page, {
+		Name = "Portrait",
+		Position = UDim2.fromOffset(math.floor((left - side) / 2), math.floor((height - side) / 2)),
+		Size = UDim2.fromOffset(side, side),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 4,
+	})
+	self.hint = label(page, "StageHint", "Arrastra para girar · toca para otro gesto", 12, height - 28, left - 20, 18, 11,
+		COLORS.soft, 7, Enum.TextXAlignment.Center)
+	self.hint.Visible = false
+
+	local info = create("Frame", page, {
+		Name = "Info",
+		Position = UDim2.fromOffset(left, 6),
+		Size = UDim2.fromOffset(right, height - 6),
 		BackgroundTransparency = 1,
 		ZIndex = 4,
 	})
-	self.totals = totals
-	self.totalLabels = {}
-	for index, entry in ipairs({ { "TotalMatches", "PARTIDOS" }, { "TotalGoals", "GOLES" }, { "TotalAssists", "ASISTENCIAS" } }) do
-		local x = (index - 1) * 78
-		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 0, 78, 30, 25, COLORS.text, 4, Enum.TextXAlignment.Center)
-		label(totals, "Caption", entry[2], x, 30, 78, 14, 10, COLORS.gold, 4, Enum.TextXAlignment.Center)
-		if index > 1 then
-			box(totals, "Divider", x, 6, 1, 34, COLORS.tileEdge, 4)
-		end
-	end
-	self.clubLine = label(header, "Club", "", 336, 52, 234, 16, 12, COLORS.soft, 4, Enum.TextXAlignment.Center)
-	self.like = button(header, "LikeButton", "ME GUSTA", 574, 19, 146, 34, 4)
+	self.info = info
+	self.displayName = label(info, "DisplayName", "", 0, 0, right - 170, 32, 28, COLORS.text, 4)
+	self.userName = label(info, "UserName", "", 0, 32, right - 170, 16, 12, COLORS.gold, 4)
+	self.flag = box(info, "Flag", 0, 53, 22, 14, COLORS.pill, 4)
+	self.flag.ClipsDescendants = true
+	self.country = label(info, "Country", "", 28, 51, 180, 18, 12, COLORS.soft, 4)
+	self.clubLine = label(info, "Club", "", 212, 51, right - 212, 18, 12, COLORS.soft, 4)
+	self.like = button(info, "LikeButton", "ME GUSTA", right - 156, 6, 156, 36, 4)
 	self.like.Activated:Connect(function()
 		local data = self.data
 		if data and not data.own and not data.liked then
 			self.options.remote:FireServer("like", data.userId)
 		end
 	end)
-	-- One soft light that sweeps across the banner when the profile arrives.
-	local shimmer = box(header, "Shimmer", -90, -20, 54, 120, Color3.new(1, 1, 1), 6)
-	shimmer.BackgroundTransparency = 0.9
-	shimmer.Rotation = 18
-	shimmer.Visible = false
-	self.shimmer = shimmer
-	local close = button(header, "CloseButton", "X", 728, 19, 40, 34, 4)
-	close.BackgroundColor3 = COLORS.pill
-	close.Activated:Connect(function()
-		self:close()
-	end)
-
-	self.status = label(window, "Status", "", 0, 240, WIDTH, 30, 18, COLORS.soft, 4, Enum.TextXAlignment.Center)
-
-	self.body = create("Frame", window, {
-		Name = "Body",
-		Position = UDim2.fromOffset(0, HEADER),
-		Size = UDim2.fromOffset(WIDTH, HEIGHT - HEADER),
+	-- Career totals.
+	local totals = box(info, "Totals", 0, 76, right, 48, COLORS.card, 4, 6)
+	self.totals = totals
+	self.totalLabels = {}
+	local third = math.floor(right / 3)
+	for index, entry in ipairs({ { "TotalMatches", "PARTIDOS" }, { "TotalGoals", "GOLES" }, { "TotalAssists", "ASISTENCIAS" } }) do
+		local x = (index - 1) * third
+		self.totalLabels[entry[1]] = label(totals, entry[1], "", x, 2, third, 28, 23, COLORS.text, 5, Enum.TextXAlignment.Center)
+		label(totals, "Caption", entry[2], x, 30, third, 14, 10, COLORS.gold, 5, Enum.TextXAlignment.Center)
+		if index > 1 then
+			box(totals, "Divider", x, 8, 1, 32, COLORS.tileEdge, 5)
+		end
+	end
+	-- Scrolls when the screen is too short for both rows (phones).
+	self.stats = create("ScrollingFrame", info, {
+		Name = "Stats",
+		Position = UDim2.fromOffset(0, 128),
+		Size = UDim2.fromOffset(right, height - 140),
+		CanvasSize = UDim2.fromOffset(0, STATS_HEIGHT),
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = COLORS.gold,
 		BackgroundTransparency = 1,
-		ZIndex = 3,
+		BorderSizePixel = 0,
+		ZIndex = 4,
 	})
-	self.stats = box(self.body, "Stats", 10, 4, 470, HEIGHT - HEADER - 14, COLORS.card, 4, 8)
-	local tabs = box(self.body, "Tabs", 490, 4, 300, 30, COLORS.card, 4, 6)
+	self.cardWidth = math.floor((right - CARD_GAP * 2 - 6) / 3)
+end
+
+function ProfilePanel:_buildMapsPage(body, width, height)
+	local page = create("Frame", body, { Name = "MapsPage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+		Visible = false, ZIndex = 3 })
+	self.mapsPage = page
+	local zoom = math.clamp(math.min((width - 72) / 2 / MAP_WIDTH, (height - 90) / (MAP_HEIGHT + 56)), 0.8, 1.9)
+	local mapWidth, mapHeight = math.floor(MAP_WIDTH * zoom), math.floor(MAP_HEIGHT * zoom)
+	local gap = math.floor((width - mapWidth * 2) / 3)
+	local y = math.max(8, math.floor((height - mapHeight - 90) / 2))
+	-- A block laid out at the map's own size and enlarged as one.
+	local function column(name, x, contentHeight)
+		local frame = box(page, name, x, y, MAP_WIDTH, contentHeight, COLORS.card, 4, 8)
+		frame.BackgroundTransparency = 1
+		create("UIScale", frame, { Scale = zoom })
+		return frame
+	end
+	local maps = column("MapColumn", gap, MAP_HEIGHT + 56)
+	local tabs = box(maps, "Tabs", 0, 0, 300, 30, COLORS.card, 4, 6)
 	self.tabIndicator = box(tabs, "TabIndicator", 2, 27, 146, 3, COLORS.gold, 5)
 	self.heatTab = button(tabs, "HeatTab", "ACTIVIDAD", 0, 0, 150, 30, 6)
 	self.goalTab = button(tabs, "GoalTab", "GOLES", 150, 0, 150, 30, 6)
@@ -298,56 +380,49 @@ function ProfilePanel:_build()
 	self.goalTab.Activated:Connect(function()
 		self:setMap("goals")
 	end)
-	self.mapHost = box(self.body, "Map", 490, 40, MAP_WIDTH, MAP_HEIGHT, COLORS.pitch, 4)
+	self.mapHost = box(maps, "Map", 0, 36, MAP_WIDTH, MAP_HEIGHT, COLORS.pitch, 4)
 	self.mapHost.ClipsDescendants = true
 	create("UICorner", self.mapHost, { CornerRadius = UDim.new(0, 6) })
-	self.mapNote = label(self.body, "MapNote", "", 490, 188, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
-	self.radar = box(self.body, "Radar", 490, 208, 300, 146, COLORS.card, 4, 8)
+	self.mapNote = label(maps, "MapNote", "", 0, MAP_HEIGHT + 40, 300, 16, 11, COLORS.soft, 4, Enum.TextXAlignment.Center)
+	local shape = column("HexColumn", gap * 2 + mapWidth, MAP_HEIGHT + 56)
+	self.radar = box(shape, "Radar", 0, 0, 300, 180, COLORS.card, 4, 8)
 end
 
-function ProfilePanel:_fit()
-	local size = self.gui.AbsoluteSize
-	if size and size.X > 0 and size.Y > 0 then
-		self.fitScale = math.min(1, (size.X - 24) / WIDTH, (size.Y - 20) / HEIGHT)
-	end
-	self.fitScale = self.fitScale or 1
-	self.scale.Scale = self.fitScale
+function ProfilePanel:setPage(page)
+	self.page = page
+	local maps = page == "maps"
+	self.mapsPage.Visible = maps
+	self.statsPage.Visible = not maps
+	self.statsTab.TextColor3 = maps and COLORS.soft or COLORS.text
+	self.mapsTab.TextColor3 = maps and COLORS.text or COLORS.soft
+	tween(self.pageIndicator, 0.25, { Position = UDim2.fromOffset(maps and 142 or 2, BAR - 19) }, 0, Enum.EasingStyle.Back)
 end
 
 function ProfilePanel:open(userId)
 	if type(userId) ~= "number" then
 		return
 	end
-	if not self.gui then
-		self:_build()
-	end
+	self:_dropStage()
+	self:_stopCounting()
+	self:_build()
 	self.targetId = userId
 	self.data = nil
 	self.map = "heat"
 	self.isOpen = true
 	self.gui.Enabled = true
-	self:_fit()
-	self:_stopCounting()
 	self.body.Visible = false
 	self.like.Visible = false
 	self.flag.Visible = false
 	self.totals.Visible = false
-	self.country.Text = ""
-	self.clubLine.Text = ""
-	-- Entrance: the window grows a little and the banner drops in just after it.
-	local scrim = self.gui.Scrim
-	scrim.BackgroundTransparency = 1
-	tween(scrim, 0.25, { BackgroundTransparency = 0.55 })
-	self.scale.Scale = self.fitScale * 0.94
-	tween(self.scale, 0.28, { Scale = self.fitScale }, 0, Enum.EasingStyle.Back)
-	self.header.Position = UDim2.fromOffset(10, 0)
-	tween(self.header, 0.32, { Position = UDim2.fromOffset(10, 10) }, 0.08)
-	self.tabIndicator.Position = UDim2.fromOffset(2, 27)
+	self:setPage("stats")
+	-- Entrance: the page settles into place.
+	self.scale.Scale = self.fitScale * 1.04
+	tween(self.scale, 0.3, { Scale = self.fitScale }, 0, Enum.EasingStyle.Quad)
 	self.status.Text = "Cargando perfil..."
 	local other = Players:GetPlayerByUserId(userId)
 	self.displayName.Text = other and other.DisplayName or ""
 	self.userName.Text = other and ("@" .. other.Name) or ""
-	self.avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(math.floor(userId)) .. "&w=100&h=100"
+	self.portrait.Image = "rbxthumb://type=Avatar&id=" .. tostring(math.floor(userId)) .. "&w=420&h=420"
 	UiFeedback.play("panelOpen")
 	self.options.remote:FireServer("get", userId)
 	task.delay(8, function()
@@ -357,12 +432,32 @@ function ProfilePanel:open(userId)
 	end)
 end
 
+-- The 3D player: built when the profile arrives, filled when the server has the avatar.
+function ProfilePanel:_dropStage()
+	if self.stage then
+		self.stage:destroy()
+		self.stage = nil
+	end
+end
+
+function ProfilePanel:_showStage(userId)
+	self:_dropStage()
+	local x, y, width, height = table.unpack(self.stageBox)
+	local stage = AvatarStage.new(self.statsPage, x, y, width, height, 5)
+	self.stage = stage
+	stage:load(userId, function()
+		self.portrait.Visible = false
+		self.hint.Visible = true
+	end)
+end
+
 function ProfilePanel:close()
 	if not self.isOpen then
 		return
 	end
 	self.isOpen = false
 	self:_stopCounting()
+	self:_dropStage()
 	self.gui.Enabled = false
 	UiFeedback.play("panelClose")
 end
@@ -458,7 +553,7 @@ function ProfilePanel:_renderLike(animate)
 		self.heart:Destroy()
 	end
 	self.heart = UiIcons.make(like, "heart", 18, heart)
-	self.heart.Position = UDim2.fromOffset(19, 18)
+	self.heart.Position = UDim2.fromOffset(20, 18)
 end
 
 -- A short beat on the heart when the like goes through.
@@ -477,15 +572,15 @@ end
 
 -- The hexagon: one vertex per stat, centre = 0, rim = 100. The shape grows from the centre; the labels fade in.
 function ProfilePanel:_hexagon(parent, stats)
-	local cx, cy, radius = 150, 73, 48
+	local cx, cy, radius = 150, 90, 60
 	local function point(index, value)
 		local angle = math.rad(-90 + (index - 1) * 60)
 		local r = radius * math.clamp(value, 0, 100) / 100
 		return cx + math.cos(angle) * r, cy + math.sin(angle) * r
 	end
-	local host = box(parent, "Hexagon", 0, 0, 300, 146, COLORS.card, 5)
+	local host = box(parent, "Hexagon", 0, 0, 300, 180, COLORS.card, 5)
 	host.BackgroundTransparency = 1
-	local shape = box(host, "Shape", cx, cy, 300, 146, COLORS.card, 5)
+	local shape = box(host, "Shape", cx, cy, 300, 180, COLORS.card, 5)
 	shape.AnchorPoint = Vector2.new(0.5, 0.5)
 	shape.BackgroundTransparency = 1
 	-- UIScale grows about the anchor point, so the drawing opens out from the centre.
@@ -586,8 +681,9 @@ function ProfilePanel:_renderStats()
 	self.cards, self.lit = {}, nil
 	local data = self.data
 	self:_hexagon(self.radar, data.stats)
-	local cardWidth, inner = 146, 126
-	local rowHeights = { 168, 112 }
+	local cardWidth = self.cardWidth
+	local inner = cardWidth - 20
+	local rowHeights = ROW_HEIGHTS
 	local function bar(parent, y, height, value, delay, seconds)
 		local track = box(parent, "Track", 10, y, inner, height, COLORS.track, 6, 1)
 		local fill = box(track, "Bar", 0, 0, 0, height, ProfilePanel.colorOf(value), 7, 1)
@@ -599,7 +695,7 @@ function ProfilePanel:_renderStats()
 			best = stat
 		end
 		local column, row = (index - 1) % 3, (index - 1) // 3
-		local x, y = 8 + column * (cardWidth + 8), row == 0 and 8 or 8 + rowHeights[1] + 8
+		local x, y = column * (cardWidth + CARD_GAP), row == 0 and 0 or rowHeights[1] + CARD_GAP
 		local delay = 0.05 + (index - 1) * 0.07
 		local card = create("CanvasGroup", self.stats, {
 			Name = "Stat",
@@ -615,16 +711,17 @@ function ProfilePanel:_renderStats()
 		self.cards[index] = { stroke = stroke }
 		tween(card, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(x, y) }, delay)
 		local color = ProfilePanel.colorOf(stat.value)
-		label(card, "Name", stat.label, 10, 8, 84, 22, 14, COLORS.text, 6)
-		local badge = box(card, "Badge", 92, 6, 44, 26, color, 6, 4)
-		badge.BackgroundTransparency = 0.82
-		local value = label(card, "Value", "0", 92, 6, 44, 26, 17, color, 7, Enum.TextXAlignment.Center)
+		-- The big number with what the last match changed beside it, then the name.
+		local value = label(card, "Value", "0", 10, 4, 52, 34, 30, color, 7)
 		self:_count(value, math.floor(stat.value), delay + 0.1, 0.8)
-		bar(card, 38, 4, stat.value, delay + 0.15, 0.7)
+		changeLabel(card, "Change", stat.change, 56, 12, 40, 16, 6)
+		label(card, "Name", stat.label, 96, 8, cardWidth - 104, 22, 13, COLORS.text, 6, Enum.TextXAlignment.Right)
+		bar(card, 40, 4, stat.value, delay + 0.15, 0.7)
 		for order, sub in ipairs(stat.subs) do
 			local top = 52 + (order - 1) * 28
-			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, 90, 16, 12, COLORS.soft, 6)
-			local number = label(card, "SubValue", "0", 100, top, 36, 16, 12, ProfilePanel.colorOf(sub.value), 6,
+			label(card, "SubName", SHORT[sub.label] or sub.label, 10, top, cardWidth - 92, 16, 12, COLORS.soft, 6)
+			changeLabel(card, "SubChange", sub.change, cardWidth - 82, top, 40, 16, 6)
+			local number = label(card, "SubValue", "0", cardWidth - 40, top, 30, 16, 12, ProfilePanel.colorOf(sub.value), 6,
 				Enum.TextXAlignment.Right)
 			self:_count(number, math.floor(sub.value), delay + 0.2 + order * 0.05, 0.7)
 			bar(card, top + 19, 2, sub.value, delay + 0.2 + order * 0.05, 0.6)
@@ -655,11 +752,11 @@ function ProfilePanel:_renderStats()
 		end)
 	end
 	-- Best stat, in the strip under the cards.
-	local stripY = 8 + rowHeights[1] + 8 + rowHeights[2] + 8
+	local stripY = rowHeights[1] + rowHeights[2] + CARD_GAP * 2
 	local strip = create("CanvasGroup", self.stats, {
 		Name = "Highlight",
-		Position = UDim2.fromOffset(8, stripY + 10),
-		Size = UDim2.fromOffset(454, 36),
+		Position = UDim2.fromOffset(0, stripY + 10),
+		Size = UDim2.fromOffset(cardWidth * 3 + CARD_GAP * 2, 36),
 		BackgroundColor3 = COLORS.tile,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
@@ -670,10 +767,10 @@ function ProfilePanel:_renderStats()
 	box(strip, "Accent", 0, 0, 5, 36, COLORS.gold, 6)
 	label(strip, "Caption", "DESTACADO", 18, 0, 110, 36, 12, COLORS.gold, 6)
 	label(strip, "BestName", best.label, 132, 0, 200, 36, 16, COLORS.text, 6)
-	local bestValue = label(strip, "BestValue", "0", 380, 0, 62, 36, 22, ProfilePanel.colorOf(best.value), 6,
+	local bestValue = label(strip, "BestValue", "0", cardWidth * 3 + CARD_GAP * 2 - 74, 0, 62, 36, 22, ProfilePanel.colorOf(best.value), 6,
 		Enum.TextXAlignment.Right)
 	self:_count(bestValue, math.floor(best.value), 0.65, 0.8)
-	tween(strip, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(8, stripY) }, 0.55)
+	tween(strip, 0.35, { GroupTransparency = 0, Position = UDim2.fromOffset(0, stripY) }, 0.55)
 
 	-- Career totals in the banner.
 	local totals = data.totals or { matches = data.matches or 0, goals = 0, assists = 0 }
@@ -847,13 +944,7 @@ function ProfilePanel:_render()
 	self:_renderLike(true)
 	self:setMap(self.map)
 	self.tabIndicator.Position = UDim2.fromOffset(self.map == "heat" and 2 or 152, 27)
-	self.shimmer.Position = UDim2.fromOffset(-90, -20)
-	self.shimmer.Visible = true
-	local sweep = tween(self.shimmer, 0.9, { Position = UDim2.fromOffset(WIDTH, -20) }, 0.3, Enum.EasingStyle.Sine,
-		Enum.EasingDirection.InOut)
-	sweep.Completed:Connect(function()
-		self.shimmer.Visible = false
-	end)
+	self:_showStage(data.userId)
 end
 
 return ProfilePanel

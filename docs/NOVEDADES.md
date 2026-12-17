@@ -1,6 +1,18 @@
 # Simple Soccer Game: novedades
 
-Versión actual: **0.22.0**. Aquí está todo lo que ha cambiado en el juego, de lo más nuevo a lo más viejo.
+Versión actual: **0.23.0**. Aquí está todo lo que ha cambiado en el juego, de lo más nuevo a lo más viejo.
+
+---
+
+## 0.23.0: Tu jugador en el perfil
+*17 dic 2026*
+
+Perfil a pantalla completa con tu personaje en 3D.
+
+**Novedades**
+- El perfil ahora es una pantalla completa con dos pestañas: Atributos y Mapas. Se cierra con la X.
+- Tu personaje de Roblox aparece en 3D y hace un gesto al azar al abrir. Arrástralo para girarlo y tócalo para ver otro.
+- Junto a cada estadística se ve lo que cambió en tu último partido.
 
 ---
 

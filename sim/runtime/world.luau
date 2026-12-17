@@ -124,7 +124,8 @@ function World.new(sim, kind, options)
 					or className == "Configuration" or className == "TeleportOptions"
 					or className == "ColorCorrectionEffect" or className == "BloomEffect"
 					or className == "SunRaysEffect" or className == "Atmosphere"
-					or className == "ProximityPrompt" then
+					or className == "ProximityPrompt" or className == "Camera" or className == "WorldModel"
+					or className == "Motor6D" or className == "Weld" or className == "Attachment" then
 					world.created = (world.created or 0) + 1
 				else
 					error("Unable to create an Instance of type \"" .. className .. "\"", 2)

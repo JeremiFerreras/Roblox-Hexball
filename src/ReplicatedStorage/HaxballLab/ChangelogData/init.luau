@@ -3,9 +3,25 @@
 -- y actualiza `current`. Usa solo letras con tilde y signos básicos: nada de emojis ni símbolos raros.
 local ChangelogData = {}
 
-ChangelogData.current = "0.22.0"
+ChangelogData.current = "0.23.0"
 
 ChangelogData.releases = {
+	{
+		version = "0.23.0",
+		date = "17 dic 2026",
+		title = "Tu jugador en el perfil",
+		summary = "Perfil a pantalla completa con tu personaje en 3D.",
+		sections = {
+			{
+				name = "Novedades",
+				items = {
+					"El perfil ahora es una pantalla completa con dos pestañas: Atributos y Mapas. Se cierra con la X.",
+					"Tu personaje de Roblox aparece en 3D y hace un gesto al azar al abrir. Arrástralo para girarlo y tócalo para ver otro.",
+					"Junto a cada estadística se ve lo que cambió en tu último partido.",
+				},
+			},
+		},
+	},
 	{
 		version = "0.22.0",
 		date = "16 dic 2026",

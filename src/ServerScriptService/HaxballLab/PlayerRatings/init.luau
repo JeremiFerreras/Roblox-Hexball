@@ -192,6 +192,18 @@ function PlayerRatings.sanitize(data)
 	clean.matches = math.floor(clamp(number(data.matches), 0, 1000000))
 	clean.goals = math.floor(clamp(number(data.goals), 0, 1000000))
 	clean.assists = math.floor(clamp(number(data.assists), 0, 1000000))
+	-- What the last counted match changed, for the +/- next to each number in the profile.
+	local last = type(data.last) == "table" and data.last or nil
+	if last then
+		local function changes(saved, names)
+			local copy = {}
+			for _, name in ipairs(names) do
+				copy[name] = round1(clamp(number(type(saved) == "table" and saved[name]), -PlayerRatings.Max, PlayerRatings.Max))
+			end
+			return copy
+		end
+		clean.last = { stats = changes(last.stats, PlayerRatings.Stats), subs = changes(last.subs, PlayerRatings.SubList) }
+	end
 	return clean
 end
 
@@ -320,6 +332,7 @@ function PlayerRatings.apply(ratings, inputs, styleId)
 	for _, stat in ipairs(PlayerRatings.Stats) do
 		deltas.stats[stat] = round1(current.stats[stat] - before[stat])
 	end
+	current.last = deltas
 	current.matches += 1
 	-- A match cannot hold more than a handful of either; the cap keeps a bad input from inflating the totals.
 	current.goals += math.floor(clamp(number(inputs.goals), 0, tuning.MaxCountedPerMatch))

@@ -291,7 +291,10 @@ function Instances.newSystem(types, enum, scheduler)
 			base.Destroy(child)
 		end
 	end
-	function base:Clone()
+	function base:Clone(map)
+		-- As in Roblox, references inside the copied tree point at the copies.
+		local outer = map == nil
+		map = map or {}
 		local rec = state[self]
 		local copy = System.create(rec.world, rec.class, rec.name)
 		local target = state[copy]
@@ -302,8 +305,19 @@ function Instances.newSystem(types, enum, scheduler)
 			target.attributes[key] = value
 		end
 		target.source = rec.source
+		map[self] = copy
 		for _, child in ipairs(rec.children) do
-			setParent(base.Clone(child), copy)
+			setParent(base.Clone(child, map), copy)
+		end
+		if outer then
+			for _, made in pairs(map) do
+				local props = state[made].props
+				for key, value in pairs(props) do
+					if map[value] then
+						props[key] = map[value]
+					end
+				end
+			end
 		end
 		return copy
 	end
