@@ -47,14 +47,14 @@ local COLORS = {
 	high = Color3.fromRGB(62, 200, 96),
 	line = Color3.fromRGB(92, 108, 126),
 }
--- Un solo tono, de ámbar apagado a casi blanco, a juego con el resto del perfil.
+-- Rojo que se difumina: borde oscuro y casi transparente, centro rojo vivo.
 local HEAT = {
-	{ 0, Color3.fromRGB(150, 110, 40) },
-	{ 0.6, Color3.fromRGB(247, 196, 72) },
-	{ 1, Color3.fromRGB(255, 240, 200) },
+	{ 0, Color3.fromRGB(150, 16, 30) },
+	{ 0.55, Color3.fromRGB(232, 36, 44) },
+	{ 1, Color3.fromRGB(255, 86, 64) },
 }
 local HEAT_STEP = 3 -- size of one painted square of the heat map, in pixels
-local HEAT_LEVELS = 14
+local HEAT_LEVELS = 32 -- muchos niveles: el degradado no se ve por escalones
 -- Shorter names for the long sub-stats.
 local SHORT = { ["Potencia de disparo"] = "Potencia", ["Duelos ganados"] = "Duelos", ["Tiros lejanos"] = "Tiros lejos",
 	["Posicionamiento"] = "Posición" }
@@ -911,7 +911,7 @@ function ProfilePanel:_heat(layer, values, columns, rows, sigma, floor, gamma)
 			local level = 0
 			if gx < across then
 				level = math.floor((field[gy * across + gx + 1] / top) ^ gamma * HEAT_LEVELS + 0.5)
-				if level < 2 then
+				if level < 1 then
 					level = 0
 				end
 			end
@@ -920,7 +920,8 @@ function ProfilePanel:_heat(layer, values, columns, rows, sigma, floor, gamma)
 					local t = current / HEAT_LEVELS
 					local zone = box(layer, "Zone", start * HEAT_STEP, gy * HEAT_STEP,
 						math.min(gx * HEAT_STEP, MAP_WIDTH) - start * HEAT_STEP, HEAT_STEP, heatColor(t), 5)
-					zone.BackgroundTransparency = math.max(0.12, 0.92 - t * 1.05)
+					-- La opacidad sube suave desde cero: sin borde marcado.
+					zone.BackgroundTransparency = 1 - 0.85 * t ^ 0.9
 				end
 				start, current = gx, level
 			end
@@ -989,18 +990,19 @@ function ProfilePanel:_renderMaps()
 		local values = data[kind]
 		local sums, total = thirdsOf(values, data.columns)
 		if kind == "heat" then
-			self:_heat(layer, values, data.columns, data.rows, 17, 0, 0.8)
+			self:_heat(layer, values, data.columns, data.rows, 20, 0, 1)
 		else
-			-- Cada zona de gol es un punto, más grande cuantos más goles salieron de ahí.
+			-- Resplandor rojo difuminado y, encima, un punto por zona de gol (más grande cuantos más goles).
+			self:_heat(layer, values, data.columns, data.rows, 15, 1.6, 1)
 			local order = 0
 			for index, value in ipairs(values) do
 				if value > 0 then
 					local x = ((index - 1) % data.columns + 0.5) * MAP_WIDTH / data.columns
 					local y = ((index - 1) // data.columns + 0.5) * MAP_HEIGHT / data.rows
 					local size = math.min(18, 7 + value * 2)
-					local mark = box(layer, "GoalMark", x, y, 0, 0, COLORS.gold, 9, 9)
+					local mark = box(layer, "GoalMark", x, y, 0, 0, COLORS.low, 9, 9)
 					mark.AnchorPoint = Vector2.new(0.5, 0.5)
-					mark.BackgroundTransparency = 0.15
+					mark.BackgroundTransparency = 0
 					create("UIStroke", mark, { Color = COLORS.text, Thickness = 1 })
 					tween(mark, 0.35, { Size = UDim2.fromOffset(size, size) }, 0.2 + math.min(order, 20) * 0.04,
 						Enum.EasingStyle.Back)
