@@ -226,7 +226,12 @@ do
 	end
 	check("scores are whole numbers from 0 to 100 with a valid grade and window", ok)
 	local again = run(teamGoal)
-	check("the same play always gets the same verdict", again.score == good.score and again.grade == good.grade)
+	-- Replays are for any goal with some merit, not only the spectacular ones.
+check("an ordinary goal (normal grade) is shown", crowded.grade == "normal" and crowded.highlight, crowded.score)
+check("a deflection that went in is shown", deflection.highlight, deflection.score)
+check("a long shot into open space is still not a highlight", lonely.score < GoalQuality.HighlightScore and not lonely.highlight, lonely.score)
+check("the replay threshold is the start of the normal grade", GoalQuality.HighlightScore == GoalQuality.Grades[3].min)
+check("the same play always gets the same verdict", again.score == good.score and again.grade == good.grade)
 	check("attack merit outweighs the opposition: a flawless team goal scores above any gifted one", good.score > pushed.score + 25)
 end
 

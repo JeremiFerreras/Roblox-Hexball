@@ -26,7 +26,10 @@ GoalQuality.Grades = {
 	{ id = "normal", min = 30 },
 	{ id = "caramelo", min = 0 },
 }
-GoalQuality.HighlightScore = 45
+-- A replay is for any goal with some merit (the "normal" grade and up); only candy, gifts and own goals are left out.
+GoalQuality.HighlightScore = 30
+GoalQuality.SpecialScore = 22 -- with a feint or a wall pass
+GoalQuality.MinConfidence = 0.5
 GoalQuality.GIFT_MAX = 25
 GoalQuality.DEFLECTION_CAP = 40
 
@@ -221,8 +224,8 @@ function GoalQuality:Evaluate(goalEvent, goalTick)
 		if verdict.details.rivalsSeen == false then confidence -= 0.3 end
 		if verdict.details.reconciled then confidence -= 0.15 end
 		verdict.confidence = math.max(0, confidence)
-		verdict.highlight = verdict.confidence >= 0.6
-			and (score >= GoalQuality.HighlightScore or (special ~= nil and score >= 38))
+		verdict.highlight = verdict.confidence >= GoalQuality.MinConfidence
+			and (score >= GoalQuality.HighlightScore or (special ~= nil and score >= GoalQuality.SpecialScore))
 		return verdict
 	end
 
