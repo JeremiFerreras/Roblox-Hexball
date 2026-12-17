@@ -47,13 +47,40 @@ local function connection(item)
 	return nil
 end
 
--- Reads a rig: its joints by name, and every other part with the body part it hangs from and its offset.
-local function readRig(model)
-	local root = model:FindFirstChild("HumanoidRootPart")
-	if not root then
+-- Required body parts and joints for the rig types returned by the avatar service.
+local R15_PARTS = {
+	"LowerTorso", "UpperTorso", "Head",
+	"LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+}
+local R6_PARTS = { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+local R6_JOINTS = { "RootJoint", "Neck", "Left Shoulder", "Right Shoulder", "Left Hip", "Right Hip" }
+
+-- Reads a rig without mutating the source when hideUnlinked is false.
+-- A rig is ready only when every body joint is connected back to HumanoidRootPart.
+local function readRig(model, hideUnlinked)
+	if not model or not model:IsA("Model") then
 		return nil
 	end
-	local rig = { root = root, joints = {}, links = {}, extras = {}, parts = {} }
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not root or not root:IsA("BasePart") or not humanoid then
+		return nil
+	end
+	local requiredParts, requiredJoints
+	if humanoid.RigType == Enum.HumanoidRigType.R15 then
+		requiredParts = R15_PARTS
+		requiredJoints = { "Root" }
+		for _, name in ipairs(Poses.Joints) do
+			table.insert(requiredJoints, name)
+		end
+	elseif humanoid.RigType == Enum.HumanoidRigType.R6 then
+		requiredParts, requiredJoints = R6_PARTS, R6_JOINTS
+	else
+		return nil
+	end
+
+	local rig = { root = root, humanoid = humanoid, joints = {}, links = {}, extras = {}, parts = {} }
 	local welds = {}
 	for _, item in ipairs(model:GetDescendants()) do
 		if item:IsA("BasePart") then
@@ -62,15 +89,15 @@ local function readRig(model)
 			local a, b, c0, c1 = connection(item)
 			if a and b then
 				if isJoint(item) then
-					local joint = { name = item.Name, parent = a, child = b, c0 = c0, c1 = c1 }
-					table.insert(rig.joints, joint)
+					table.insert(rig.joints, { name = item.Name, parent = a, child = b, c0 = c0, c1 = c1 })
 				else
 					table.insert(welds, { a = a, b = b, c0 = c0, c1 = c1 })
 				end
 			end
 		end
 	end
-	-- Joints in the order they can be solved: a parent before its children.
+
+	-- Solve joints in dependency order from the root; an out-of-order descendant is retried next pass.
 	local solved, ordered = { [root] = true }, {}
 	local progress = true
 	while progress do
@@ -84,7 +111,24 @@ local function readRig(model)
 		end
 	end
 	rig.joints = ordered
-	-- Accessories: by their weld when there is one...
+
+	local connectedJoints = {}
+	for _, joint in ipairs(ordered) do
+		connectedJoints[joint.name] = true
+	end
+	for _, name in ipairs(requiredJoints) do
+		if not connectedJoints[name] then
+			return nil
+		end
+	end
+	for _, name in ipairs(requiredParts) do
+		local bodyPart = model:FindFirstChild(name, true)
+		if not bodyPart or not bodyPart:IsA("BasePart") or not solved[bodyPart] then
+			return nil
+		end
+	end
+
+	-- Accessories: first by weld...
 	progress = true
 	while progress do
 		progress = false
@@ -102,7 +146,8 @@ local function readRig(model)
 			end
 		end
 	end
-	-- ...and otherwise by the attachment they share with a body part.
+
+	-- ...and otherwise by a matching attachment on a solved body part.
 	for _, item in ipairs(rig.parts) do
 		if not solved[item] then
 			for _, own in ipairs(item:GetChildren()) do
@@ -117,14 +162,17 @@ local function readRig(model)
 					end
 				end
 			end
-			if not solved[item] then
+			if not solved[item] and hideUnlinked ~= false then
 				item.Transparency = 1
 			end
 		end
 	end
-	root.Transparency = 1
+	if hideUnlinked ~= false then
+		root.Transparency = 1
+	end
 	return rig
 end
+
 
 local function lowest(cf, size)
 	local low = math.huge
@@ -152,7 +200,8 @@ end
 local function floorOf(at)
 	local low = math.huge
 	for item, cf in pairs(at) do
-		if item.Name == "LeftFoot" or item.Name == "RightFoot" then
+		if item.Name == "LeftFoot" or item.Name == "RightFoot"
+			or item.Name == "Left Leg" or item.Name == "Right Leg" then
 			low = math.min(low, lowest(cf, item.Size))
 		end
 	end
@@ -161,7 +210,10 @@ end
 
 -- parent: a GuiObject; x, y, width, height in its pixels; z: ZIndex.
 function AvatarStage.new(parent, x, y, width, height, z)
-	local self = setmetatable({ yaw = 0, time = 0, connections = {}, random = Random.new(), size = { width, height } }, AvatarStage)
+	local self = setmetatable({
+		yaw = 0, time = 0, connections = {}, loadConnections = {}, modelConnections = {},
+		random = Random.new(), size = { width, height }, loadRevision = 0,
+	}, AvatarStage)
 	local view = Instance.new("ViewportFrame")
 	view.Name = "AvatarStage"
 	view.Position = UDim2.fromOffset(x, y)
@@ -260,8 +312,11 @@ end
 
 -- Takes a copy of the avatar model and puts it on the stage. Returns false when it is not a usable rig.
 function AvatarStage:setModel(source)
+	if self.destroyed or self.model or not readRig(source, false) then
+		return false
+	end
 	local model = source:Clone()
-	local rig = readRig(model)
+	local rig = readRig(model, true)
 	if not rig then
 		model:Destroy()
 		return false
@@ -291,34 +346,112 @@ function AvatarStage:setModel(source)
 	return true
 end
 
--- Waits for the server to publish the avatar of `userId`; calls `done` when it is on stage.
+function AvatarStage:_clearLoadWatchers()
+	self.loadRevision += 1
+	for _, connection_ in ipairs(self.loadConnections) do
+		connection_:Disconnect()
+	end
+	table.clear(self.loadConnections)
+	for _, connection_ in ipairs(self.modelConnections) do
+		connection_:Disconnect()
+	end
+	table.clear(self.modelConnections)
+	self.sourceModel = nil
+end
+
+-- The server parents the model only after building it. Its descendants may still replicate
+-- over several frames, so wait for a quiet moment and re-check the entire connected joint graph.
 function AvatarStage:load(userId, done)
+	if self.destroyed or self.model or type(userId) ~= "number" or userId <= 0 or userId % 1 ~= 0 then
+		return
+	end
+	self:_clearLoadWatchers()
 	local name = tostring(userId)
-	local function try(folder)
-		local found = not self.model and not self.destroyed and folder:FindFirstChild(name)
-		if found and self:setModel(found) and done then
-			done()
+	local folder
+
+	local function schedule(source)
+		if self.destroyed or self.model or source ~= self.sourceModel then
+			return
 		end
+		self.loadRevision += 1
+		local revision = self.loadRevision
+		task.delay(0.12, function()
+			if self.destroyed or self.model or revision ~= self.loadRevision
+				or source ~= self.sourceModel or source.Parent ~= folder then
+				return
+			end
+			if source:GetAttribute("ProfileAvatarReady") ~= true then
+				return
+			end
+			if not readRig(source, false) then
+				return
+			end
+			if self:setModel(source) then
+				self:_clearLoadWatchers()
+				if done then
+					done()
+				end
+			end
+		end)
 	end
-	local function watch(folder)
-		if folder and not self.destroyed then
-			table.insert(self.connections, folder.ChildAdded:Connect(function()
-				try(folder)
+
+	local function watchModel(source)
+		if self.destroyed or source.Name ~= name or source.Parent ~= folder then
+			return
+		end
+		if self.sourceModel ~= source then
+			for _, connection_ in ipairs(self.modelConnections) do
+				connection_:Disconnect()
+			end
+			table.clear(self.modelConnections)
+			self.sourceModel = source
+			table.insert(self.modelConnections, source.DescendantAdded:Connect(function()
+				schedule(source)
 			end))
-			try(folder)
+			table.insert(self.modelConnections, source.DescendantRemoving:Connect(function()
+				schedule(source)
+			end))
+			table.insert(self.modelConnections, source:GetAttributeChangedSignal("ProfileAvatarReady"):Connect(function()
+				schedule(source)
+			end))
+		end
+		schedule(source)
+	end
+
+	local function watchFolder(foundFolder)
+		if self.destroyed or folder then
+			return
+		end
+		folder = foundFolder
+		table.insert(self.loadConnections, folder.ChildAdded:Connect(watchModel))
+		table.insert(self.loadConnections, folder.ChildRemoved:Connect(function(child)
+			if child == self.sourceModel then
+				for _, connection_ in ipairs(self.modelConnections) do
+					connection_:Disconnect()
+				end
+				table.clear(self.modelConnections)
+				self.sourceModel = nil
+				self.loadRevision += 1
+			end
+		end))
+		local existing = folder:FindFirstChild(name)
+		if existing then
+			watchModel(existing)
 		end
 	end
-	local folder = ReplicatedStorage:FindFirstChild(AvatarStage.Folder)
-	if folder then
-		watch(folder)
+
+	local existingFolder = ReplicatedStorage:FindFirstChild(AvatarStage.Folder)
+	if existingFolder then
+		watchFolder(existingFolder)
 	else
-		table.insert(self.connections, ReplicatedStorage.ChildAdded:Connect(function(child)
+		table.insert(self.loadConnections, ReplicatedStorage.ChildAdded:Connect(function(child)
 			if child.Name == AvatarStage.Folder then
-				watch(child)
+				watchFolder(child)
 			end
 		end))
 	end
 end
+
 
 -- Starts a gesture: the given one, or a random one different from the last.
 function AvatarStage:play(index)
@@ -370,6 +503,7 @@ end
 
 function AvatarStage:destroy()
 	self.destroyed = true
+	self:_clearLoadWatchers()
 	for _, connection_ in ipairs(self.connections) do
 		connection_:Disconnect()
 	end
