@@ -80,11 +80,15 @@ local function readRig(model, hideUnlinked)
 		return nil
 	end
 
-	local rig = { root = root, humanoid = humanoid, joints = {}, links = {}, extras = {}, parts = {} }
+	local rig = { root = root, humanoid = humanoid, joints = {}, links = {}, extras = {}, parts = {}, feet = {} }
 	local welds = {}
 	for _, item in ipairs(model:GetDescendants()) do
 		if item:IsA("BasePart") then
 			table.insert(rig.parts, item)
+			if item.Name == "LeftFoot" or item.Name == "RightFoot"
+				or item.Name == "Left Leg" or item.Name == "Right Leg" then
+				table.insert(rig.feet, item)
+			end
 		elseif isJoint(item) or item:IsA("Weld") or item:IsA("RigidConstraint") then
 			local a, b, c0, c1 = connection(item)
 			if a and b then
@@ -174,16 +178,14 @@ local function readRig(model, hideUnlinked)
 end
 
 
+-- Exact lowest Y of an oriented box: project its three half-axes onto world Y.
+-- This is equivalent to checking all eight corners, without constructing eight CFrames.
 local function lowest(cf, size)
-	local low = math.huge
-	for _, x in ipairs({ -0.5, 0.5 }) do
-		for _, y in ipairs({ -0.5, 0.5 }) do
-			for _, z in ipairs({ -0.5, 0.5 }) do
-				low = math.min(low, (cf * CFrame.new(size.X * x, size.Y * y, size.Z * z)).Position.Y)
-			end
-		end
-	end
-	return low
+	local halfHeight =
+		math.abs(cf.RightVector.Y) * size.X * 0.5
+		+ math.abs(cf.UpVector.Y) * size.Y * 0.5
+		+ math.abs(cf.LookVector.Y) * size.Z * 0.5
+	return cf.Position.Y - halfHeight
 end
 
 -- Where every part goes for a pose, with the root at the origin.
@@ -197,11 +199,11 @@ local function solve(rig, joints)
 	return at
 end
 
-local function floorOf(at)
+local function floorOf(at, feet)
 	local low = math.huge
-	for item, cf in pairs(at) do
-		if item.Name == "LeftFoot" or item.Name == "RightFoot"
-			or item.Name == "Left Leg" or item.Name == "Right Leg" then
+	for _, item in ipairs(feet) do
+		local cf = at[item]
+		if cf then
 			low = math.min(low, lowest(cf, item.Size))
 		end
 	end
@@ -326,7 +328,7 @@ function AvatarStage:setModel(source)
 	end
 	self.rig = rig
 	local at = solve(rig, {})
-	local floor = floorOf(at)
+	local floor = floorOf(at, rig.feet)
 	local head = model:FindFirstChild("Head")
 	local top = head and at[head] and (at[head].Position.Y + head.Size.Y / 2) or floor + 5
 	self.height = math.max(top - floor, 1)
@@ -339,7 +341,7 @@ function AvatarStage:setModel(source)
 	local distance = cover / 2 / math.tan(FOV * RAD / 2)
 	self.camera.CFrame = CFrame.lookAt(Vector3.new(0, self.height, -distance), Vector3.new(0, self.height * 0.66, 0))
 	self:play()
-	self.step = self.step or RunService.Heartbeat:Connect(function(dt)
+	self.step = self.step or RunService.PreRender:Connect(function(dt)
 		self:_update(dt)
 	end)
 	self:_update(0)
@@ -482,7 +484,7 @@ function AvatarStage:_update(dt)
 	local at = solve(rig, pose.joints)
 	local height = self.height
 	-- Feet stay on the grass when the legs bend; `lift` is the jump.
-	local rise = pose.lift * height - floorOf(at)
+	local rise = pose.lift * height - floorOf(at, rig.feet)
 	local turn = CFrame.Angles(0, (self.yaw + pose.yaw) * RAD, 0)
 	local base = turn * CFrame.new(0, rise, 0)
 	for item, cf in pairs(at) do

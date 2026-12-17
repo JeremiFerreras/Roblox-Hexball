@@ -162,4 +162,78 @@ for previous = 1, #Poses.Gestures do
 end
 check("the next gesture is never the same one", not repeats)
 
+local interpolationDoesNotOvershoot = true
+local interpolationPassesThroughKeys = true
+local interpolationHasContinuousSpeed = true
+local epsilon = 0.0001
+local function near(a, b, tolerance)
+	return math.abs(a - b) <= tolerance
+end
+local function within(value, a, b)
+	return value >= math.min(a, b) - 0.001 and value <= math.max(a, b) + 0.001
+end
+local function continuous(left, center, right)
+	local leftSpeed = (center - left) / epsilon
+	local rightSpeed = (right - center) / epsilon
+	return math.abs(leftSpeed - rightSpeed) <= 2
+end
+
+for index, gesture in ipairs(Poses.Gestures) do
+	for keyIndex, key in ipairs(gesture.keys) do
+		local sampled = Poses.gesture(index, key[1])
+		for _, joint in ipairs(Poses.Joints) do
+			local expected = key[2][joint] or { 0, 0, 0 }
+			for axis = 1, 3 do
+				interpolationPassesThroughKeys = interpolationPassesThroughKeys
+					and near(sampled.joints[joint][axis], expected[axis], 0.00001)
+			end
+		end
+		interpolationPassesThroughKeys = interpolationPassesThroughKeys
+			and near(sampled.lift, key[2].lift or 0, 0.00001)
+			and near(sampled.yaw, key[2].yaw or 0, 0.00001)
+		local expectedBall = key[2].ball or Poses.BallRest
+		for axis = 1, 3 do
+			interpolationPassesThroughKeys = interpolationPassesThroughKeys
+				and near(sampled.ball[axis], expectedBall[axis], 0.00001)
+		end
+		if keyIndex > 1 and keyIndex < #gesture.keys then
+			local before = Poses.gesture(index, key[1] - epsilon)
+			local after = Poses.gesture(index, key[1] + epsilon)
+			interpolationHasContinuousSpeed = interpolationHasContinuousSpeed
+				and continuous(before.yaw, sampled.yaw, after.yaw)
+				and continuous(before.joints.RightShoulder[3], sampled.joints.RightShoulder[3], after.joints.RightShoulder[3])
+				and continuous(before.ball[2], sampled.ball[2], after.ball[2])
+		end
+	end
+
+	for segment = 2, #gesture.keys do
+		local a, b = gesture.keys[segment - 1], gesture.keys[segment]
+		for step = 1, 9 do
+			local time = a[1] + (b[1] - a[1]) * step / 10
+			local sampled = Poses.gesture(index, time)
+			for _, joint in ipairs(Poses.Joints) do
+				local left = a[2][joint] or { 0, 0, 0 }
+				local right = b[2][joint] or { 0, 0, 0 }
+				for axis = 1, 3 do
+					interpolationDoesNotOvershoot = interpolationDoesNotOvershoot
+						and within(sampled.joints[joint][axis], left[axis], right[axis])
+				end
+			end
+			interpolationDoesNotOvershoot = interpolationDoesNotOvershoot
+				and within(sampled.lift, a[2].lift or 0, b[2].lift or 0)
+				and within(sampled.yaw, a[2].yaw or 0, b[2].yaw or 0)
+			local leftBall = a[2].ball or Poses.BallRest
+			local rightBall = b[2].ball or Poses.BallRest
+			for axis = 1, 3 do
+				interpolationDoesNotOvershoot = interpolationDoesNotOvershoot
+					and within(sampled.ball[axis], leftBall[axis], rightBall[axis])
+			end
+		end
+	end
+end
+
+check("cubic interpolation preserves every authored keyframe exactly", interpolationPassesThroughKeys)
+check("cubic interpolation has continuous speed at intermediate keys", interpolationHasContinuousSpeed)
+check("cubic interpolation never overshoots authored joint or ball values", interpolationDoesNotOvershoot)
+
 print(string.format("%d profile checks passed", passed))

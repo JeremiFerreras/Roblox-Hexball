@@ -264,6 +264,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 65 | Abrir el perfil tras un partido; pasar el cursor y tocar categorías; probar en teléfono | El hexágono se abre y se deforma, la categoría crece sin cortarse y las demás se apagan | ➖ |
 | 66 | Cuenta nueva: jugar 3 partidas y abrir Perfil y Mapas | Subidas grandes al inicio; los dos mapas se animan al abrir la pestaña | ➖ |
 | 67 | Tras entrar al servidor, abrir PERFIL por primera vez y no cerrarlo ni reabrirlo; repetir con dos clientes en Studio | El retrato 2D permanece mientras replica el avatar; el 3D aparece solo al completar el rig, sin tener que cerrar y abrir de nuevo; cerrar mientras carga y reabrir no muestra un avatar viejo | ➖ |
+| 68 | Abrir PERFIL y observar varios gestos en PC; repetir con FPS variables y arrastrar el avatar mientras se anima | Conserva las mismas poses, giros, balón y duración; las transiciones no se frenan artificialmente en cada punto y el avatar se actualiza antes de cada cuadro, sin predicción ni saltos | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.
@@ -282,3 +283,11 @@ Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qu�
 - Superposición visual: el disco local se dibuja adelantado y los remotos con retraso; ahora el dibujo local se separa de los que toca (solo visual).
 - Simulador y pruebas puestos al día con los cambios de otras sesiones (LoadCharacterAsync, StarterGui, equipamiento dinámico del Hub, sala de intermedio).
 - Pendiente de Studio: capturas de Ctrl+Shift+F5/F7 (FPS, ping, Heartbeat) durante un partido con jugadores reales.
+
+
+## Fluidez de animaciones del perfil 3D (2026-12-17)
+
+- Las poses y sus tiempos originales se mantienen. La interpolación por segmento usa una curva cúbica monotónica con tangentes precalculadas al cargar el módulo; conserva cada keyframe, mantiene velocidad continua entre puntos cuando el movimiento sigue en la misma dirección y evita overshoot.
+- El avatar actualiza sus CFrames en `RunService.PreRender`, sincronizado con el render de la vista 3D; no extrapola ni predice estados futuros.
+- El cálculo del contacto con el césped usa la proyección exacta de los tres semiejes de cada caja orientada sobre el eje Y, equivalente a evaluar sus ocho esquinas, y solo recorre los pies detectados al leer el rig.
+- CI añade comprobaciones de keyframes exactos, continuidad de velocidad y ausencia de overshoot. Pendiente: prueba visual 68 en Roblox Studio.

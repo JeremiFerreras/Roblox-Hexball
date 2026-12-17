@@ -135,14 +135,121 @@ local function blend(a, b, t)
 	return pose
 end
 
--- The pose of gesture `index` at `time` seconds (held on the last key afterwards).
+-- Read one scalar from an authored key. Missing channels mean the neutral pose.
+local function scalar(pose, kind, name, axis)
+	if kind == "joint" then
+		return (pose[name] or ZERO)[axis]
+	elseif kind == "ball" then
+		return (pose.ball or AvatarPoses.BallRest)[axis]
+	end
+	return pose[kind] or 0
+end
+
+-- Shape-preserving tangent (PCHIP): shared by the segments on either side of a key.
+-- Opposite slopes or a held value produce a zero tangent, so the curve never overshoots
+-- an authored angle/position and only slows down where the authored motion actually stops.
+local function tangentAt(keys, index, kind, name, axis)
+	if index == 1 or index == #keys then
+		return 0
+	end
+
+	local previous, current, following = keys[index - 1], keys[index], keys[index + 1]
+	local leftDuration = current[1] - previous[1]
+	local rightDuration = following[1] - current[1]
+	local leftSlope = (scalar(current[2], kind, name, axis) - scalar(previous[2], kind, name, axis)) / leftDuration
+	local rightSlope = (scalar(following[2], kind, name, axis) - scalar(current[2], kind, name, axis)) / rightDuration
+
+	if leftSlope == 0 or rightSlope == 0 or leftSlope * rightSlope <= 0 then
+		return 0
+	end
+
+	local leftWeight = 2 * rightDuration + leftDuration
+	local rightWeight = rightDuration + 2 * leftDuration
+	return (leftWeight + rightWeight) / (leftWeight / leftSlope + rightWeight / rightSlope)
+end
+
+-- Tangents are calculated once when the pose module loads, not on every rendered frame.
+for _, gesture in ipairs(AvatarPoses.Gestures) do
+	local keys = gesture.keys
+	for index, key in ipairs(keys) do
+		local tangent = { joints = {}, ball = {} }
+		for _, joint in ipairs(AvatarPoses.Joints) do
+			tangent.joints[joint] = {
+				tangentAt(keys, index, "joint", joint, 1),
+				tangentAt(keys, index, "joint", joint, 2),
+				tangentAt(keys, index, "joint", joint, 3),
+			}
+		end
+		tangent.lift = tangentAt(keys, index, "lift", nil, 1)
+		tangent.yaw = tangentAt(keys, index, "yaw", nil, 1)
+		tangent.ball = {
+			tangentAt(keys, index, "ball", nil, 1),
+			tangentAt(keys, index, "ball", nil, 2),
+			tangentAt(keys, index, "ball", nil, 3),
+		}
+		key.tangent = tangent
+	end
+end
+
+local function tangentScalar(tangent, kind, name, axis)
+	if kind == "joint" then
+		return tangent.joints[name][axis]
+	elseif kind == "ball" then
+		return tangent.ball[axis]
+	end
+	return tangent[kind]
+end
+
+-- Cubic Hermite interpolation uses only the authored keys and their fixed tangents.
+-- It neither extrapolates nor predicts a future runtime position.
+local function hermite(a, b, tangentA, tangentB, duration, t)
+	local t2, t3 = t * t, t * t * t
+	local h00 = 2 * t3 - 3 * t2 + 1
+	local h10 = t3 - 2 * t2 + t
+	local h01 = -2 * t3 + 3 * t2
+	local h11 = t3 - t2
+	return h00 * a + h10 * duration * tangentA + h01 * b + h11 * duration * tangentB
+end
+
+local function sampleScalar(a, b, kind, name, axis, duration, t)
+	return hermite(
+		scalar(a[2], kind, name, axis),
+		scalar(b[2], kind, name, axis),
+		tangentScalar(a.tangent, kind, name, axis),
+		tangentScalar(b.tangent, kind, name, axis),
+		duration,
+		t
+	)
+end
+
+local function sampleSegment(a, b, duration, t)
+	local pose = { joints = {}, ball = {} }
+	for _, joint in ipairs(AvatarPoses.Joints) do
+		pose.joints[joint] = {
+			sampleScalar(a, b, "joint", joint, 1, duration, t),
+			sampleScalar(a, b, "joint", joint, 2, duration, t),
+			sampleScalar(a, b, "joint", joint, 3, duration, t),
+		}
+	end
+	pose.lift = sampleScalar(a, b, "lift", nil, 1, duration, t)
+	pose.yaw = sampleScalar(a, b, "yaw", nil, 1, duration, t)
+	pose.ball = {
+		sampleScalar(a, b, "ball", nil, 1, duration, t),
+		sampleScalar(a, b, "ball", nil, 2, duration, t),
+		sampleScalar(a, b, "ball", nil, 3, duration, t),
+	}
+	return pose
+end
+
+-- The pose of a gesture at time seconds (held on the last key afterwards).
 function AvatarPoses.gesture(index, time)
 	local keys = AvatarPoses.Gestures[index].keys
 	for key = 2, #keys do
 		local a, b = keys[key - 1], keys[key]
 		if time < b[1] then
-			local t = math.clamp((time - a[1]) / (b[1] - a[1]), 0, 1)
-			return blend(a[2], b[2], t * t * (3 - 2 * t))
+			local duration = b[1] - a[1]
+			local t = math.clamp((time - a[1]) / duration, 0, 1)
+			return sampleSegment(a, b, duration, t)
 		end
 	end
 	local last = keys[#keys][2]

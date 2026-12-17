@@ -81,7 +81,9 @@ jobs:
           "$compiler" src/ReplicatedStorage/HaxballLab/LabClient/init.server.luau >/dev/null
           "$compiler" src/ReplicatedStorage/HaxballLab/MatchHudStatus/init.luau >/dev/null
           "$compiler" src/ReplicatedStorage/HaxballLab/SettingsPanel/init.luau >/dev/null
-          echo "PASS: client, HUD and settings UI modules compile with Luau"
+          "$compiler" src/ReplicatedStorage/HaxballLab/AvatarPoses/init.luau >/dev/null
+          "$compiler" src/ReplicatedStorage/HaxballLab/AvatarStage/init.luau >/dev/null
+          echo "PASS: client, HUD, settings UI and profile avatar modules compile with Luau"
 
       - name: Build the Roblox Studio place from the same sources
         run: python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
