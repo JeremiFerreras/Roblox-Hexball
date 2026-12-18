@@ -739,4 +739,385 @@ GoalEffects.register("lightning", {
 	end,
 })
 
+-- More celebrations. Same rules as above: presentation only, `at.dirX` is the goal's side, so the pitch lies
+-- towards `-at.dirX`. Every particle derives from its index (`noise`), so all clients draw the same thing.
+local function noise(index, salt)
+	local value = math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
+	return value - math.floor(value)
+end
+
+-- Confetti: a cannon pops at the goal and paper in six colours tumbles out towards the pitch and falls.
+local CONFETTI = 42
+
+GoalEffects.register("confetti", {
+	duration = 1.05,
+	delay = 0.1,
+	ballFade = { delay = 0.1, seconds = 0.2 },
+	build = function(kit, context)
+		local palette = {
+			context.color, context.ball, kit.color(255, 205, 60), kit.color(90, 225, 170),
+			kit.color(255, 110, 190), kit.color(110, 170, 255),
+		}
+		local parts = { bits = {} }
+		parts.glow = kit.dot("GoalGlow", context.color)
+		parts.pop = kit.ring("GoalPop", context.ball, 5)
+		for index = 1, CONFETTI do
+			parts.bits[index] = kit.square("GoalConfetti", palette[(index - 1) % #palette + 1])
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local aim = -at.dirX
+		local pop = clamp01(t / 0.2)
+		kit.place(parts.glow, at.x, at.y, (40 + 90 * easeOut(pop)) * s, 0.35 + 0.65 * pop)
+		kit.place(parts.pop, at.x, at.y, (20 + 150 * easeOut(pop)) * s, pop)
+		local fade = clamp01((t - 0.7) / 0.35)
+		for index, bit in ipairs(parts.bits) do
+			local up = 0.25 + noise(index, 1) * 1.2
+			local speed = 170 + noise(index, 2) * 240
+			local x = at.x + aim * math.cos(up) * speed * t * s
+			local y = at.y + (-math.sin(up) * speed * t + 0.5 * 560 * t * t) * s
+			-- The paper flips as it falls: its width follows a cosine.
+			local flip = math.abs(math.cos(t * (9 + noise(index, 3) * 9) + index))
+			local size = (7 + noise(index, 4) * 6) * s
+			local strip = index % 3 == 0 and 0.5 or 1
+			local spin = t * (200 + noise(index, 5) * 400) * (index % 2 == 0 and 1 or -1)
+			kit.box(bit, x, y, size, math.max(1, size * (0.35 + 0.65 * flip) * strip), fade, spin)
+		end
+	end,
+})
+
+-- Inferno: the ball ignites. Layers of flame (red, orange, yellow) lick upwards, embers fly, and it dies down
+-- into smoke.
+local FLAMES = 14
+local EMBERS = 10
+local SMOKE = 6
+
+GoalEffects.register("inferno", {
+	duration = 1.05,
+	delay = 0.08,
+	ballFade = swapBall(0.08),
+	build = function(kit, context)
+		local parts = { smoke = {}, red = {}, orange = {}, yellow = {}, embers = {} }
+		parts.halo = kit.dot("GoalHeat", kit.color(255, 70, 20))
+		parts.ring = kit.ring("GoalHeatRing", kit.color(255, 150, 40), 4)
+		for index = 1, SMOKE do
+			parts.smoke[index] = kit.dot("GoalSmoke", kit.color(60, 54, 58))
+		end
+		for index = 1, FLAMES do
+			parts.red[index] = kit.pill("GoalFlame", kit.color(215, 45, 25))
+		end
+		for index = 1, FLAMES do
+			parts.orange[index] = kit.pill("GoalFlame", kit.color(255, 125, 25))
+		end
+		for index = 1, FLAMES do
+			parts.yellow[index] = kit.pill("GoalFlame", kit.color(255, 215, 70))
+		end
+		parts.core = kit.dot("GoalCore", kit.color(255, 245, 200))
+		for index = 1, EMBERS do
+			parts.embers[index] = kit.dot("GoalEmber", kit.color(255, 190, 80))
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local grow = easeOut(clamp01(t / 0.2))
+		local env = grow * (1 - clamp01((t - 0.62) / 0.4))
+		local alive = env > 0.02
+		kit.place(parts.halo, at.x, at.y, 130 * env * s, alive and 1 - 0.25 * env or 1)
+		local wave = clamp01(t / 0.5)
+		kit.place(parts.ring, at.x, at.y, (30 + 130 * easeOut(wave)) * s, wave)
+		local function layer(list, height, width, speed, salt)
+			for index, flame in ipairs(list) do
+				local phase = (t * speed + noise(index, salt)) % 1
+				local spread = (noise(index, salt + 1) - 0.5) * 2
+				local x = at.x + (spread * 24 * (1 - phase * 0.5) + math.sin(phase * 6 + index) * 7 * phase) * s * env
+				local y = at.y - (phase * height - 10) * s * env
+				local w = width * (1 - phase * 0.8) * env * s
+				kit.box(flame, x, y, w, w * 1.9, alive and 0.1 + 0.9 * phase * phase or 1, spread * 12 * phase)
+			end
+		end
+		layer(parts.red, 100, 28, 1.5, 3)
+		layer(parts.orange, 78, 21, 1.9, 7)
+		layer(parts.yellow, 54, 14, 2.4, 11)
+		local flicker = 0.9 + 0.1 * math.sin(t * 42)
+		kit.place(parts.core, at.x, at.y - 4 * s, 30 * env * flicker * s, alive and 0.05 or 1)
+		for index, ember in ipairs(parts.embers) do
+			local phase = (t * 1.3 + noise(index, 2)) % 1
+			kit.place(ember, at.x + (noise(index, 5) - 0.5) * 90 * phase * s + math.sin(phase * 9 + index) * 5 * s,
+				at.y - phase * 125 * s, 5 * (1 - phase) * s * env, alive and phase ^ 1.5 or 1)
+		end
+		for index, puff in ipairs(parts.smoke) do
+			local life = clamp01((t - 0.4 - index * 0.04) / 0.6)
+			local x = at.x + (noise(index, 8) - 0.5) * 36 * s + life * 12 * s
+			kit.place(puff, x, at.y - (20 + 80 * life) * s, (18 + 22 * life) * s, life <= 0 and 1 or 0.55 + 0.45 * life)
+		end
+	end,
+})
+
+-- Comet: a streak of fire falls from the pitch side onto the ball in the net and bursts on impact: flash,
+-- shockwave, dust, scorch mark and flying debris.
+local TRAIL = 18
+local DEBRIS = 12
+local DUST = 8
+
+GoalEffects.register("comet", {
+	duration = 1.05,
+	delay = 0,
+	ballFade = { delay = 0.28, seconds = 0.08 },
+	build = function(kit, context)
+		local parts = { trail = {}, dust = {}, debris = {} }
+		local flames = { kit.color(255, 220, 90), kit.color(255, 140, 40), kit.color(225, 60, 30) }
+		parts.scorch = kit.pill("GoalScorch", kit.color(255, 120, 30))
+		for index = 1, DUST do
+			parts.dust[index] = kit.dot("GoalDust", kit.color(125, 108, 98))
+		end
+		for index = TRAIL, 1, -1 do
+			parts.trail[index] = kit.dot("GoalTrail", flames[index % 3 + 1])
+		end
+		parts.headGlow = kit.dot("GoalCometGlow", kit.color(255, 150, 50))
+		parts.head = kit.dot("GoalCometHead", context.ball)
+		parts.shock = kit.ring("GoalShock", kit.color(255, 170, 60), 6)
+		parts.flash = kit.dot("GoalFlash", kit.color(255, 250, 235))
+		for index = 1, DEBRIS do
+			parts.debris[index] = kit.square("GoalDebris", index % 2 == 0 and kit.color(60, 48, 44) or kit.color(255, 140, 40))
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local aim = -at.dirX
+		local startX, startY = at.x + aim * 170 * s, at.y - 140 * s
+		local function path(k)
+			return startX + (at.x - startX) * k, startY + (at.y - startY) * k
+		end
+		local head = clamp01(t / 0.3) ^ 2
+		local landed = t >= 0.3
+		local trailFade = clamp01((t - 0.3) / 0.15)
+		for index = 1, TRAIL do
+			local x, y = path(math.max(0, head - index * 0.03 * (0.4 + head)))
+			local weight = 1 - index / TRAIL
+			kit.place(parts.trail[index], x, y, (4 + 14 * weight) * s, (landed or t <= 0) and 1 or math.min(1, 0.1 + 0.9 * (1 - weight) + trailFade))
+		end
+		local hx, hy = path(head)
+		kit.place(parts.headGlow, hx, hy, 40 * s, landed and 1 or 0.45)
+		kit.place(parts.head, hx, hy, 17 * s, landed and 1 or 0)
+
+		local u = math.max(0, t - 0.3)
+		local hit = landed and 1 or 0
+		kit.place(parts.flash, at.x, at.y, (30 + 150 * easeOut(clamp01(u / 0.12))) * s, hit == 0 and 1 or clamp01(u / 0.2))
+		kit.place(parts.shock, at.x, at.y, (20 + 190 * easeOut(clamp01(u / 0.5))) * s, hit == 0 and 1 or clamp01(u / 0.5))
+		local glow = clamp01((u - 0.1) / 0.65)
+		kit.box(parts.scorch, at.x, at.y + 6 * s, 70 * s, 22 * s, hit == 0 and 1 or 0.6 + 0.4 * glow * glow)
+		for index, puff in ipairs(parts.dust) do
+			local life = clamp01((u - index * 0.015) / 0.6)
+			local side = (noise(index, 4) - 0.5) * 2
+			kit.place(puff, at.x + side * (20 + 70 * easeOut(life)) * s, at.y - (6 + 45 * life) * s * (0.5 + noise(index, 6)),
+				(20 + 22 * noise(index, 9) + 18 * life) * s, (hit == 0 or life <= 0) and 1 or 0.35 + 0.65 * life)
+		end
+		for index, chunk in ipairs(parts.debris) do
+			local up = 0.3 + noise(index, 1) * 1.2
+			local speed = 140 + noise(index, 2) * 200
+			local direction = (noise(index, 3) - 0.35) * 2 * aim
+			local x = at.x + direction * speed * 0.7 * u * s
+			local y = at.y + (-math.sin(up) * speed * u + 0.5 * 520 * u * u) * s
+			local size = (6 + noise(index, 4) * 6) * s
+			kit.box(chunk, x, y, size, size, hit == 0 and 1 or clamp01((u - 0.35) / 0.35), u * (300 + noise(index, 5) * 500))
+		end
+	end,
+})
+
+-- Frost: the net flash-freezes. Ice spikes grow in a star, a frozen ball sits in the middle, frost rings
+-- spread and sparkles twinkle before the whole thing breaks into glints.
+local SPIKES_ICE = 12
+local TWINKLES = 10
+
+GoalEffects.register("frost", {
+	duration = 1,
+	delay = 0.05,
+	ballFade = swapBall(0.05),
+	build = function(kit, context)
+		local ice, snow, deep = kit.color(170, 225, 255), kit.color(238, 250, 255), kit.color(80, 160, 245)
+		local parts = { long = {}, short = {}, twinkles = {} }
+		parts.flash = kit.dot("GoalFlash", snow)
+		parts.ringOuter = kit.ring("GoalFrostRing", deep, 5)
+		parts.ringTeam = kit.ring("GoalFrostTeam", context.color, 3)
+		for index = 1, SPIKES_ICE do
+			parts.long[index] = kit.square("GoalIceSpike", index % 2 == 0 and ice or snow)
+		end
+		for index = 1, SPIKES_ICE do
+			parts.short[index] = kit.square("GoalIceShard", deep)
+		end
+		parts.ball = kit.pill("GoalFrozenBall", ice)
+		parts.shell = kit.ring("GoalFrozenShell", snow, 3)
+		for index = 1, TWINKLES do
+			parts.twinkles[index] = kit.square("GoalGlint", snow)
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local grow = easeOut(clamp01(t / 0.22))
+		local breakUp = clamp01((t - 0.72) / 0.28)
+		local flash = clamp01(t / 0.2)
+		kit.place(parts.flash, at.x, at.y, (50 + 110 * flash) * s, flash >= 1 and 1 or 0.2 + 0.8 * flash)
+		local wave = clamp01(t / 0.55)
+		kit.place(parts.ringOuter, at.x, at.y, (24 + 150 * easeOut(wave)) * s, wave)
+		local second = clamp01((t - 0.12) / 0.55)
+		kit.place(parts.ringTeam, at.x, at.y, (18 + 105 * easeOut(second)) * s, t < 0.12 and 1 or second)
+		for index = 1, SPIKES_ICE do
+			local angle = (index - 1) / SPIKES_ICE * TAU + 0.26
+			local long = (index % 2 == 0 and 86 or 58) * grow
+			local short = 30 * grow
+			local fade = math.min(1, breakUp * 1.4)
+			local cx, cy = math.cos(angle), math.sin(angle)
+			kit.box(parts.long[index], at.x + cx * (long / 2 + 12) * s, at.y + cy * (long / 2 + 12) * s, long * s, 6 * s,
+				grow <= 0 and 1 or fade, math.deg(angle))
+			local side = angle + (index % 2 == 0 and 0.34 or -0.34)
+			kit.box(parts.short[index], at.x + math.cos(side) * (short / 2 + 26) * s, at.y + math.sin(side) * (short / 2 + 26) * s,
+				short * s, 4 * s, grow <= 0 and 1 or fade, math.deg(side))
+		end
+		local shake = math.sin(t * 80) * (1 - clamp01(t / 0.5)) * 2 * s
+		local frozen = 1 - clamp01((t - 0.6) / 0.12)
+		kit.box(parts.ball, at.x + shake, at.y, 22 * s, 22 * s, frozen > 0 and 0.05 or 1)
+		kit.place(parts.shell, at.x + shake, at.y, 32 * s * (1 + breakUp * 0.5), frozen > 0 and clamp01(t / 0.15) * 0.4 or 1)
+		for index, glint in ipairs(parts.twinkles) do
+			local angle = noise(index, 1) * TAU
+			local reach = (28 + noise(index, 2) * 70) * grow * s
+			local pulse = math.abs(math.sin(t * (7 + noise(index, 3) * 6) + index))
+			local size = (3 + 5 * pulse) * s
+			kit.box(glint, at.x + math.cos(angle) * reach, at.y + math.sin(angle) * reach - breakUp * 30 * s, size, size,
+				(grow <= 0 or breakUp >= 1) and 1 or 0.1 + 0.6 * (1 - pulse) + breakUp * 0.3, 45)
+		end
+	end,
+})
+
+-- Jackpot: a shower of gold coins. Each one spins (its width follows a cosine), has a darker rim, and they
+-- rain down towards the pitch while a gold glow pulses.
+local COINS = 22
+local GLINTS = 8
+
+GoalEffects.register("jackpot", {
+	duration = 1.05,
+	delay = 0.08,
+	ballFade = { delay = 0.08, seconds = 0.2 },
+	build = function(kit, context)
+		local parts = { rims = {}, faces = {}, glints = {} }
+		parts.glow = kit.dot("GoalGoldGlow", kit.color(255, 200, 60))
+		parts.ring = kit.ring("GoalGoldRing", kit.color(255, 230, 130), 4)
+		for index = 1, COINS do
+			parts.rims[index] = kit.pill("GoalCoinRim", kit.color(190, 125, 20))
+			parts.faces[index] = kit.pill("GoalCoinFace", kit.color(255, 215, 70))
+		end
+		for index = 1, GLINTS do
+			parts.glints[index] = kit.square("GoalCoinGlint", kit.color(255, 255, 235))
+		end
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local aim = -at.dirX
+		local pulse = clamp01(t / 0.3)
+		local beat = 0.85 + 0.15 * math.sin(t * 24)
+		kit.place(parts.glow, at.x, at.y, (50 + 110 * easeOut(pulse)) * beat * s, 0.55 + 0.45 * clamp01(t / 0.6))
+		kit.place(parts.ring, at.x, at.y, (20 + 160 * easeOut(pulse)) * s, pulse)
+		local fade = clamp01((t - 0.75) / 0.3)
+		for index = 1, COINS do
+			local launch = noise(index, 6) * 0.2
+			local u = t - launch
+			local up = 0.45 + noise(index, 1) * 1.05
+			local speed = 210 + noise(index, 2) * 190
+			local x = at.x + aim * math.cos(up) * speed * 0.85 * math.max(0, u) * s + (noise(index, 7) - 0.5) * 20 * s
+			local y = at.y + (-math.sin(up) * speed * math.max(0, u) + 0.5 * 640 * math.max(0, u) ^ 2) * s
+			local width = math.abs(math.cos(u * (11 + noise(index, 3) * 7) + index))
+			local size = (13 + noise(index, 4) * 5) * s
+			local hidden = u <= 0 and 1 or fade
+			kit.box(parts.rims[index], x, y, math.max(2, size * (0.25 + 0.75 * width)), size, hidden)
+			kit.box(parts.faces[index], x, y, math.max(1, size * 0.7 * (0.25 + 0.75 * width)), size * 0.7, hidden)
+		end
+		for index, glint in ipairs(parts.glints) do
+			local angle = noise(index, 3) * TAU
+			local reach = (22 + noise(index, 8) * 60) * easeOut(clamp01(t / 0.4)) * s
+			local twinkle = math.abs(math.sin(t * (9 + noise(index, 9) * 8) + index))
+			local size = (4 + 8 * twinkle) * s
+			kit.box(glint, at.x + math.cos(angle) * reach, at.y + math.sin(angle) * reach, size, size,
+				(t <= 0 or fade >= 1) and 1 or 0.2 + 0.8 * (1 - twinkle) + fade * 0.5, 45)
+		end
+	end,
+})
+
+-- Neon: the pitch goes dark and the goal lights up like a synthwave sign: diamond outlines in pink and cyan
+-- pulse outwards, light beams spin, and a scan line sweeps down.
+local WAVES = 4
+local BEAMS = 10
+
+GoalEffects.register("neon", {
+	duration = 1,
+	delay = 0.1,
+	ballFade = { delay = 0.1, seconds = 0.15 },
+	build = function(kit, context)
+		local pink, cyan = kit.color(255, 40, 160), kit.color(40, 230, 255)
+		local parts = { glow = {}, edge = {}, beams = {} }
+		-- Three discs of different sizes stack into a soft vignette instead of one hard-edged circle.
+		parts.shades = {}
+		for index = 1, 3 do
+			parts.shades[index] = kit.dot("GoalNightShade", kit.color(12, 6, 42))
+		end
+		for wave = 1, WAVES do
+			parts.glow[wave], parts.edge[wave] = {}, {}
+			local color = wave % 2 == 1 and pink or cyan
+			for side = 1, 4 do
+				parts.glow[wave][side] = kit.bar("GoalNeonGlow", color)
+			end
+			for side = 1, 4 do
+				parts.edge[wave][side] = kit.bar("GoalNeonEdge", kit.color(255, 245, 255))
+			end
+		end
+		for index = 1, BEAMS do
+			parts.beams[index] = kit.bar("GoalNeonBeam", index % 2 == 0 and pink or cyan)
+		end
+		parts.scanGlow = kit.bar("GoalScanGlow", cyan)
+		parts.scan = kit.bar("GoalScan", kit.color(235, 255, 255))
+		parts.core = kit.pill("GoalNeonCore", context.color)
+		parts.spark = kit.pill("GoalNeonSpark", kit.color(255, 255, 255))
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local night = clamp01(t / 0.15) * (1 - clamp01((t - 0.8) / 0.2))
+		for index, shade in ipairs(parts.shades) do
+			kit.place(shade, at.x, at.y, (410 - index * 85) * s, night > 0 and 1 - 0.22 * night or 1)
+		end
+		local flick = (math.floor(t * 30) % 5 == 0) and 0.25 or 0
+		for wave = 1, WAVES do
+			local life = clamp01((t - (wave - 1) * 0.1) / 0.55)
+			local radius = (10 + 125 * easeOut(life)) * s
+			local alpha = life <= 0 and 1 or math.min(1, life ^ 1.6 + flick)
+			local corners = { { radius, 0 }, { 0, radius }, { -radius, 0 }, { 0, -radius } }
+			for side = 1, 4 do
+				local a, b = corners[side], corners[side % 4 + 1]
+				kit.line(parts.glow[wave][side], at.x + a[1], at.y + a[2], at.x + b[1], at.y + b[2], 11 * s, math.min(1, alpha + 0.45))
+				kit.line(parts.edge[wave][side], at.x + a[1], at.y + a[2], at.x + b[1], at.y + b[2], 3 * s, alpha)
+			end
+		end
+		local beamLife = clamp01(t / 0.25) * (1 - clamp01((t - 0.55) / 0.4))
+		for index, beam in ipairs(parts.beams) do
+			local angle = index / BEAMS * TAU + t * 2.4
+			local near, far = 16 * s, (30 + 120 * easeOut(clamp01(t / 0.3))) * s
+			kit.line(beam, at.x + math.cos(angle) * near, at.y + math.sin(angle) * near,
+				at.x + math.cos(angle) * far, at.y + math.sin(angle) * far, 3 * s, beamLife > 0 and 1 - 0.8 * beamLife or 1)
+		end
+		local sweep = clamp01((t - 0.1) / 0.5)
+		local sweepY = at.y - 90 * s + 180 * s * sweep
+		local sweepAlpha = (sweep <= 0 or sweep >= 1) and 1 or 0.15
+		kit.line(parts.scanGlow, at.x - 110 * s, sweepY, at.x + 110 * s, sweepY, 9 * s, math.min(1, sweepAlpha + 0.5))
+		kit.line(parts.scan, at.x - 110 * s, sweepY, at.x + 110 * s, sweepY, 2.5 * s, sweepAlpha)
+		local beat = 1 + 0.12 * math.sin(t * 34)
+		local core = clamp01(t / 0.12) * (1 - clamp01((t - 0.6) / 0.3))
+		kit.box(parts.core, at.x, at.y, 34 * core * beat * s, 34 * core * beat * s, core > 0 and 0.05 or 1)
+		kit.box(parts.spark, at.x, at.y, 16 * core * s, 16 * core * s, core > 0 and 0 or 1)
+	end,
+})
+
 return GoalEffects
