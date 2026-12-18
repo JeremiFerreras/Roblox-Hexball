@@ -211,19 +211,23 @@ function builders.heart(root, _, color)
 	box(root, "LobeRight", 0.69, 0.36, 0.5, 0.5, color, 0.5)
 end
 
--- Backpack: a rounded body (`color`), a carrying handle on top, a flap seam and a front pocket.
-function builders.backpack(root, size, color)
-	-- Mochila: asa pequeña arriba, cuerpo alto, bolsillo frontal y tirantes a los lados (no un candado).
-	box(root, "Strap", 0.5, 0.08, 0.2, 0.1, color, 0.5)
-	box(root, "StrapL", 0.07, 0.62, 0.1, 0.42, color, 0.5)
-	box(root, "StrapR", 0.93, 0.62, 0.1, 0.42, color, 0.5)
-	box(root, "Body", 0.5, 0.52, 0.66, 0.8, color, 0.42)
-	local flap = box(root, "Flap", 0.5, 0.3, 0.5, 0.05, WHITE, 0.5)
-	flap.BackgroundTransparency = 0.4
-	local pocket = box(root, "Pocket", 0.5, 0.68, 0.46, 0.3, WHITE, 0.25)
-	pocket.BackgroundTransparency = 0.5
-	local zip = box(root, "Zip", 0.5, 0.58, 0.46, 0.04, WHITE, 0.5)
-	zip.BackgroundTransparency = 0.25
+-- Mochila: asa en arco, cuerpo alto, tapa con hebilla de latón (`accent`), bolsillo frontal con cierre y dos
+-- bolsillos laterales. Las partes en sombra son el mismo `color` más oscuro, así sirve en cualquier paleta.
+function builders.backpack(root, size, color, accent)
+	local shade = color:Lerp(Color3.new(0, 0, 0), 0.3)
+	local deep = color:Lerp(Color3.new(0, 0, 0), 0.45)
+	local light = color:Lerp(Color3.new(1, 1, 1), 0.55)
+	local thick = math.max(1.5, size / 11)
+	local handle = ring(root, "Handle", 0.5, 0.15, 0.3, 0.26, color, thick, 0.5)
+	handle.ZIndex = 1
+	box(root, "SideLeft", 0.13, 0.7, 0.16, 0.3, deep, 0.35, 0, 1)
+	box(root, "SideRight", 0.87, 0.7, 0.16, 0.3, deep, 0.35, 0, 1)
+	box(root, "Body", 0.5, 0.56, 0.66, 0.8, color, 0.3, 0, 2)
+	box(root, "Flap", 0.5, 0.33, 0.66, 0.36, shade, 0.4, 0, 3)
+	box(root, "Buckle", 0.5, 0.47, 0.15, 0.12, accent or GOLD, 0.25, 0, 4)
+	box(root, "Pocket", 0.5, 0.77, 0.46, 0.28, shade, 0.3, 0, 3)
+	box(root, "Zip", 0.5, 0.68, 0.4, 0.035, light, 0.5, 0, 4)
+	box(root, "ZipPull", 0.66, 0.7, 0.05, 0.07, light, 0.5, 0, 4)
 end
 
 UiIcons.kinds = builders

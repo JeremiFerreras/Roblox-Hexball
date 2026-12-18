@@ -1,4 +1,4 @@
--- Inventario: lo que tienes, en dos categorías (efectos de gol y cosméticos). Fondo blanco, icono de mochila.
+-- Inventario: lo que tienes, en dos categorías (efectos de gol y cosméticos). Cuero marrón de mochila.
 -- Solo pide y dibuja: ni el equipar ni la propiedad se deciden aquí, los valida el servidor.
 local TweenService = game:GetService("TweenService")
 local UiIcons = require(script.Parent:WaitForChild("UiIcons"))
@@ -7,12 +7,19 @@ local GoalCards = require(script.Parent:WaitForChild("GoalCards"))
 local Panel = {}
 Panel.__index = Panel
 
+-- Paleta de mochila: cuero marrón, costuras beige y herrajes de latón.
 local WHITE = Color3.fromRGB(255, 255, 255)
-local INK = Color3.fromRGB(28, 32, 38)
-local GRAY = Color3.fromRGB(112, 120, 130)
-local LINE = Color3.fromRGB(224, 228, 233)
-local TILE = Color3.fromRGB(244, 246, 248)
-local GREEN = Color3.fromRGB(46, 160, 80)
+local LEATHER_DARK = Color3.fromRGB(50, 33, 22)
+local SADDLE = Color3.fromRGB(150, 104, 62)
+local STITCH = Color3.fromRGB(226, 196, 150)
+local TILE = Color3.fromRGB(96, 66, 45)
+local TILE_SELECTED = Color3.fromRGB(122, 86, 57)
+local LINE = Color3.fromRGB(128, 90, 60)
+local TEXT = Color3.fromRGB(248, 236, 214)
+local MUTED = Color3.fromRGB(204, 176, 142)
+local BRASS = Color3.fromRGB(226, 170, 78)
+local BRASS_TEXT = Color3.fromRGB(52, 33, 20)
+local GREEN = Color3.fromRGB(150, 216, 140)
 local BLUE = Color3.fromRGB(58, 110, 200)
 local STAGE = Color3.fromRGB(46, 84, 58)
 
@@ -132,21 +139,27 @@ function Panel:_build()
 		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 })
 	self.fitScale = create("UIScale", fit, { Scale = 1 })
 	local window = create("Frame", fit, { Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(WINDOW_W, WINDOW_H), BackgroundColor3 = WHITE,
+		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(WINDOW_W, WINDOW_H), BackgroundColor3 = WHITE, -- el degradado multiplica este color: blanco deja los marrones tal cual
 		BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2 })
 	round(window, 18)
-	stroke(window, LINE, 2)
+	stroke(window, SADDLE, 3)
+	-- Cuero con un poco más de luz arriba, y una costura que lo rodea.
+	create("UIGradient", window, { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(96, 66, 44), Color3.fromRGB(64, 43, 29)) })
+	local stitching = create("Frame", window, { Name = "Stitching", Position = UDim2.fromOffset(8, 8),
+		Size = UDim2.new(1, -16, 1, -16), BackgroundTransparency = 1, BorderSizePixel = 0 })
+	round(stitching, 12)
+	create("UIStroke", stitching, { Color = STITCH, Thickness = 1, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	self.window = window
 	self.animScale = create("UIScale", window, { Scale = 1 })
 
-	local icon = UiIcons.make(window, "backpack", 36, INK)
+	local icon = UiIcons.make(window, "backpack", 40, STITCH, BRASS)
 	icon.Position = UDim2.fromOffset(44, 40)
-	local title = label(window, "Title", "Inventario", 26, INK, Enum.Font.GothamBlack)
+	local title = label(window, "Title", "Inventario", 26, TEXT, Enum.Font.GothamBold)
 	title.Position = UDim2.fromOffset(74, 18)
 	title.Size = UDim2.fromOffset(300, 44)
 	local close = create("TextButton", window, { Name = "Close", AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -20, 0, 20), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = TILE, BorderSizePixel = 0,
-		Text = "X", TextColor3 = INK, TextSize = 16, Font = Enum.Font.GothamBlack, AutoButtonColor = true })
+		Position = UDim2.new(1, -20, 0, 20), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = LEATHER_DARK, BorderSizePixel = 0,
+		Text = "X", TextColor3 = TEXT, TextSize = 16, Font = Enum.Font.GothamBold, AutoButtonColor = true })
 	round(close, 10)
 	close.Activated:Connect(function()
 		self:close()
@@ -156,8 +169,8 @@ function Panel:_build()
 	for index, tab in ipairs(TABS) do
 		local button = create("TextButton", window, { Name = "Tab_" .. tab.id,
 			Position = UDim2.fromOffset(24 + (index - 1) * 196, 76), Size = UDim2.fromOffset(188, 38),
-			BackgroundColor3 = TILE, BorderSizePixel = 0, Text = tab.label, TextColor3 = GRAY, TextSize = 15,
-			Font = Enum.Font.GothamBlack, AutoButtonColor = false })
+			BackgroundColor3 = TILE, BorderSizePixel = 0, Text = tab.label, TextColor3 = MUTED, TextSize = 15,
+			Font = Enum.Font.GothamBold, AutoButtonColor = false })
 		round(button, 19)
 		button.Activated:Connect(function()
 			self:setTab(tab.id)
@@ -173,22 +186,23 @@ function Panel:_build()
 	self.stage = create("Frame", side, { Name = "Stage", Size = UDim2.fromOffset(SIDE_W, 210), BackgroundColor3 = STAGE,
 		BorderSizePixel = 0, ClipsDescendants = true })
 	round(self.stage, 14)
-	self.sideTitle = label(side, "ItemName", "", 20, INK, Enum.Font.GothamBlack)
+	stroke(self.stage, SADDLE, 2)
+	self.sideTitle = label(side, "ItemName", "", 20, TEXT, Enum.Font.GothamBold)
 	self.sideTitle.Position = UDim2.fromOffset(2, 220)
 	self.sideTitle.Size = UDim2.fromOffset(SIDE_W, 26)
-	self.sideInfo = label(side, "ItemInfo", "", 13, GRAY, Enum.Font.GothamMedium)
+	self.sideInfo = label(side, "ItemInfo", "", 13, MUTED, Enum.Font.GothamMedium)
 	self.sideInfo.Position = UDim2.fromOffset(2, 248)
 	self.sideInfo.Size = UDim2.fromOffset(SIDE_W, 38)
 	self.sideInfo.TextWrapped = true
 	self.sideInfo.TextYAlignment = Enum.TextYAlignment.Top
 	self.sideAction = create("TextButton", side, { Name = "Equip", Position = UDim2.fromOffset(0, 292),
-		Size = UDim2.fromOffset(SIDE_W, 44), BackgroundColor3 = BLUE, BorderSizePixel = 0, Text = "", TextColor3 = WHITE,
-		TextSize = 16, Font = Enum.Font.GothamBlack, AutoButtonColor = false })
+		Size = UDim2.fromOffset(SIDE_W, 44), BackgroundColor3 = BRASS, BorderSizePixel = 0, Text = "", TextColor3 = BRASS_TEXT,
+		TextSize = 16, Font = Enum.Font.GothamBold, AutoButtonColor = false })
 	round(self.sideAction, 12)
 	self.sideAction.Activated:Connect(function()
 		self:_equipSelected()
 	end)
-	self.empty = label(self.list, "Empty", "", 15, GRAY, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	self.empty = label(self.list, "Empty", "", 15, MUTED, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 	self.empty.Size = UDim2.new(1, -10, 0, 120)
 	self.empty.TextWrapped = true
 
@@ -211,7 +225,7 @@ function Panel:_items()
 		if not state then
 			return items, 0, 0
 		end
-		table.insert(items, { id = "", name = "Clásico", sub = "El de siempre", color = GRAY, worn = state.equipped == "" })
+		table.insert(items, { id = "", name = "Clásico", sub = "El de siempre", color = MUTED, worn = state.equipped == "" })
 		for _, effect in ipairs(GoalCards.Effects) do
 			if state.owned[effect.id] then
 				local rarity = GoalCards.Rarities[effect.rarity]
@@ -246,8 +260,8 @@ function Panel:_render()
 	local items, count, total = self:_items()
 	for _, tab in ipairs(TABS) do
 		local button, selected = self.tabButtons[tab.id], tab.id == self.tab
-		button.BackgroundColor3 = selected and INK or TILE
-		button.TextColor3 = selected and WHITE or GRAY
+		button.BackgroundColor3 = selected and BRASS or TILE
+		button.TextColor3 = selected and BRASS_TEXT or MUTED
 		button.Text = tab.label
 	end
 	local active = self.tabButtons[self.tab]
@@ -281,9 +295,9 @@ function Panel:_render()
 	for index, item in ipairs(items) do
 		local row = create("TextButton", self.list, { Name = "Item_" .. (item.id == "" and "classic" or item.id),
 			Position = UDim2.fromOffset(0, (index - 1) * (ROW_H + ROW_GAP)), Size = UDim2.new(1, -10, 0, ROW_H),
-			BackgroundColor3 = item == found and WHITE or TILE, BorderSizePixel = 0, AutoButtonColor = false, Text = "" })
+			BackgroundColor3 = item == found and TILE_SELECTED or TILE, BorderSizePixel = 0, AutoButtonColor = false, Text = "" })
 		round(row, 12)
-		stroke(row, item == found and INK or LINE, item == found and 2 or 1)
+		stroke(row, item == found and BRASS or LINE, item == found and 2 or 1)
 		if self.tab == "cosmetics" then
 			local thumb = disc(row, 40, item.id, Art)
 			thumb.Position = UDim2.fromOffset(32, ROW_H / 2)
@@ -293,19 +307,19 @@ function Panel:_render()
 				BorderSizePixel = 0 })
 			round(dot, 8)
 		end
-		local name = label(row, "Name", item.name, 17, INK, Enum.Font.GothamBlack)
+		local name = label(row, "Name", item.name, 17, TEXT, Enum.Font.GothamBold)
 		name.Position = UDim2.fromOffset(62, 8)
 		name.Size = UDim2.new(1, -190, 0, 20)
-		local sub = label(row, "Detail", item.sub, 12, GRAY, Enum.Font.GothamMedium)
+		local sub = label(row, "Detail", item.sub, 12, MUTED, Enum.Font.GothamMedium)
 		sub.Position = UDim2.fromOffset(62, 29)
 		sub.Size = UDim2.new(1, -190, 0, 18)
 		local action = create("TextButton", row, { Name = "Action", AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(98, 32), BorderSizePixel = 0, Text = "",
-			TextSize = 14, Font = Enum.Font.GothamBlack, AutoButtonColor = false })
+			TextSize = 14, Font = Enum.Font.GothamBold, AutoButtonColor = false })
 		round(action, 9)
 		action.Text = item.worn and "En uso" or (self.tab == "cosmetics" and "Equipar" or "Equipar")
-		action.BackgroundColor3 = item.worn and TILE or BLUE
-		action.TextColor3 = item.worn and GREEN or WHITE
+		action.BackgroundColor3 = item.worn and LEATHER_DARK or BRASS
+		action.TextColor3 = item.worn and GREEN or BRASS_TEXT
 		row.Activated:Connect(function()
 			self:_select(item.id)
 		end)
@@ -321,6 +335,7 @@ end
 function Panel:_renderSide(item)
 	local key = self.tab .. ":" .. tostring(item and item.id)
 	self.sideAction.Visible = item ~= nil
+	self.stage.Visible = item ~= nil -- sin objeto, no hay un recuadro verde vacío
 	if not item then
 		self:_stopPreview()
 		self.sideTitle.Text, self.sideInfo.Text = "", ""
@@ -329,8 +344,8 @@ function Panel:_renderSide(item)
 	end
 	self.sideTitle.Text = item.name
 	self.sideAction.Text = item.worn and (self.tab == "cosmetics" and "Quitar" or "En uso") or "Equipar"
-	self.sideAction.BackgroundColor3 = item.worn and TILE or BLUE
-	self.sideAction.TextColor3 = item.worn and (self.tab == "cosmetics" and INK or GREEN) or WHITE
+	self.sideAction.BackgroundColor3 = item.worn and LEATHER_DARK or BRASS
+	self.sideAction.TextColor3 = item.worn and (self.tab == "cosmetics" and TEXT or GREEN) or BRASS_TEXT
 	if self.tab == "goalfx" then
 		self.sideInfo.Text = item.sub .. ". Todos lo ven cuando marcas."
 	else
