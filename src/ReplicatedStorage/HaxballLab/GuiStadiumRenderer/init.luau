@@ -1241,13 +1241,13 @@ function Renderer:_renderTrail(trail, layout, camera)
         end
         if visible then
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
-            local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
+            local diameter = math.max(2, (3 + 5 * dot.strength) * layout.scale)
             token.Position = self.ui.offset(x, y)
             if state.diameter ~= diameter then
                 state.diameter = diameter
                 token.Size = self.ui.offset(diameter, diameter)
             end
-            local transparency = 1 - 0.55 * dot.strength
+            local transparency = 1 - 0.5 * dot.strength
             if state.transparency ~= transparency then
                 state.transparency = transparency
                 token.BackgroundTransparency = transparency

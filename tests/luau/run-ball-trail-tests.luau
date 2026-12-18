@@ -15,16 +15,17 @@ local function near(a, b, epsilon)
     return math.abs(a - b) <= (epsilon or 1e-4)
 end
 
--- A steady 60 Hz path should produce 14 positions at consistent temporal intervals.
+-- A steady 60 Hz path should produce 28 positions at consistent temporal intervals.
 local trail = BallTrail.new()
 local dots
 for tick = 0, 60 do
     dots = trail:sample(tick, 0, tick / 60, 10, 1, false, true, 10)
 end
-check("trail returns a fixed 14-dot pool", dots ~= nil and #dots == 14)
-check("first dot position is 50 ms behind the displayed ball", dots and near(dots[1].x, 57))
-check("last dot reaches the 700 ms history point", dots and dots[14].visible and near(dots[14].x, 18))
-check("dots fade by age through their strength", dots and dots[1].strength > dots[14].strength)
+check("trail returns a fixed 28-dot pool", dots ~= nil and #dots == 28)
+check("first dot position is 25 ms behind the displayed ball", dots and near(dots[1].x, 58.5))
+check("second dot is another 25 ms behind", dots and near(dots[2].x, 57))
+check("last dot still reaches the 700 ms history point", dots and dots[28].visible and near(dots[28].x, 18))
+check("dot fade eases smoothly from head to tail", dots and dots[1].strength == 1 and dots[1].strength > dots[14].strength and dots[14].strength > dots[28].strength and dots[28].strength == 0)
 
 -- Non-60-Hz sampling remains smooth because each dot is interpolated by timestamp.
 local irregular = BallTrail.new()
@@ -33,7 +34,7 @@ for tick = 0, 30 do
     local time = tick / 30
     irregularDots = irregular:sample(time * 60, 0, time, 11, 1, false, true, 10)
 end
-check("30 Hz samples interpolate the same 50 ms position", irregularDots and near(irregularDots[1].x, 57))
+check("30 Hz samples interpolate the same 25 ms position", irregularDots and near(irregularDots[1].x, 58.5))
 
 -- A stationary ball must not leave an opaque stack of dots on top of itself.
 local stationary = BallTrail.new()
