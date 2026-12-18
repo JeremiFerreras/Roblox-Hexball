@@ -1134,7 +1134,7 @@ function Renderer:render(frame, focus)
 
     self:_renderGoalEffect(frame.goalEffect, ball, layout, camera)
     self:_renderFreeKick(frame.freeKick, layout, camera)
-    self:_renderTrail(frame.trail, layout, camera)
+    self:_renderTrail(frame.trail, layout, camera, ball)
 
     local debug = frame.debugLines or EMPTY_LIST
     for index, lineFrame in ipairs(self.debugLines) do
@@ -1210,53 +1210,62 @@ function Renderer:_renderFreeKick(freeKick, layout, camera)
     ring.Visible = true
 end
 
--- Fading dots behind the ball. Created only for views that supply a trail.
-function Renderer:_renderTrail(trail, layout, camera)
+-- A tapered comet tail behind the ball: one capsule per pair of trail dots (7 Frames instead of 14 dots), thick near
+-- the ball and thin and faint at the far end. Created only for views that supply a trail.
+local TRAIL_SEGMENTS = 7
+local ANGLE_FROM_RADIANS = 180 / math.pi
+
+function Renderer:_renderTrail(trail, layout, camera, ball)
     self.trailTokens = self.trailTokens or {}
     self.trailTokenState = self.trailTokenState or {}
-    if type(trail) ~= "table" then
-        -- A missing trail must not leave the previous frame's dots visible.
-        for _, token in ipairs(self.trailTokens) do
-            if token.Visible then
-                token.Visible = false
+    local tokens = self.trailTokens
+    local drawn = 0
+    if type(trail) == "table" and ball ~= nil and ball.visible ~= false then
+        local scale = layout.scale
+        local ballDiameter = math.max(6, (ball.radius or 10) * 2 * scale)
+        local toViewport = self.sceneApi.toViewport
+        local ax, ay = toViewport(ball.x, ball.y, layout, camera)
+        for segment = 1, TRAIL_SEGMENTS do
+            local tip = trail[segment * 2]
+            local tail = segment > 1 and trail[segment * 2 - 2] or nil
+            if not tip or tip.visible ~= true or (segment > 1 and (not tail or tail.visible ~= true)) then
+                break
             end
-        end
-        return
-    end
-    for index, dot in ipairs(trail) do
-        local token = self.trailTokens[index]
-        if not token then
-            token = makeCircle(self.ui, self.root, "BallTrail" .. index, 18,
-                colorFrom(self.ui, self.scene.palette, "ball"))
-            self.trailTokens[index] = token
-        end
-        local state = self.trailTokenState[index]
-        if not state then
-            state = {}
-            self.trailTokenState[index] = state
-        end
-        local visible = dot.visible == true
-        if token.Visible ~= visible then
-            token.Visible = visible
-        end
-        if visible then
-            local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
-            local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
-            token.Position = self.ui.offset(x, y)
-            if state.diameter ~= diameter then
-                state.diameter = diameter
-                token.Size = self.ui.offset(diameter, diameter)
+            local bx, by = toViewport(tip.x, tip.y, layout, camera)
+            local fade = (segment - 1) / (TRAIL_SEGMENTS - 1)
+            local thickness = math.max(2, ballDiameter * (0.64 - 0.5 * fade))
+            local dx, dy = bx - ax, by - ay
+            local length = math.sqrt(dx * dx + dy * dy)
+            local token = tokens[segment]
+            if not token then
+                token = makeCircle(self.ui, self.root, "BallTrail" .. segment, 18,
+                    colorFrom(self.ui, self.scene.palette, "ball"))
+                tokens[segment] = token
             end
-            local transparency = 1 - 0.55 * dot.strength
+            local state = self.trailTokenState[segment]
+            if not state then
+                state = {}
+                self.trailTokenState[segment] = state
+            end
+            if not token.Visible then
+                token.Visible = true
+            end
+            token.Position = self.ui.offset((ax + bx) * 0.5, (ay + by) * 0.5)
+            token.Size = self.ui.offset(length + thickness * 0.45, thickness)
+            token.Rotation = math.atan2(dy, dx) * ANGLE_FROM_RADIANS
+            state.diameter = thickness
+            local transparency = 0.5 + 0.45 * fade
             if state.transparency ~= transparency then
                 state.transparency = transparency
                 token.BackgroundTransparency = transparency
             end
+            ax, ay = bx, by
+            drawn = segment
         end
     end
-    -- Trails can shrink between frames; hide unused pooled Frames rather than leaving ghosts.
-    for index = #trail + 1, #self.trailTokens do
-        local token = self.trailTokens[index]
+    -- Hide pooled Frames that are not part of this frame's tail (no trail, slow ball, shorter tail).
+    for index = drawn + 1, #tokens do
+        local token = tokens[index]
         if token.Visible then
             token.Visible = false
         end

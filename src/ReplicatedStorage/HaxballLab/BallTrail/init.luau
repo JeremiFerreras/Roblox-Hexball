@@ -5,7 +5,7 @@ BallTrail.__index = BallTrail
 
 local TRAIL_LENGTH = 14
 local STEP_SECONDS = 0.05
-local HISTORY_CAPACITY = 256
+local HISTORY_CAPACITY = 128 -- 0.7 s of trail needs ~100 samples even at 144 Hz
 local MAX_SAMPLE_GAP = 0.25
 local TIME_EPSILON = 1e-6
 
@@ -64,35 +64,6 @@ function BallTrail:setEnabled(enabled)
     return true
 end
 
--- Finds the interpolated ball position at an earlier timestamp in the circular history.
-local function sampleAt(self, targetTime)
-    local newer, older
-    for offset = 0, self.count - 1 do
-        local index = (self.head - offset - 1) % HISTORY_CAPACITY + 1
-        local sample = self.samples[index]
-        if sample.time >= targetTime then
-            newer = sample
-            if math.abs(sample.time - targetTime) <= TIME_EPSILON then
-                return sample.x, sample.y
-            end
-        else
-            older = sample
-            break
-        end
-    end
-
-    if not newer or not older then
-        return nil, nil
-    end
-    local span = newer.time - older.time
-    if span <= TIME_EPSILON then
-        return nil, nil
-    end
-    local alpha = math.clamp((targetTime - older.time) / span, 0, 1)
-    return older.x + (newer.x - older.x) * alpha,
-        older.y + (newer.y - older.y) * alpha
-end
-
 local function pushSample(self, x, y, now)
     local previous = self.count > 0 and self.samples[self.head] or nil
     if previous then
@@ -139,17 +110,44 @@ function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRa
 
     local radius = finite(ballRadius) and math.max(0, ballRadius) or 10
     local radiusSquared = radius * radius
-    for step = 1, TRAIL_LENGTH do
-        local dot = self.dots[step]
-        local sampleTime = now - step * STEP_SECONDS
-        local trailX, trailY = sampleAt(self, sampleTime)
-        if trailX ~= nil and trailY ~= nil then
-            local dx, dy = trailX - x, trailY - y
-            dot.x, dot.y = trailX, trailY
-            dot.visible = dx * dx + dy * dy > radiusSquared
-        else
-            dot.visible = false
+    local samples, count, dots = self.samples, self.count, self.dots
+
+    -- One backwards walk through the history serves every dot: targets get older each step, so the
+    -- (newer, older) pair only ever moves forward. This replaces 14 separate scans.
+    local offset = 0
+    local newer = samples[self.head]
+    local older = count > 1 and samples[(self.head - 2) % HISTORY_CAPACITY + 1] or nil
+    local step = 1
+    while step <= TRAIL_LENGTH do
+        local targetTime = now - step * STEP_SECONDS
+        while older and older.time > targetTime + TIME_EPSILON do
+            newer = older
+            offset += 1
+            older = offset + 1 < count and samples[(self.head - offset - 2) % HISTORY_CAPACITY + 1] or nil
         end
+        local trailX, trailY
+        if older then
+            local span = newer.time - older.time
+            if span > TIME_EPSILON then
+                local alpha = math.clamp((targetTime - older.time) / span, 0, 1)
+                trailX = older.x + (newer.x - older.x) * alpha
+                trailY = older.y + (newer.y - older.y) * alpha
+            end
+        elseif math.abs(newer.time - targetTime) <= TIME_EPSILON then
+            trailX, trailY = newer.x, newer.y
+        end
+        if trailX == nil then
+            -- History does not reach this far back, so it reaches no further for the older dots either.
+            for rest = step, TRAIL_LENGTH do
+                dots[rest].visible = false
+            end
+            break
+        end
+        local dot = dots[step]
+        local dx, dy = trailX - x, trailY - y
+        dot.x, dot.y = trailX, trailY
+        dot.visible = dx * dx + dy * dy > radiusSquared
+        step += 1
     end
 
     return self.dots
