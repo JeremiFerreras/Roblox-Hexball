@@ -3,8 +3,8 @@
 local BallTrail = {}
 BallTrail.__index = BallTrail
 
-local TRAIL_LENGTH = 28
-local STEP_SECONDS = 0.025
+local TRAIL_LENGTH = 22
+local STEP_SECONDS = 0.7 / TRAIL_LENGTH
 local HISTORY_CAPACITY = 256
 local MAX_SAMPLE_GAP = 0.25
 local TIME_EPSILON = 1e-6
@@ -31,7 +31,7 @@ function BallTrail.new()
             x = 0,
             y = 0,
             visible = false,
-            strength = (1 - (index - 1) / (TRAIL_LENGTH - 1)) ^ 1.2,
+            strength = 1 - index / (TRAIL_LENGTH + 1),
         }
     end
 
@@ -118,7 +118,7 @@ local function pushSample(self, x, y, now)
     self.count = math.min(self.count + 1, HISTORY_CAPACITY)
 end
 
--- Returns 28 renderer-ready dots, or nil when the effect is disabled/hidden.
+-- Returns 22 renderer-ready dots, or nil when the effect is disabled/hidden.
 -- Context changes (new match/round or entering/leaving replay) start a fresh trail.
 function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRadius)
     if not self.enabled or visible ~= true
