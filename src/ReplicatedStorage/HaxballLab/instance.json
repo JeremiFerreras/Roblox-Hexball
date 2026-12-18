@@ -136,6 +136,7 @@
     "ReplicatedStorage/HaxballLab/ShowcasePhysics",
     "ReplicatedStorage/HaxballLab/TouchInput",
     "ReplicatedStorage/HaxballLab/BallSoundGate",
+    "ReplicatedStorage/HaxballLab/BallTrail",
     "ReplicatedStorage/HaxballLab/SettingsModel",
     "ReplicatedStorage/HaxballLab/SettingsPanel",
     "ReplicatedStorage/HaxballLab/PingMeter",
@@ -180,6 +181,7 @@
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

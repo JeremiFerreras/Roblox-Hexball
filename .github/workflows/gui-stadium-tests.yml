@@ -36,6 +36,7 @@ on:
       - "src/ReplicatedStorage/HaxballLab/MatchTiming/**"
       - "src/ReplicatedStorage/HaxballLab/SettingsModel/**"
       - "src/ReplicatedStorage/HaxballLab/SettingsPanel/**"
+      - "src/ReplicatedStorage/HaxballLab/BallTrail/**"
       - "src/ServerScriptService/HaxballLab/MatchAudioEvents/**"
       - "src/ServerScriptService/HaxballLab/MatchBotAI/**"
       - "src/ServerScriptService/HaxballLab/MatchPerformance/**"
@@ -361,4 +362,5 @@ jobs:
           luau tests/luau/run-room-browser-tests.luau
           luau tests/luau/run-private-room-tests.luau
           luau tests/luau/run-settings-tests.luau
+          luau tests/luau/run-ball-trail-tests.luau
           luau tests/luau/run-connection-quality-tests.luau

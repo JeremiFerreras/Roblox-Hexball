@@ -661,6 +661,11 @@ processStadiumCue = function(isKick, ballSpeed)
     end
 end
 local stadiumRenderer = nil
+-- Each client owns its cosmetic trail; the server still owns all ball movement and settings persistence.
+local ballTrailController = require(lab:WaitForChild("BallTrail")).new()
+settingsModel:subscribeFlag("ballTrail", function(on)
+    ballTrailController:setEnabled(on)
+end)
 -- Aim arc (Configuración > Arco de dirección): the renderer reads its `aimArc` field on every frame.
 settingsModel:subscribeFlag("aimArc", function(on)
     if stadiumRenderer then
@@ -3335,6 +3340,11 @@ RunService.RenderStepped:Connect(function(dt)
         renderBall.x, renderBall.y = ballPose.x, ballPose.y
         renderBall.radius = latest.ball.radius or 10
         renderBall.visible = not lobbyActive and not latest.pairMode
+        -- Sample the same interpolated/replayed pose used for the ball itself; never predict a separate trail.
+        renderFrame.trail = ballTrailController:sample(
+            ballPose.x, ballPose.y, now, latest.matchId, latest.round,
+            replayPoses ~= nil, renderBall.visible, renderBall.radius
+        )
         local scorer = replay.scorer
         renderFrame.goalEffect = replay.goalEffects:frame(latest, now, replayPoses ~= nil,
             scorer and latest.lastGoal and scorer.tick == latest.lastGoal.tick and scorer.id or nil)

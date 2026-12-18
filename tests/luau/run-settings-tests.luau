@@ -11,12 +11,16 @@ end
 do
 	local model = SettingsModel.new()
 	check("aim arc starts on", model:getFlag("aimArc") == true)
+	check("ball trail starts on", model:getFlag("ballTrail") == true)
 	local seen = {}
 	model:subscribeFlag("aimArc", function(on) table.insert(seen, on) end)
 	check("subscribing reports the current value at once", #seen == 1 and seen[1] == true)
 	check("toggling reports the change", model:setFlag("aimArc", false) == true and seen[2] == false)
 	check("setting the same value again is not a change", model:setFlag("aimArc", false) == false)
 	check("unknown flags and non-booleans are rejected", model:setFlag("nope", true) == false and model:setFlag("aimArc", "yes") == false)
+	local trailSeen = {}
+	model:subscribeFlag("ballTrail", function(on) table.insert(trailSeen, on) end)
+	check("ball trail setting notifies and toggles", trailSeen[1] == true and model:setFlag("ballTrail", false) == true and trailSeen[2] == false)
 end
 
 -- Model: change notifications ----------------------------------------------------------------------------
@@ -29,9 +33,10 @@ do
 	model:setTeamPreference("redBlue")
 	model:setShowPing(true)
 	model:setFlag("aimArc", false)
+	model:setFlag("ballTrail", false)
 	model:setTouch("opacity", 0.6)
 	model:setTouchPosition("kick", 0.8, 0.7)
-	check("each real change notifies once, repeats do not", changes == 6)
+	check("each real change notifies once, repeats do not", changes == 7)
 end
 
 -- Model: touch layout --------------------------------------------------------------------------------------
@@ -66,14 +71,14 @@ do
 	local dirty = {
 		volumes = { master = 7, goal = -2, hacker = 1, ambient = "loud", crowd = 0 / 0 },
 		team = "purple", showPing = "yes", showVersion = true,
-		flags = { aimArc = false, evil = true },
+		flags = { aimArc = false, ballTrail = true, evil = true },
 		touch = { stickScale = 99, opacity = 0.65, kick = { x = 5, y = 0.5 }, stick = { x = "a", y = 1 } },
 		extra = { deep = {} },
 	}
 	local clean = SettingsModel.sanitize(dirty)
 	check("volumes are clamped and unknown or invalid ones dropped", clean.volumes.master == 1 and clean.volumes.goal == 0 and clean.volumes.hacker == nil and clean.volumes.ambient == nil and clean.volumes.crowd == nil)
 	check("invalid team and non-boolean flags are dropped", clean.team == nil and clean.showPing == nil and clean.showVersion == true)
-	check("only known flags survive", clean.flags.aimArc == false and clean.flags.evil == nil)
+	check("only known flags survive", clean.flags.aimArc == false and clean.flags.ballTrail == true and clean.flags.evil == nil)
 	check("touch values are clamped, positions validated", clean.touch.stickScale == 1.6 and math.abs(clean.touch.opacity - 0.65) < 1e-9 and clean.touch.kick.x == 0.95 and clean.touch.stick == nil)
 	check("unknown top-level keys are dropped", clean.extra == nil and clean.v == SettingsModel.SavedVersion)
 
@@ -83,18 +88,19 @@ do
 	model:setTeamPreference("blackWhite")
 	model:setShowPing(true)
 	model:setFlag("aimArc", false)
+	model:setFlag("ballTrail", false)
 	model:setTouch("stickScale", 1.3)
 	model:setTouchPosition("kick", 0.82, 0.74)
 	local saved = model:serialize()
 	local roundTrip = SettingsModel.sanitize(saved)
-	check("a serialized model passes sanitize unchanged", roundTrip.volumes.master == 0.4 and roundTrip.team == "blackWhite" and roundTrip.touch.kick.x == 0.82 and roundTrip.flags.aimArc == false)
+	check("a serialized model passes sanitize unchanged", roundTrip.volumes.master == 0.4 and roundTrip.team == "blackWhite" and roundTrip.touch.kick.x == 0.82 and roundTrip.flags.aimArc == false and roundTrip.flags.ballTrail == false)
 
 	local fresh = SettingsModel.new()
 	local saves, volumeEvents = 0, {}
 	fresh:onChanged(function() saves += 1 end)
 	fresh:subscribe(function(id, value) volumeEvents[id] = value end)
 	check("applying saved data succeeds", fresh:applySaved(saved) == true)
-	check("everything comes back", fresh:get("master") == 0.4 and fresh:get("goal") == 0.25 and fresh:getTeamPreference() == "blackWhite" and fresh:getShowPing() == true and fresh:getFlag("aimArc") == false and fresh:getTouch("stickScale") == 1.3)
+	check("everything comes back", fresh:get("master") == 0.4 and fresh:get("goal") == 0.25 and fresh:getTeamPreference() == "blackWhite" and fresh:getShowPing() == true and fresh:getFlag("aimArc") == false and fresh:getFlag("ballTrail") == false and fresh:getTouch("stickScale") == 1.3)
 	local kx, ky = fresh:getTouchPosition("kick")
 	check("positions come back", kx == 0.82 and ky == 0.74)
 	check("listeners hear the loaded values (the audio mix updates)", volumeEvents.master == 0.4 and volumeEvents.goal == 0.25)
@@ -104,7 +110,7 @@ do
 	check("later changes save again", saves == 1)
 	local partial = SettingsModel.new()
 	partial:applySaved({ volumes = { master = 0.2 } })
-	check("partial data leaves the rest at its defaults", partial:get("master") == 0.2 and partial:get("goal") == 1 and partial:getFlag("aimArc") == true)
+	check("partial data leaves the rest at its defaults", partial:get("master") == 0.2 and partial:get("goal") == 1 and partial:getFlag("aimArc") == true and partial:getFlag("ballTrail") == true)
 end
 
 -- Store ----------------------------------------------------------------------------------------------------

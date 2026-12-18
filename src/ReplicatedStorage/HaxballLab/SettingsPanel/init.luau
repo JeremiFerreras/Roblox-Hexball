@@ -1154,6 +1154,8 @@ function SettingsPanel:_build()
 		"Arco blanco hacia donde saldría tu tiro (cerca del balón)", "Arco: SÍ", "Arco: NO", 4)
 	self.rumbleButton = self:_buildFlagToggle(self.scroll, "rumble", "RumbleToggle",
 		"Vibración del mando al patear", "Vibrar: SÍ", "Vibrar: NO", 5)
+	self.ballTrailButton = self:_buildFlagToggle(self.scroll, "ballTrail", "BallTrailToggle",
+		"Estela blanca detrás del balón mientras se mueve", "Estela: SÍ", "Estela: NO", 6)
 	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
 		makeSection(self, "Controles táctiles", 7, SettingsPanel.TouchBodyHeight, function(body)
 			self:_buildTouch(body)

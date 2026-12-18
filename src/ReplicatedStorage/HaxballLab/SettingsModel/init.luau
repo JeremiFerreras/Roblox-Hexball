@@ -26,6 +26,7 @@ SettingsModel.SliderStep = 0.05
 SettingsModel.Flags = {
 	aimArc = true, -- white arc around your disc pointing the way it is heading
 	rumble = true, -- short gamepad vibration when you kick
+	ballTrail = true, -- client-only white trail behind the ball
 }
 
 -- Touch layout (phones/tablets). Scales and opacity are plain numbers; the stick and the kick button can also
