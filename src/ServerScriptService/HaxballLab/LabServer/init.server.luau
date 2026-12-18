@@ -32,6 +32,13 @@ if not shopRemote then
     shopRemote.Name = "Shop"
     shopRemote.Parent = remotes
 end
+local GoalCards = require(lab:WaitForChild("GoalCards"))
+local cardsRemote = remotes:FindFirstChild("Cards")
+if not cardsRemote then
+    cardsRemote = Instance.new("RemoteEvent")
+    cardsRemote.Name = "Cards"
+    cardsRemote.Parent = remotes
+end
 local BallSoundGate = require(lab:WaitForChild("BallSoundGate"))
 local NetCodec = require(lab:WaitForChild("NetCodec"))
 local NetServer = require(script.Parent:WaitForChild("NetServer"))
@@ -97,6 +104,36 @@ end
 local function readWalletBalance(value)
     local raw = type(value) == "table" and value.balance or value
     return math.max(0, math.floor(tonumber(raw) or 0))
+end
+
+-- Cartas de gol en el mismo registro de la billetera: cobro y premio se guardan en una sola escritura.
+local function sendCards(profile)
+    local target = profile and profile.player
+    -- Solo cuando el cliente ya escucha y lo pidió, igual que los estilos.
+    if profile.cardsWanted and target and target.Parent == Players and profile.loaded and not profile.loadFailed then
+        cardsRemote:FireClient(target, "state", {
+            balance = profile.balance,
+            owned = GoalCards.serialize(profile.fxOwned),
+            equipped = profile.fxEquipped or "",
+            progress = profile.cardProgress,
+            unseen = profile.cardUnseen or "",
+        })
+    end
+end
+
+local function loadStoredCards(profile, saved)
+    if type(saved) ~= "table" then
+        return
+    end
+    profile.fxOwned = {}
+    for _, id in ipairs(type(saved.fxOwned) == "table" and saved.fxOwned or {}) do
+        if GoalCards.get(id) then
+            profile.fxOwned[id] = true
+        end
+    end
+    profile.fxEquipped = profile.fxOwned[saved.fxEquipped] and saved.fxEquipped or nil
+    profile.cardProgress = math.clamp(math.floor(tonumber(saved.cardProgress) or 0), 0, GoalCards.MatchesPerCard - 1)
+    profile.cardUnseen = profile.fxOwned[saved.cardUnseen] and saved.cardUnseen or nil
 end
 
 local function syncWalletAttributes(userId)
@@ -187,6 +224,7 @@ local function startWalletLoad(player)
     if existing then
         existing.player = player
         existing.stylesWanted = false -- the new connection asks again once it listens
+        existing.cardsWanted = false
         if existing.loaded then
             syncWalletAttributes(userId)
         end
@@ -203,6 +241,10 @@ local function startWalletLoad(player)
         equipped = nil,
         styleOwned = {},
         styleEquipped = PlayStyles.DEFAULT,
+        fxOwned = {},
+        fxEquipped = nil,
+        cardProgress = 0,
+        cardUnseen = nil,
         saving = false,
         persistent = userId > 0 and userId % 1 == 0 and walletStore ~= nil,
     }
@@ -230,12 +272,14 @@ local function startWalletLoad(player)
                 profile.balance = readWalletBalance(saved)
                 loadStoredCosmetics(profile, saved)
                 loadStoredStyles(profile, saved)
+                loadStoredCards(profile, saved)
                 profile.loaded = true
                 if refundRetiredCosmetics then
                     refundRetiredCosmetics(userId, profile, saved)
                 end
                 syncWalletAttributes(userId)
                 sendStyles(profile)
+                sendCards(profile)
                 return
             end
             lastFailure = saved
@@ -287,6 +331,10 @@ local function flushWalletQueue(userId, profile)
                                 refused = (type(data.styleOwned) == "table" and table.find(data.styleOwned, payout.style) ~= nil)
                                     or readWalletBalance(data.balance) < -payout.amount
                             end
+                            if payout.amount < 0 and payout.fx ~= nil then
+                                refused = (type(data.fxOwned) == "table" and table.find(data.fxOwned, payout.fx) ~= nil)
+                                    or readWalletBalance(data.balance) < -payout.amount
+                            end
                             -- Purchases are negative amounts; the stored balance never drops below zero.
                             if not refused then
                                 data.balance = math.max(0, readWalletBalance(data.balance) + payout.amount)
@@ -305,6 +353,27 @@ local function flushWalletQueue(userId, profile)
                                 end
                                 if not table.find(data.styleOwned, payout.style) then
                                     table.insert(data.styleOwned, payout.style)
+                                end
+                            end
+                            if not refused and payout.fx and GoalCards.get(payout.fx) then
+                                if type(data.fxOwned) ~= "table" then
+                                    data.fxOwned = {}
+                                end
+                                if not table.find(data.fxOwned, payout.fx) then
+                                    table.insert(data.fxOwned, payout.fx)
+                                end
+                                data.cardUnseen = payout.fx
+                            end
+                            if payout.progress ~= nil then
+                                data.cardProgress = payout.progress
+                            end
+                            if payout.seen then
+                                data.cardUnseen = ""
+                            end
+                            if payout.fxEquip ~= nil then
+                                local owns = type(data.fxOwned) == "table" and table.find(data.fxOwned, payout.fxEquip)
+                                if payout.fxEquip == "" or owns then
+                                    data.fxEquipped = payout.fxEquip
                                 end
                             end
                             if payout.styleEquip ~= nil then
@@ -395,8 +464,30 @@ local function flushWalletQueue(userId, profile)
                         profile.styleEquipped = PlayStyles.DEFAULT
                     end
                 end
+                -- Una compra rechazada por el registro guardado no deja el efecto puesto en la sesión.
+                if not profile.loadFailed then
+                    local effects = {}
+                    for _, id in ipairs(type(saved.fxOwned) == "table" and saved.fxOwned or {}) do
+                        if GoalCards.get(id) then
+                            effects[id] = true
+                        end
+                    end
+                    for _, payout in ipairs(remaining) do
+                        if payout.fx then
+                            effects[payout.fx] = true
+                        end
+                    end
+                    profile.fxOwned = effects
+                    if profile.fxEquipped and not effects[profile.fxEquipped] then
+                        profile.fxEquipped = nil
+                    end
+                    if profile.cardUnseen and not effects[profile.cardUnseen] then
+                        profile.cardUnseen = nil
+                    end
+                end
                 attempts = 0
                 syncWalletAttributes(userId)
+                sendCards(profile)
             else
                 attempts += 1
                 task.wait(attempts)
@@ -497,6 +588,13 @@ reloadFailedWallet = function(userId, profile)
             profile.balance = math.max(0, balance)
             loadStoredCosmetics(profile, saved)
             loadStoredStyles(profile, saved)
+            loadStoredCards(profile, saved)
+            -- Lo que aún está en cola ya es del jugador en esta sesión.
+            for _, payout in ipairs(profile.pendingRewards) do
+                if payout.fx then
+                    profile.fxOwned[payout.fx] = true
+                end
+            end
             profile.loadFailed = false
             refundRetiredCosmetics(userId, profile, saved)
             syncWalletAttributes(userId)
@@ -653,6 +751,76 @@ local function handleShopRequest(player, action, id)
     end
 end
 shopRemote.OnServerEvent:Connect(handleShopRequest)
+
+local cardRandom = Random.new()
+local function drawCard(profile)
+    local id = GoalCards.roll(profile.fxOwned, function()
+        return cardRandom:NextNumber()
+    end)
+    if id then
+        profile.fxOwned[id] = true
+        profile.cardUnseen = id
+    end
+    return id
+end
+
+-- Cada partida completa suma; a la cuarta, carta gratis.
+local function countCardMatch(userId, transactionId)
+    local profile = walletProfiles[userId]
+    local key = tostring(transactionId) .. "-card"
+    if not profile or not profile.loaded or profile.loadFailed or profile.queuedTransactions[key]
+        or not next((GoalCards.odds(profile.fxOwned))) then
+        return
+    end
+    profile.queuedTransactions[key] = true
+    profile.cardProgress += 1
+    local id = nil
+    if profile.cardProgress >= GoalCards.MatchesPerCard then
+        profile.cardProgress = 0
+        id = drawCard(profile)
+    end
+    queueStoredChange(userId, profile, { id = key, amount = 0, progress = profile.cardProgress, fx = id })
+    sendCards(profile)
+end
+
+local cardCooldowns = {}
+cardsRemote.OnServerEvent:Connect(function(player, action, id)
+    local userId = player.UserId
+    local profile = walletProfiles[userId]
+    if type(action) ~= "string" or (id ~= nil and type(id) ~= "string")
+        or not profile or profile.player ~= player or not profile.loaded or profile.loadFailed then
+        return
+    end
+    if action == "state" then
+        profile.cardsWanted = true
+        sendCards(profile)
+    elseif action == "buy" then
+        local now = os.clock()
+        -- Con una carta sin abrir no se compra otra: un doble toque no cobra dos veces.
+        if (cardCooldowns[player] and now - cardCooldowns[player] < 1) or profile.cardUnseen
+            or profile.balance < GoalCards.Price then
+            return
+        end
+        cardCooldowns[player] = now
+        local effect = drawCard(profile)
+        if not effect then
+            return
+        end
+        profile.balance -= GoalCards.Price
+        queueStoredChange(userId, profile, {
+            id = "card:" .. HttpService:GenerateGUID(false), amount = -GoalCards.Price, fx = effect,
+        })
+        syncWalletAttributes(userId)
+        sendCards(profile)
+    elseif action == "equip" and (id == "" or profile.fxOwned[id]) then
+        profile.fxEquipped = id ~= "" and id or nil
+        queueStoredChange(userId, profile, { id = "fxwear:" .. HttpService:GenerateGUID(false), amount = 0, fxEquip = id })
+        sendCards(profile)
+    elseif action == "seen" and profile.cardUnseen then
+        profile.cardUnseen = nil
+        queueStoredChange(userId, profile, { id = "fxseen:" .. HttpService:GenerateGUID(false), amount = 0, seen = true })
+    end
+end)
 
 local function welcomeWallet(player)
     startWalletLoad(player)
@@ -824,6 +992,11 @@ local function buildSession(id, overrides)
         end,
         hooks = {
             awardWallet = awardWallet,
+            countCardMatch = countCardMatch,
+            goalEffectOf = function(userId)
+                local profile = walletProfiles[userId]
+                return profile and profile.fxEquipped or nil
+            end,
             applyProfile = function(played)
                 task.spawn(function()
                     profileService:applyMatch(played)

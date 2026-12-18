@@ -583,6 +583,10 @@ processStadiumEvent = function(kind, payload)
         freeKickView = payload.freeKick and payload.freeKick.active and payload.freeKick or nil
         if freeKickView then freeKickView.matchId, freeKickView.round = payload.matchId, payload.round end
     end
+    if kind == "goalEffect" then
+        replay.scorer = payload
+        return
+    end
     if kind == "freeKick" then
         freeKickView = payload and payload.active and payload or nil
         return
@@ -2340,6 +2344,12 @@ do
         cosmeticOf = cosmeticOfUser,
         shop = shopPanel,
         profile = profilePanel,
+        cards = select(2, pcall(function()
+            return require(lab:WaitForChild("GoalCardPanel")).new({
+                playerGui = player:WaitForChild("PlayerGui"),
+                remote = remotes:WaitForChild("Cards", 10),
+            })
+        end)),
         playerGui = player:WaitForChild("PlayerGui"),
         settings = settingsPanel,
         lab = lab,
@@ -3298,7 +3308,9 @@ RunService.RenderStepped:Connect(function(dt)
         renderBall.x, renderBall.y = ballPose.x, ballPose.y
         renderBall.radius = latest.ball.radius or 10
         renderBall.visible = not lobbyActive and not latest.pairMode
-        renderFrame.goalEffect = replay.goalEffects:frame(latest, now, replayPoses ~= nil)
+        local scorer = replay.scorer
+        renderFrame.goalEffect = replay.goalEffects:frame(latest, now, replayPoses ~= nil,
+            scorer and latest.lastGoal and scorer.tick == latest.lastGoal.tick and scorer.id or nil)
         local rendered = stadiumRenderer:render(renderFrame, cameraFocus)
         if rendered and not firstRenderReady then
             firstRenderReady = true
