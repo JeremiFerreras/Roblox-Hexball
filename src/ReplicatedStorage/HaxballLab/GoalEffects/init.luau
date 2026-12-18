@@ -1122,4 +1122,423 @@ GoalEffects.register("neon", {
 	end,
 })
 
+-- The two effects below are the high-end ones: several phases, many layered parts, tuned frame by frame.
+local function smooth(value)
+	return value * value * (3 - 2 * value)
+end
+
+local function quart(value)
+	return 1 - (1 - value) ^ 4
+end
+
+-- Stellar collapse, in celestial tones (silver, white, ice blue over a night sky). The ball is pulled into a point
+-- of light while the sky darkens, streaks of starlight and contracting rings fall into it and a silver aura builds
+-- up. A held instant, and then it goes supernova: flash, two shockwaves, rays, a lens streak, dotted orbits with
+-- planets, star dust and twinkling glints, before the sky settles back.
+local STAR_STREAKS = 16
+local STAR_FLAMES = 5 -- per layer
+local STAR_ORBIT_DOTS = 16
+local STAR_RAYS = 16
+local STAR_DUST = 28
+local STAR_GLINTS = 6
+
+GoalEffects.register("stellar", {
+	duration = 1.1,
+	delay = 0.06,
+	ballFade = swapBall(0.06),
+	build = function(kit, context)
+		local white, silver = kit.color(248, 251, 255), kit.color(205, 214, 230)
+		local ice, steel = kit.color(160, 195, 255), kit.color(96, 128, 215)
+		local parts = {
+			shades = {}, streaks = {}, collapse = {}, back = {}, mid = {}, front = {}, orbitA = {}, orbitB = {},
+			glow = {}, rayWide = {}, rayThin = {}, dust = {}, glints = {},
+		}
+		-- Seven stacked discs make a soft night vignette instead of one hard circle.
+		for index = 1, 7 do
+			parts.shades[index] = kit.dot("GoalNightSky", kit.color(8, 10, 32))
+		end
+		for index = 1, STAR_STREAKS do
+			parts.streaks[index] = kit.bar("GoalStarStreak", index % 2 == 0 and white or ice)
+		end
+		for index = 1, 3 do
+			parts.collapse[index] = kit.ring("GoalCollapse", index == 2 and ice or silver, 2.5)
+		end
+		for index = 1, STAR_FLAMES do
+			parts.back[index] = kit.pill("GoalAura", steel)
+		end
+		for index = 1, STAR_FLAMES do
+			parts.mid[index] = kit.pill("GoalAura", ice)
+		end
+		for index = 1, STAR_FLAMES do
+			parts.front[index] = kit.pill("GoalAura", white)
+		end
+		for index = 1, STAR_ORBIT_DOTS do
+			parts.orbitA[index] = kit.dot("GoalOrbit", silver)
+			parts.orbitB[index] = kit.dot("GoalOrbit", ice)
+		end
+		parts.planetA = kit.dot("GoalPlanet", white)
+		parts.planetB = kit.dot("GoalPlanet", ice)
+		for index = 1, 4 do
+			parts.glow[index] = kit.dot("GoalStarGlow", ice)
+		end
+		for index = 1, STAR_RAYS do
+			if index % 2 == 1 then
+				parts.rayWide[index] = kit.bar("GoalRayWide", ice)
+			end
+			parts.rayThin[index] = kit.bar("GoalRay", white)
+		end
+		parts.lensWide = kit.bar("GoalLensWide", ice)
+		parts.lens = kit.bar("GoalLens", white)
+		parts.lensUpWide = kit.bar("GoalLensWide", ice)
+		parts.lensUp = kit.bar("GoalLens", white)
+		parts.shockWide = kit.ring("GoalShockWide", silver, 10)
+		parts.shock = kit.ring("GoalShock", white, 2.5)
+		parts.shockIceWide = kit.ring("GoalShockWide", steel, 7)
+		parts.shockIce = kit.ring("GoalShock", ice, 2)
+		parts.shockTeam = kit.ring("GoalShockTeam", context.color, 3)
+		for index = 1, STAR_DUST do
+			parts.dust[index] = kit.dot("GoalStarDust", index % 3 == 0 and ice or (index % 3 == 1 and white or silver))
+		end
+		for index = 1, STAR_GLINTS do
+			parts.glints[index] = { kit.bar("GoalGlint", white), kit.bar("GoalGlint", white) }
+		end
+		parts.flash = kit.dot("GoalFlash", ice)
+		parts.flashMid = kit.dot("GoalFlash", silver)
+		parts.flashCore = kit.dot("GoalFlash", white)
+		parts.ball = kit.pill("GoalStandIn", white)
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local X, Y = at.x, at.y
+		local implode = clamp01(t / 0.3)
+		local b = t - 0.36 -- seconds since the blast; negative until then
+		local blast = b >= 0
+		local out = clamp01((t - 0.95) / 0.15)
+		local function alpha(value)
+			return math.min(1, math.max(0, value) + out)
+		end
+
+		-- The sky darkens and, after the blast, lets go.
+		local dark = smooth(clamp01(t / 0.22)) * (1 - smooth(clamp01((t - 0.7) / 0.38)))
+		for index, shade in ipairs(parts.shades) do
+			kit.place(shade, X, Y, (600 - index * 68) * s, dark > 0.01 and alpha(1 - 0.1 * dark) or 1)
+		end
+
+		-- Implosion: starlight falls into the point, faster as it gets closer.
+		for index, streak in ipairs(parts.streaks) do
+			local angle = index / STAR_STREAKS * TAU + noise(index, 1) * 0.4
+			local start = 0.015 * (index % 5)
+			local q = clamp01((t - start) / (0.3 - start))
+			if q <= 0 or q >= 1 then
+				kit.line(streak, 0, 0, 0, 0, 1, 1)
+			else
+				local head = (150 + 130 * noise(index, 2)) * s * (1 - q ^ 2.2) + 4 * s
+				local tail = head + (14 + 52 * q) * s
+				local c, si = math.cos(angle), math.sin(angle)
+				kit.line(streak, X + c * tail, Y + si * tail, X + c * head, Y + si * head, 2.2 * s, alpha(0.9 - 0.9 * q ^ 3))
+			end
+		end
+		for index, ring in ipairs(parts.collapse) do
+			local start = (index - 1) * 0.04
+			local q = clamp01((t - start) / (0.3 - start))
+			local live = t >= start and t < 0.31
+			kit.place(ring, X, Y, 2 * (6 + (110 + index * 20) * (1 - q ^ 1.6)) * s, live and alpha(0.75 - 0.5 * q) or 1)
+		end
+
+		-- The silver aura builds while the ball compresses and erupts with the blast.
+		local aura = t < 0.36 and 0.3 * smooth(clamp01(t / 0.3))
+			or (0.3 + 0.7 * smooth(clamp01(b / 0.1))) * (1 - smooth(clamp01((t - 0.6) / 0.45)))
+		local function flames(list, height, width, speed, salt)
+			for index, flame in ipairs(list) do
+				local phase = (t * speed + noise(index, salt)) % 1
+				local spread = (noise(index, salt + 1) - 0.5) * 2
+				local x = X + (spread * (16 + 30 * math.min(1, aura)) + math.sin(phase * 5 + index * 2) * 6 * phase) * s
+				local y = Y - (phase * height * (0.5 + aura) - 6) * s
+				local w = width * (1 - phase * 0.75) * s * aura
+				kit.box(flame, x, y, w * 0.8, w * 2.8, aura > 0.02 and alpha(0.5 + 0.5 * phase * phase) or 1, spread * 10 * phase)
+			end
+		end
+		flames(parts.back, 130, 22, 1.1, 3)
+		flames(parts.mid, 108, 15, 1.4, 7)
+		flames(parts.front, 84, 9, 1.8, 11)
+
+		-- Dotted orbits with a planet each, opening after the blast.
+		local orbitGrow = quart(clamp01(b / 0.4))
+		local orbitLife = clamp01((b - 0.05) / 0.75)
+		local function orbit(dots, planet, reach, tilt, spin)
+			local ct, st = math.cos(tilt), math.sin(tilt)
+			local a = reach * s * orbitGrow
+			local live = blast and orbitLife < 1
+			local function at_(theta)
+				local ox, oy = math.cos(theta) * a, math.sin(theta) * a * 0.3
+				return X + ox * ct - oy * st, Y + ox * st + oy * ct
+			end
+			for index, dot in ipairs(dots) do
+				local twinkle = 0.5 + 0.5 * math.sin(b * 16 + index * 1.7)
+				local x, y = at_(index / STAR_ORBIT_DOTS * TAU + math.max(0, b) * spin)
+				kit.place(dot, x, y, 2.6 * s * (0.7 + 0.6 * twinkle), live and alpha(0.2 + 0.7 * orbitLife + 0.1 * (1 - twinkle)) or 1)
+			end
+			local x, y = at_(math.max(0, b) * spin * 1.7 + 1)
+			kit.place(planet, x, y, 8 * s, live and alpha(0.1 + 0.8 * orbitLife) or 1)
+		end
+		orbit(parts.orbitA, parts.planetA, 150, -0.42, 2.6)
+		orbit(parts.orbitB, parts.planetB, 108, 0.66, -3.4)
+
+		-- The point of light: it grows while collapsing and its glow becomes the blast's glow.
+		local radius, strength
+		if not blast then
+			radius, strength = (14 + 26 * implode) * s, 0.35 + 0.5 * implode
+		else
+			radius, strength = (46 + 130 * easeOut(clamp01(b / 0.3))) * s, 0.9 * (1 - clamp01(b / 0.75))
+		end
+		for index, layer in ipairs(parts.glow) do
+			kit.place(layer, X, Y, radius * 2 * (index / 4), strength > 0.02 and alpha(1 - 0.3 * strength) or 1)
+		end
+
+		-- Rays: the long ones carry a faint wide stroke under a thin bright one.
+		for index = 1, STAR_RAYS do
+			local angle = index / STAR_RAYS * TAU + 0.13 + math.max(0, b) * 0.25
+			local long = index % 2 == 1
+			local length = (long and 250 or 150) * s * quart(clamp01(b / 0.25))
+			local inner = 16 * s
+			local c, si = math.cos(angle), math.sin(angle)
+			local ray = clamp01((b - 0.1) / (long and 0.6 or 0.45))
+			local live = blast and ray < 1
+			local x1, y1, x2, y2 = X + c * inner, Y + si * inner, X + c * (inner + length), Y + si * (inner + length)
+			if long then
+				kit.line(parts.rayWide[index], x1, y1, x2, y2, 7 * s, live and alpha(0.55 + 0.45 * ray ^ 1.1) or 1)
+			end
+			kit.line(parts.rayThin[index], x1, y1, x2, y2, 2 * s, live and alpha(ray ^ 1.1) or 1)
+		end
+
+		-- Lens streak: a long horizontal flare and a shorter vertical one.
+		local lens = quart(clamp01(b / 0.2))
+		local lensFade = clamp01((b - 0.1) / 0.5)
+		local lensLive = blast and lensFade < 1
+		local lensAlpha = lensLive and alpha(lensFade ^ 1.2) or 1
+		local lensSoft = lensLive and alpha(0.5 + 0.5 * lensFade) or 1
+		kit.line(parts.lensWide, X - 200 * lens * s, Y, X + 200 * lens * s, Y, 9 * s, lensSoft)
+		kit.line(parts.lens, X - 200 * lens * s, Y, X + 200 * lens * s, Y, 2.5 * s, lensAlpha)
+		kit.line(parts.lensUpWide, X, Y - 85 * lens * s, X, Y + 85 * lens * s, 7 * s, lensSoft)
+		kit.line(parts.lensUp, X, Y - 85 * lens * s, X, Y + 85 * lens * s, 2 * s, lensAlpha)
+
+		-- Shockwaves: a luminous band (wide faint + thin bright) for silver and for ice, and a thin team-coloured one.
+		local function shock(ring, delay, reach, fade)
+			local q = clamp01((b - delay) / fade)
+			kit.place(ring, X, Y, (16 + reach * quart(q)) * s, (not blast or b < delay or q >= 1) and 1 or alpha(0.05 + 0.95 * q ^ 1.4))
+		end
+		shock(parts.shockWide, 0, 440, 0.55)
+		shock(parts.shock, 0, 440, 0.55)
+		shock(parts.shockIceWide, 0.07, 330, 0.55)
+		shock(parts.shockIce, 0.07, 330, 0.55)
+		shock(parts.shockTeam, 0.12, 250, 0.5)
+
+		-- Star dust drifting out and twinkling, and four-point glints.
+		for index, mote in ipairs(parts.dust) do
+			local angle = noise(index, 1) * TAU
+			local travel = (90 + 230 * noise(index, 2)) * 0.8 * quart(clamp01(b / 0.8)) * s
+			local life = clamp01((b - 0.05 - noise(index, 3) * 0.1) / 0.85)
+			local twinkle = 0.5 + 0.5 * math.sin(b * 26 + index * 5.3)
+			kit.place(mote, X + math.cos(angle) * travel, Y + math.sin(angle) * travel * 0.9 - life * 18 * s,
+				(1.8 + 3.2 * noise(index, 4)) * s * (0.6 + 0.6 * twinkle),
+				(blast and life < 1) and alpha(0.1 + 0.8 * life ^ 1.2 + 0.1 * (1 - twinkle)) or 1)
+		end
+		for index, glint in ipairs(parts.glints) do
+			local angle = index / STAR_GLINTS * TAU + 0.5
+			local radiusG = (55 + 85 * noise(index, 6)) * s * quart(clamp01(b / 0.4))
+			local gx, gy = X + math.cos(angle) * radiusG, Y + math.sin(angle) * radiusG * 0.85
+			local life = clamp01((b - 0.12 - index * 0.03) / 0.6)
+			local pulse = math.sin(life * math.pi)
+			local length = (8 + 20 * noise(index, 7)) * s * pulse
+			local shown = blast and life > 0 and life < 1
+			local visible = shown and alpha(0.1 + 0.4 * (1 - pulse)) or 1
+			kit.line(glint[1], gx - length, gy, gx + length, gy, 1.6 * s, visible)
+			kit.line(glint[2], gx, gy - length, gx, gy + length, 1.6 * s, visible)
+		end
+
+		-- Flash at the blast and the bright point before it.
+		local grow = easeOut(clamp01(b / 0.12))
+		local fade = clamp01((b - 0.02) / 0.16)
+		kit.place(parts.flash, X, Y, (30 + 170 * grow) * s, blast and alpha(0.5 + 0.5 * fade) or 1)
+		kit.place(parts.flashMid, X, Y, (20 + 110 * grow) * s, blast and alpha(0.2 + 0.8 * fade ^ 1.4) or 1)
+		kit.place(parts.flashCore, X, Y, (10 + 60 * grow) * s, blast and alpha(fade ^ 2) or 1)
+		local point = blast and (30 * (1 - clamp01(b / 0.5)) + 4) * s or (22 * (1 - implode ^ 3) + 5) * s
+		kit.place(parts.ball, X, Y, point, alpha(0))
+	end,
+})
+
+-- Ink: a realistic splash of ink. The ball turns into a drop that lands and bursts: a dense core with a thinner
+-- diluted rim, fingers that stretch out with a bulb at the tip, beads that pinch off beyond them, a fine spray
+-- fanned towards the pitch, a pressure ripple and a faint wash in the team colour bleeding into the grass.
+-- The ink keeps its wet highlights and finally dries and fades.
+local INK_LOBES = 11
+local INK_FINGERS = 12
+local INK_BEADS = 12
+local INK_FINE = 8
+local INK_SPRAY = 26
+local INK_GLINTS = 4
+
+GoalEffects.register("ink", {
+	duration = 1.1,
+	delay = 0.04,
+	ballFade = swapBall(0.04),
+	build = function(kit, context)
+		local ink, thin, white = kit.color(10, 12, 26), kit.color(38, 42, 72), kit.color(255, 255, 255)
+		local parts = { wash = {}, edge = {}, core = {}, fingers = {}, beads = {}, fine = {}, spray = {}, glints = {} }
+		for index = 1, 3 do
+			parts.wash[index] = kit.dot("GoalInkWash", context.color)
+		end
+		parts.ripple = kit.ring("GoalInkRipple", thin, 3)
+		parts.rippleTeam = kit.ring("GoalInkRippleTeam", context.color, 3)
+		for index = 1, INK_LOBES do
+			parts.edge[index] = kit.dot("GoalInkRim", thin)
+		end
+		for index = 1, INK_LOBES do
+			parts.core[index] = kit.dot("GoalInk", ink)
+		end
+		for index = 1, INK_FINGERS do
+			parts.fingers[index] = { kit.pill("GoalInkFinger", ink), kit.pill("GoalInkFinger", ink), kit.dot("GoalInkBulb", ink) }
+		end
+		for index = 1, INK_BEADS do
+			parts.beads[index] = kit.dot("GoalInkBead", ink)
+		end
+		for index = 1, INK_FINE do
+			parts.fine[index] = kit.dot("GoalInkBead", ink)
+		end
+		for index = 1, INK_SPRAY do
+			parts.spray[index] = kit.dot("GoalInkSpray", ink)
+		end
+		for index = 1, INK_GLINTS do
+			parts.glints[index] = kit.pill("GoalInkSheen", white)
+		end
+		parts.drop = kit.pill("GoalInkDrop", ink)
+		parts.spec = kit.dot("GoalInkSpec", white)
+		return parts
+	end,
+	draw = function(parts, t, kit, at)
+		local s = at.scale
+		local X, Y = at.x, at.y
+		-- The splash fans towards the pitch: -dirX is the pitch side, as an angle on the screen.
+		local aimAngle = at.dirX > 0 and math.pi or 0
+		local dry = clamp01((t - 0.8) / 0.3)
+		local function alpha(value)
+			return math.min(1, value + dry ^ 1.2)
+		end
+		local spread = quart(clamp01((t - 0.05) / 0.45))
+
+		-- The drop, before it lands.
+		local falling = t < 0.07
+		kit.box(parts.drop, X, Y, 17 * s, 25 * s, falling and 0 or 1)
+		kit.place(parts.spec, X - 3 * s, Y - 6 * s, 5 * s, falling and 0.35 or 1)
+
+		-- Diluted ink bleeding into the grass, in the team colour.
+		local washLife = 1 - clamp01((t - 0.35) / 0.7)
+		for index, wash in ipairs(parts.wash) do
+			kit.place(wash, X, Y, (120 + 55 * index) * spread * s, t < 0.05 and 1 or 1 - 0.14 * washLife * (1 - 0.15 * index))
+		end
+
+		-- Pressure ripples.
+		local ripple = clamp01((t - 0.04) / 0.4)
+		kit.place(parts.ripple, X, Y, (30 + 250 * quart(ripple)) * s, (t < 0.04 or ripple >= 1) and 1 or 0.25 + 0.75 * ripple)
+		local rippleTeam = clamp01((t - 0.07) / 0.4)
+		kit.place(parts.rippleTeam, X, Y, (24 + 190 * quart(rippleTeam)) * s, (t < 0.07 or rippleTeam >= 1) and 1 or 0.3 + 0.7 * rippleTeam)
+
+		-- The stain: overlapping lobes. A diluted rim underneath, the dense core on top.
+		local lobes = {}
+		for index = 1, INK_LOBES do
+			local angle = index / INK_LOBES * TAU + noise(index, 1) * 0.9
+			local reachOut = 12 + 22 * noise(index, 2)
+			local offset = index == 1 and 0 or reachOut * (1 + 0.45 * math.cos(angle - aimAngle)) * s * spread
+			local size = index == 1 and 78 * s or (34 + 20 * noise(index, 3)) * s
+			local wobble = 1 + 0.06 * math.sin(t * 9 + index * 2.3)
+			local diameter = size * (0.35 + 0.65 * spread) * wobble * (1 - 0.06 * dry)
+			local x, y = X + math.cos(angle) * offset, Y + math.sin(angle) * offset
+			lobes[index] = { x, y, diameter }
+			local live = t >= 0.04
+			kit.place(parts.edge[index], x, y, diameter * 1.14, live and alpha(0.5) or 1)
+			kit.place(parts.core[index], x, y, diameter, live and alpha(0.03) or 1)
+		end
+
+		-- Fingers: a thick root, a thinner bending second part and a bulb at the tip. Uneven on purpose: many short
+		-- ones, a few long ones, longer towards the pitch.
+		local reachOf = {}
+		for index = 1, INK_FINGERS do
+			local angle = (index - 1) / INK_FINGERS * TAU + (noise(index, 1) - 0.5) * 0.9
+			local reach = (26 + 92 * noise(index, 2) ^ 1.7) * (1 + 0.35 * math.cos(angle - aimAngle))
+			local width = (7 + 8 * noise(index, 3)) * s
+			local start = 0.045 + 0.04 * noise(index, 4)
+			local length = 0.28 + 0.26 * noise(index, 5)
+			local q = clamp01((t - start) / length)
+			local grown = reach * quart(q) * s
+			local bend = (noise(index, 11) - 0.5) * 0.9 * q
+			local angle2 = angle + bend
+			local c1, s1, c2, s2 = math.cos(angle), math.sin(angle), math.cos(angle2), math.sin(angle2)
+			local sx, sy = X + c1 * 18 * s, Y + s1 * 18 * s
+			local parts3 = parts.fingers[index]
+			local l1, l2 = 0.5 * grown, 0.42 * grown
+			local ex, ey = sx + c1 * l1, sy + s1 * l1
+			local tx, ty = ex + c2 * l2, ey + s2 * l2
+			if t < start then
+				kit.box(parts3[1], 0, 0, 0, 0, 1)
+				kit.box(parts3[2], 0, 0, 0, 0, 1)
+				kit.place(parts3[3], 0, 0, 0, 1)
+			else
+				local w1 = width * 1.5 * (1 - 0.3 * q)
+				local w2 = width * 0.85 * (1 - 0.25 * q)
+				kit.box(parts3[1], sx + c1 * l1 / 2, sy + s1 * l1 / 2, l1 + w1, w1, alpha(0.03), math.deg(angle))
+				kit.box(parts3[2], ex + c2 * l2 / 2, ey + s2 * l2 / 2, l2 + w2, w2, alpha(0.03), math.deg(angle2))
+				kit.place(parts3[3], tx + c2 * 0.06 * grown, ty + s2 * 0.06 * grown, w2 * 1.5, alpha(0.03))
+			end
+			reachOf[index] = { x = tx, y = ty, angle = angle2, ready = start + length * 0.82, size = w2 }
+		end
+
+		-- Beads that pinch off beyond the fingers, and finer ones beyond those.
+		for index, bead in ipairs(parts.beads) do
+			local finger = reachOf[index]
+			local q = clamp01((t - finger.ready) / 0.28)
+			if t < finger.ready then
+				kit.place(bead, 0, 0, 0, 1)
+			else
+				local distance = (9 + 24 * noise(index, 6)) * s * quart(q)
+				kit.place(bead, finger.x + math.cos(finger.angle) * distance, finger.y + math.sin(finger.angle) * distance,
+					(5.5 + 4 * noise(index, 7)) * s * (1 - 0.15 * q), alpha(0.03))
+			end
+		end
+		for index, fine in ipairs(parts.fine) do
+			local finger = reachOf[index]
+			local q = clamp01((t - finger.ready - 0.06) / 0.3)
+			if t < finger.ready + 0.06 then
+				kit.place(fine, 0, 0, 0, 1)
+			else
+				local distance = (26 + 32 * noise(index, 8)) * s * quart(q)
+				local sway = (noise(index, 9) - 0.5) * 0.3
+				kit.place(fine, finger.x + math.cos(finger.angle + sway) * distance, finger.y + math.sin(finger.angle + sway) * distance,
+					(2 + 2 * noise(index, 10)) * s, alpha(0.05))
+			end
+		end
+
+		-- Fine spray, mostly towards the pitch.
+		for index, speck in ipairs(parts.spray) do
+			local angle = index % 10 < 7 and aimAngle + (noise(index, 1) - 0.5) * TAU * 0.8 or noise(index, 1) * TAU
+			local q = quart(clamp01((t - 0.04 - noise(index, 3) * 0.08) / 0.4))
+			if t < 0.04 then
+				kit.place(speck, 0, 0, 0, 1)
+			else
+				local distance = (44 + 110 * noise(index, 2)) * s * q
+				kit.place(speck, X + math.cos(angle) * distance, Y + math.sin(angle) * distance,
+					(1.5 + 2.6 * noise(index, 4)) * s, alpha(0.05))
+			end
+		end
+
+		-- Wet highlights on the biggest lobes, light from the upper left; they fade as the ink dries.
+		for index, sheen in ipairs(parts.glints) do
+			local lobe = lobes[index]
+			local live = t >= 0.12
+			kit.box(sheen, lobe[1] - 0.2 * lobe[3], lobe[2] - 0.24 * lobe[3], 0.26 * lobe[3], 0.07 * lobe[3],
+				live and alpha(0.74 + 0.05 * index) or 1, -38)
+		end
+	end,
+})
+
 return GoalEffects
