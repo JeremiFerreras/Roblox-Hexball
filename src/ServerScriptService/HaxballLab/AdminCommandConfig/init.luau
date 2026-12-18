@@ -7,6 +7,7 @@
 --   /bot remove: remove every bot from the current match and disable automatic balancing.
 --   /nobot: legacy alias for /bot remove.
 --   /tr: give yourself a free kick where you stand.
+--   /goalfx: open a goal effect card (a new one if any is missing, otherwise a replay of a random one).
 --   /mn <amount>: grant that amount of in-game money to the authorized sender.
 -- Edit AUTHORIZED_USERNAMES to grant or revoke access. Use Roblox usernames (Player.Name),
 -- not display names. Matching is case-insensitive.
@@ -44,6 +45,10 @@ function AdminCommandConfig.Parse(message)
 
 	if normalized == "/tr" then
 		return { action = "freeKick" }
+	end
+
+	if normalized == "/goalfx" then
+		return { action = "goalFx" }
 	end
 
 	local amountText = string.match(normalized, "^/mn%s+(%d+)$")

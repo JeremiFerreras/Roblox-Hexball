@@ -78,7 +78,8 @@ local EFFECT_UI = {
 }
 
 function Panel.new(options)
-	local self = setmetatable({ remote = options.remote, data = nil, isOpen = false, revealing = false, dismissed = {} }, Panel)
+	local self = setmetatable({ remote = options.remote, data = nil, isOpen = false, revealing = false, dismissed = {},
+		listeners = {} }, Panel)
 	local gui = create("ScreenGui", options.playerGui, { Name = "GoalCards", ResetOnSpawn = false, DisplayOrder = 60, IgnoreGuiInset = true,
 		Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	self.gui = gui
@@ -90,6 +91,9 @@ function Panel.new(options)
 			end
 			self.data = data
 			self:_refresh()
+		elseif kind == "reveal" and type(data) == "string" and not self.revealing then
+			-- /goalfx: opens right away, wherever the player is.
+			self:_reveal(data)
 		end
 	end)
 	self.remote:FireServer("state")
@@ -140,6 +144,63 @@ function Panel:_refresh()
 	if data.unseen and data.unseen ~= "" and not self.revealing then
 		self:_waitAndReveal()
 	end
+	for _, listener in ipairs(self.listeners) do
+		task.spawn(listener)
+	end
+end
+
+-- What the inventory and the shop read: { balance, owned (set), equipped ("" = classic), progress, unseen }.
+function Panel:state()
+	local data = self.data
+	if not data then
+		return nil
+	end
+	return { balance = data.balance, owned = Cards.parse(data.owned), equipped = data.equipped or "",
+		progress = data.progress, unseen = data.unseen or "" }
+end
+
+function Panel:onChanged(listener)
+	table.insert(self.listeners, listener)
+end
+
+function Panel:equip(id)
+	self.remote:FireServer("equip", id)
+end
+
+function Panel:buy()
+	self.remote:FireServer("buy")
+end
+
+-- Plays effect `id` in a loop inside `stage` (a clipping frame of width x height pixels): a ball rolls into the net
+-- and the effect draws as it does on the pitch. Returns a handle; call :stop() to end it.
+function Panel.preview(stage, id, width, height, scale)
+	local definition = GoalEffects.get(id)
+	local player = GoalEffects.newPlayer(EFFECT_UI, stage)
+	local ball = create("Frame", stage, { Name = "PreviewBall", AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(width / 2, height / 2), Size = UDim2.fromOffset(20 * scale, 20 * scale),
+		BackgroundColor3 = TEXT, BorderSizePixel = 0, ZIndex = 22 })
+	round(ball, 100)
+	local colors = { team = Color3.fromRGB(214, 76, 60), ball = TEXT }
+	local age, loop = -0.3, 1
+	local handle = {}
+	local connection = RunService.Heartbeat:Connect(function(dt)
+		age += dt
+		if age > (definition.delay or 0) + definition.duration + 0.5 then
+			age, loop = -0.3, loop + 1
+		end
+		local elapsed = math.max(0, age)
+		local alpha = player:update({ key = "preview" .. loop, id = id, elapsed = elapsed, team = "red", dirX = 1 },
+			{ x = 0, y = 0 }, function()
+				return width / 2, height / 2
+			end, scale, colors)
+		ball.BackgroundTransparency = 1 - alpha
+	end)
+	function handle:stop()
+		connection:Disconnect()
+		player:stop()
+		ball:Destroy()
+	end
+	return handle
 end
 
 function Panel:_lobbyVisible()
@@ -256,9 +317,9 @@ function Panel:_build()
 end
 
 function Panel:_stopPreview()
-	if self.preview then
-		self.preview:Disconnect()
-		self.preview = nil
+	if self.previewConn then
+		self.previewConn:Disconnect()
+		self.previewConn = nil
 	end
 	if self.effectPlayer then
 		self.effectPlayer:stop()
@@ -398,7 +459,7 @@ function Panel:_reveal(id)
 			return 100, 105
 		end
 		local clock = 0
-		self.preview = RunService.Heartbeat:Connect(function(dt)
+		self.previewConn = RunService.Heartbeat:Connect(function(dt)
 			age += dt
 			clock += dt
 			if age > (definition.delay or 0) + definition.duration + 0.4 then

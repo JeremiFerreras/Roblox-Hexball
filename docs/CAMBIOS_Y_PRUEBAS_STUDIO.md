@@ -281,6 +281,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 68 | Abrir PERFIL y observar varios gestos en PC; repetir con FPS variables y arrastrar el avatar mientras se anima | Conserva las mismas poses, giros, balón y duración; las transiciones no se frenan artificialmente en cada punto y el avatar se actualiza antes de cada cuadro, sin predicción ni saltos | ➖ |
 | 69 | Abrir el perfil propio y el de otro jugador, en PC y móvil horizontal | El distintivo OVR queda debajo del país y a la izquierda de Partidos; el rombo y la flecha verde animan al entrar; cerrar el perfil detiene el pulso | ➖ |
 | 70 | Con 750 monedas pulsar la barra de cartas y abrir una; equipar; marcar un gol; jugar 4 partidas completas | La carta gira y enseña el efecto; el gol lo muestra a todos; la cuarta partida da carta gratis al volver al lobby | ➖ |
+| 71 | Como admin escribir /goalfx; pulsar el botón de la mochila junto a la lista de salas; abrir ambas pestañas; en la tienda abrir "Efectos de gol", comprar carta y equipar | /goalfx abre una carta con la animación; el inventario (fondo blanco, icono de mochila) lista efectos y cosméticos y permite equipar; la pestaña de la tienda compra y equipa | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

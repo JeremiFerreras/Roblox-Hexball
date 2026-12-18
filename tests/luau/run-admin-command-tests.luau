@@ -45,6 +45,9 @@ check("legacy /nobot command still removes all bots",
 local botRemove = AdminCommandConfig.Parse("  /BOT REMOVE  ")
 check("/bot remove parses as remove-all-bots",
 	botRemove ~= nil and botRemove.action == "removeAll")
+local goalFx = AdminCommandConfig.Parse("  /GoalFX ")
+check("/goalfx parses, whatever the case", goalFx ~= nil and goalFx.action == "goalFx")
+check("/goalfx takes no arguments", AdminCommandConfig.Parse("/goalfx 3") == nil)
 check("unknown commands remain ignored", AdminCommandConfig.Parse("/money 500") == nil)
 check("existing admin authorization remains case-insensitive",
 	AdminCommandConfig.IsAuthorized("ZEOZATOYT") == true)

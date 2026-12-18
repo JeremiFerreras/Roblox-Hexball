@@ -39,6 +39,7 @@ Panel.Colors = Color
 local TABS = {
 	{ id = "cosmetics", label = "Cosméticos" },
 	{ id = "styles", label = "Estilos" },
+	{ id = "goalfx", label = "Efectos de gol" },
 	{ id = "passes", label = "Pases" },
 }
 
@@ -1004,6 +1005,7 @@ function Panel:_build()
 	})
 	self:_buildCosmeticsPage(self.body)
 	self:_buildStylesPage(self.body)
+	self:_buildGoalFxPage(self.body)
 	self:_buildPassesPage(self.body)
 
 	self.toast = create("TextLabel", self.window, {
@@ -1276,6 +1278,263 @@ function Panel:_activateStyle(id)
 	self.remote:FireServer("buystyle", id)
 end
 
+-- Goal effects -------------------------------------------------------------------------------------------------------------
+-- Every effect with its rarity and odds, a loop of the selected one, and the button that opens a random card.
+local FX_ROW_H, FX_GAP, FX_PANEL_W = 44, 6, 272
+
+local function fxColor(values)
+	return Color3.fromRGB(values[1], values[2], values[3])
+end
+
+function Panel:_cards()
+	local getCards = self.options.getCards
+	return getCards and getCards() or nil
+end
+
+function Panel:_buildGoalFxPage(body)
+	local page = create("Frame", body, {
+		Name = "Page_goalfx",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color.creamDeep,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	round(page, 14)
+	stroke(page, Color.edge, 1.4)
+	self.pages.goalfx = { frame = page }
+	local cards = self:_cards()
+	local ok, GoalCards = pcall(function()
+		return require(script.Parent:WaitForChild("GoalCards"))
+	end)
+	if not cards or not ok then
+		local note = label(page, "Unavailable", "Los efectos de gol no están disponibles ahora.", 16, Color.muted,
+			Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+		note.Size = UDim2.fromScale(1, 1)
+		return
+	end
+	local fx = { rows = {}, selected = "", cards = cards, Cards = GoalCards }
+	self.fx = fx
+	local entries = { { id = "", name = "Clásico" } }
+	for _, effect in ipairs(GoalCards.Effects) do
+		table.insert(entries, effect)
+	end
+	local scroll = create("ScrollingFrame", page, {
+		Name = "EffectList",
+		Position = UDim2.fromOffset(12, 12),
+		Size = UDim2.new(1, -(FX_PANEL_W + 36), 1, -24),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		CanvasSize = UDim2.fromOffset(0, #entries * (FX_ROW_H + FX_GAP)),
+	})
+	for index, entry in ipairs(entries) do
+		local row = create("TextButton", scroll, {
+			Name = "Effect_" .. (entry.id == "" and "classic" or entry.id),
+			Position = UDim2.fromOffset(0, (index - 1) * (FX_ROW_H + FX_GAP)),
+			Size = UDim2.new(1, -10, 0, FX_ROW_H),
+			BackgroundColor3 = Color.creamLight,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Text = "",
+		})
+		round(row, 10)
+		local rowStroke = stroke(row, Color.edge, 1.2)
+		local rarity = entry.rarity and GoalCards.Rarities[entry.rarity]
+		local dot = create("Frame", row, {
+			Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(22, FX_ROW_H / 2),
+			Size = UDim2.fromOffset(14, 14), BackgroundColor3 = rarity and fxColor(rarity.color) or Color.muted,
+			BorderSizePixel = 0,
+		})
+		round(dot, 7)
+		local name = label(row, "Name", entry.name, 17, Color.ink, Enum.Font.GothamBlack)
+		name.Position = UDim2.fromOffset(42, 0)
+		name.Size = UDim2.fromOffset(190, FX_ROW_H)
+		local sub = label(row, "Detail", "", 13, Color.muted, Enum.Font.GothamBold)
+		sub.Position = UDim2.fromOffset(236, 0)
+		sub.Size = UDim2.fromOffset(120, FX_ROW_H)
+		local action = create("TextButton", row, {
+			Name = "Action", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(104, 30), BackgroundColor3 = Color.blue, BorderSizePixel = 0, Text = "",
+			TextColor3 = Color.white, TextSize = 14, Font = Enum.Font.GothamBlack, AutoButtonColor = false,
+		})
+		round(action, 9)
+		row.Activated:Connect(function()
+			self:_selectFx(entry.id)
+		end)
+		action.Activated:Connect(function()
+			local state = cards:state()
+			if state and (entry.id == "" or state.owned[entry.id]) and state.equipped ~= entry.id then
+				cards:equip(entry.id)
+			end
+			self:_selectFx(entry.id)
+		end)
+		fx.rows[entry.id] = { entry = entry, row = row, stroke = rowStroke, sub = sub, action = action }
+	end
+
+	local side = create("Frame", page, {
+		Name = "Side", Position = UDim2.new(1, -(FX_PANEL_W + 12), 0, 12), Size = UDim2.new(0, FX_PANEL_W, 1, -24),
+		BackgroundTransparency = 1,
+	})
+	fx.stage = create("Frame", side, {
+		Name = "Stage", Size = UDim2.fromOffset(FX_PANEL_W, 200), BackgroundColor3 = Color3.fromRGB(46, 84, 58),
+		BorderSizePixel = 0, ClipsDescendants = true,
+	})
+	round(fx.stage, 12)
+	stroke(fx.stage, Color.edge, 1.4)
+	fx.title = label(side, "EffectTitle", "", 20, Color.ink, Enum.Font.GothamBlack)
+	fx.title.Position = UDim2.fromOffset(2, 208)
+	fx.title.Size = UDim2.fromOffset(FX_PANEL_W, 26)
+	fx.info = label(side, "EffectInfo", "", 13, Color.muted, Enum.Font.GothamBold)
+	fx.info.Position = UDim2.fromOffset(2, 234)
+	fx.info.Size = UDim2.fromOffset(FX_PANEL_W, 20)
+	fx.buy = create("TextButton", side, {
+		Name = "BuyCard", Position = UDim2.fromOffset(0, 268), Size = UDim2.fromOffset(FX_PANEL_W, 46),
+		BackgroundColor3 = Color.green, BorderSizePixel = 0, Text = "", TextColor3 = Color.white, TextSize = 17,
+		Font = Enum.Font.GothamBlack, AutoButtonColor = false,
+	})
+	round(fx.buy, 12)
+	fx.buyStroke = stroke(fx.buy, Color.greenDark, 1.6)
+	fx.buy.Activated:Connect(function()
+		self:_buyCard()
+	end)
+	fx.odds = label(side, "Odds", string.format("Sorteo en el servidor, sin repetidos: %d %% común, %d %% raro, %d %% épico (se reparte entre lo que te falta).",
+		GoalCards.Rarities.common.weight, GoalCards.Rarities.rare.weight, GoalCards.Rarities.epic.weight), 12, Color.muted,
+		Enum.Font.GothamMedium)
+	fx.odds.Position = UDim2.fromOffset(2, 322)
+	fx.odds.Size = UDim2.fromOffset(FX_PANEL_W, 44)
+	fx.odds.TextWrapped = true
+	fx.odds.TextYAlignment = Enum.TextYAlignment.Top
+	fx.progress = label(side, "Progress", "", 13, Color.greenDark, Enum.Font.GothamBold)
+	fx.progress.Position = UDim2.fromOffset(2, 372)
+	fx.progress.Size = UDim2.fromOffset(FX_PANEL_W, 18)
+	local track = create("Frame", side, { Name = "Track", Position = UDim2.fromOffset(2, 394),
+		Size = UDim2.fromOffset(FX_PANEL_W - 4, 6), BackgroundColor3 = Color.edge, BorderSizePixel = 0 })
+	round(track, 3)
+	fx.fill = create("Frame", track, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color.green,
+		BorderSizePixel = 0 })
+	round(fx.fill, 3)
+	cards:onChanged(function()
+		self:_refreshGoalFx()
+	end)
+	table.insert(self.connections, self.player:GetAttributeChangedSignal("SimpleSoccerMoney"):Connect(function()
+		self:_refreshGoalFx()
+	end))
+	local state = cards:state()
+	fx.selected = state and state.equipped or ""
+	self:_refreshGoalFx()
+end
+
+function Panel:_selectFx(id)
+	local fx = self.fx
+	if not fx or fx.selected == id and fx.preview then
+		return
+	end
+	fx.selected = id
+	self:_refreshGoalFx()
+	self:_startFxPreview()
+end
+
+function Panel:_buyCard()
+	local fx = self.fx
+	local state = fx and fx.cards:state()
+	if not state then
+		return
+	end
+	local price = fx.Cards.Price
+	if next(fx.Cards.odds(state.owned)) == nil or state.unseen ~= "" then
+		return
+	end
+	local balance = self:_balance()
+	if balance < price then
+		shake(fx.buy)
+		self:_say("Te faltan $" .. money(self, price - balance), false)
+		return
+	end
+	if self.pending and os.clock() - self.pending < 1.5 then
+		return
+	end
+	self.pending = os.clock()
+	fx.cards:buy()
+end
+
+function Panel:_refreshGoalFx()
+	local fx = self.fx
+	local state = fx and fx.cards:state()
+	if not state then
+		return
+	end
+	local Cards = fx.Cards
+	local odds = Cards.odds(state.owned)
+	for id, item in pairs(fx.rows) do
+		local owned = id == "" or state.owned[id]
+		local worn = state.equipped == id
+		item.stroke.Color = fx.selected == id and Color.green or Color.edge
+		item.stroke.Thickness = fx.selected == id and 2.2 or 1.2
+		if id == "" then
+			item.sub.Text = "Siempre tuyo"
+		elseif owned then
+			item.sub.Text = Cards.Rarities[item.entry.rarity].name .. " · tuyo"
+		else
+			item.sub.Text = string.format("%s · %s %%", Cards.Rarities[item.entry.rarity].name,
+				tostring(math.floor((odds[id] or 0) * 1000 + 0.5) / 10))
+		end
+		if worn then
+			item.action.Text, item.action.BackgroundColor3, item.action.TextColor3 = "En uso", Color.creamDeep, Color.greenDark
+			item.action.BackgroundTransparency = 0
+		elseif owned then
+			item.action.Text, item.action.BackgroundColor3, item.action.TextColor3 = "Equipar", Color.blue, Color.white
+			item.action.BackgroundTransparency = 0
+		else
+			item.action.Text, item.action.BackgroundColor3, item.action.TextColor3 = "Sin conseguir", Color.edge, Color.muted
+			item.action.BackgroundTransparency = 0.3
+		end
+	end
+	local selected = fx.rows[fx.selected]
+	if selected then
+		fx.title.Text = selected.entry.name
+		local rarity = selected.entry.rarity and Cards.Rarities[selected.entry.rarity]
+		fx.info.Text = rarity and rarity.name or "El de siempre"
+		fx.info.TextColor3 = rarity and fxColor(rarity.color) or Color.muted
+		if rarity then
+			fx.info.TextColor3 = Color3.fromRGB(math.floor(rarity.color[1] * 0.7), math.floor(rarity.color[2] * 0.7),
+				math.floor(rarity.color[3] * 0.7))
+		end
+	end
+	local complete = next(odds) == nil
+	local balance = self:_balance()
+	if complete then
+		fx.buy.Text, fx.buy.BackgroundTransparency = "Colección completa", 0.4
+	elseif state.unseen ~= "" then
+		fx.buy.Text, fx.buy.BackgroundTransparency = "Abre tu carta pendiente", 0.4
+	elseif balance < Cards.Price then
+		fx.buy.Text, fx.buy.BackgroundTransparency = "Abrir carta · te faltan $" .. money(self, Cards.Price - balance), 0.4
+	else
+		fx.buy.Text, fx.buy.BackgroundTransparency = "Abrir carta · $" .. money(self, Cards.Price), 0
+	end
+	fx.progress.Text = complete and "" or string.format("Carta gratis cada %d partidas completas: %d/%d",
+		Cards.MatchesPerCard, state.progress, Cards.MatchesPerCard)
+	tween(fx.fill, 0.4, { Size = UDim2.fromScale(complete and 0 or state.progress / Cards.MatchesPerCard, 1) })
+end
+
+function Panel:_stopFxPreview()
+	local fx = self.fx
+	if fx and fx.preview then
+		fx.preview:stop()
+		fx.preview = nil
+	end
+end
+
+function Panel:_startFxPreview()
+	local fx = self.fx
+	if not fx then
+		return
+	end
+	self:_stopFxPreview()
+	if self.opened and self.tab == "goalfx" then
+		fx.preview = fx.cards.preview(fx.stage, fx.selected, FX_PANEL_W, 200, 0.85)
+	end
+end
+
 local REASONS = {
 	unverified = "La compra todavía no se ha confirmado.",
 	["too-fast"] = "Espera un momento.",
@@ -1475,6 +1734,7 @@ function Panel:setTab(id, instant)
 			end
 		end
 	end
+	self:_startFxPreview()
 	if self.opened and self.running then
 		if id == "cosmetics" then
 			self:_ensurePreview()
@@ -1555,6 +1815,7 @@ function Panel:close()
 	self.opened = false
 	UiFeedback.play("panelClose")
 	self:_stopTabPulses()
+	self:_stopFxPreview()
 	self.hoveredId = nil
 	if self.show and type(self.show.cancelPreparation) == "function" then
 		self.show:cancelPreparation()

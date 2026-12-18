@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad, heart
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad, heart, backpack
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -209,6 +209,21 @@ function builders.heart(root, _, color)
 	box(root, "Point", 0.5, 0.54, 0.5, 0.5, color, 0.1, 45)
 	box(root, "LobeLeft", 0.31, 0.36, 0.5, 0.5, color, 0.5)
 	box(root, "LobeRight", 0.69, 0.36, 0.5, 0.5, color, 0.5)
+end
+
+-- Backpack: a rounded body (`color`), a carrying handle on top, a flap seam and a front pocket.
+function builders.backpack(root, size, color)
+	-- Mochila: asa pequeña arriba, cuerpo alto, bolsillo frontal y tirantes a los lados (no un candado).
+	box(root, "Strap", 0.5, 0.08, 0.2, 0.1, color, 0.5)
+	box(root, "StrapL", 0.07, 0.62, 0.1, 0.42, color, 0.5)
+	box(root, "StrapR", 0.93, 0.62, 0.1, 0.42, color, 0.5)
+	box(root, "Body", 0.5, 0.52, 0.66, 0.8, color, 0.42)
+	local flap = box(root, "Flap", 0.5, 0.3, 0.5, 0.05, WHITE, 0.5)
+	flap.BackgroundTransparency = 0.4
+	local pocket = box(root, "Pocket", 0.5, 0.68, 0.46, 0.3, WHITE, 0.25)
+	pocket.BackgroundTransparency = 0.5
+	local zip = box(root, "Zip", 0.5, 0.58, 0.46, 0.04, WHITE, 0.5)
+	zip.BackgroundTransparency = 0.25
 end
 
 UiIcons.kinds = builders

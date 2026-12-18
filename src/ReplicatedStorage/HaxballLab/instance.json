@@ -175,10 +175,12 @@
     "ReplicatedStorage/HaxballLab/CountryFlags",
     "ReplicatedStorage/HaxballLab/GoalEffects",
     "ReplicatedStorage/HaxballLab/GoalCards",
-    "ReplicatedStorage/HaxballLab/GoalCardPanel"
+    "ReplicatedStorage/HaxballLab/GoalCardPanel",
+    "ReplicatedStorage/HaxballLab/InventoryPanel"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

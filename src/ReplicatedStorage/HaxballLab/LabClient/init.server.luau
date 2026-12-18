@@ -468,6 +468,23 @@ pred.model = NetPrediction.new(pred.options)
 -- Goal replay state lives in one table: this script is close to Luau's limit of 200 local variables.
 local replay = { director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
 replay.recorder = replay.director.newRecorder()
+-- Goal effect cards: one panel for the lobby bar, the shop and the inventory, created the first time it is asked for.
+replay.getCards = function()
+    if replay.cards == nil and not replay.cardsFailed then
+        local built, result = pcall(function()
+            return require(lab:WaitForChild("GoalCardPanel")).new({
+                playerGui = player:WaitForChild("PlayerGui"),
+                remote = remotes:WaitForChild("Cards", 10),
+            })
+        end)
+        if built then
+            replay.cards = result
+        else
+            replay.cardsFailed = true
+        end
+    end
+    return replay.cards
+end
 local CosmeticArt = require(lab:WaitForChild("CosmeticArt"))
 local equippedCosmetics = {}
 local cosmeticPlayerConnections = {}
@@ -515,6 +532,9 @@ local shopOptions = {
     Icons = StyleIcons,
     styleState = styleState,
     Art = CosmeticArt,
+    getCards = function()
+        return replay.getCards()
+    end,
     -- Cosmetic playback is optional and expensive; do not require its modules during match startup.
     loadPreviewDependencies = function()
         return {
@@ -2344,10 +2364,17 @@ do
         cosmeticOf = cosmeticOfUser,
         shop = shopPanel,
         profile = profilePanel,
-        cards = select(2, pcall(function()
-            return require(lab:WaitForChild("GoalCardPanel")).new({
+        cards = replay.getCards(),
+        inventory = select(2, pcall(function()
+            return require(lab:WaitForChild("InventoryPanel")).new({
+                player = player,
                 playerGui = player:WaitForChild("PlayerGui"),
-                remote = remotes:WaitForChild("Cards", 10),
+                cards = replay.getCards(),
+                Catalog = ShopCatalog,
+                Art = CosmeticArt,
+                remote = function()
+                    return remotes:FindFirstChild("Shop")
+                end,
             })
         end)),
         playerGui = player:WaitForChild("PlayerGui"),

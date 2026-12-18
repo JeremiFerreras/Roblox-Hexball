@@ -295,6 +295,22 @@ function MainMenu:_buildHubHome()
 	self.listButton.Activated:Connect(function()
 		self:_play()
 	end)
+	-- INVENTARIO: a square button right after the room list, with a backpack.
+	if type(self.options.inventory) == "table" then
+		self.inventoryButton = button(dock, "InventoryButton", "", 1, 0.5, 0, 1, {
+			idle = HomeColors.card,
+			hover = HomeColors.cardHover,
+			pressed = HomeColors.ink,
+		}, HomeColors.text, 20)
+		self.inventoryButton.AnchorPoint = Vector2.new(1, 0.5)
+		self.inventoryButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+		outline(self.inventoryButton, HomeColors.text, 0.7, 1.5)
+		local backpack = UiIcons.make(self.inventoryButton, "backpack", 30, HomeColors.text)
+		backpack.Position = UDim2.fromScale(0.5, 0.5)
+		self.inventoryButton.Activated:Connect(function()
+			self.options.inventory:toggle()
+		end)
+	end
 
 	-- Who is around, under the button.
 	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.6, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
@@ -1263,7 +1279,13 @@ function MainMenu:_applyOrientation()
 	end
 	-- Quick play is constrained to 16:9; the room-list button stays square.
 	local quickWidth = dockHeight * 16 / 9
-	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight, dockHeight)
+	local extra = self.inventoryButton and (10 + dockHeight) or 0
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight + extra, dockHeight)
+	self.listButton.Position = UDim2.new(1, -extra, 0.5, 0)
+	if self.inventoryButton then
+		self.inventoryButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
+		self.inventoryButton.Position = UDim2.new(1, 0, 0.5, 0)
+	end
 	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
 	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)

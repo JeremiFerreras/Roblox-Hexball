@@ -1411,6 +1411,32 @@ local function handleAdminChatCommand(player, message)
         awardWallet(player.UserId, parsed.amount, transactionId)
         return
     end
+    -- /goalfx: a real card from the draw (kept, no charge) or, with the collection complete, a replay of one.
+    if parsed.action == "goalFx" then
+        local userId = player.UserId
+        local profile = walletProfiles[userId]
+        local now = os.clock()
+        if not profile or profile.player ~= player or not profile.loaded or profile.loadFailed
+            or (adminGrantAt[userId] and now - adminGrantAt[userId] < 1) then
+            return
+        end
+        adminGrantAt[userId] = now
+        local id = profile.cardUnseen
+        if not id or id == "" then
+            id = drawCard(profile)
+            if id then
+                queueStoredChange(userId, profile, {
+                    id = "admin-card:" .. HttpService:GenerateGUID(false), amount = 0, fx = id,
+                })
+            else
+                id = GoalCards.Effects[cardRandom:NextInteger(1, #GoalCards.Effects)].id
+            end
+        end
+        -- The reveal goes first so the client opens it at once instead of waiting for the lobby.
+        cardsRemote:FireClient(player, "reveal", id)
+        sendCards(profile)
+        return
+    end
     -- Bot commands act on the match the admin is playing in (the default match if they are in none).
     local session = manager:SessionOf(player) or manager:Primary()
     if session then
