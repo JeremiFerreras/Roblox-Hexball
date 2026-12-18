@@ -8,8 +8,9 @@ GoalCards.Rarities = {
 	common = { name = "Común", weight = 60, color = { 150, 190, 215 } },
 	rare = { name = "Raro", weight = 30, color = { 150, 110, 240 } },
 	epic = { name = "Épico", weight = 10, color = { 255, 196, 70 } },
+	mythic = { name = "Mítico", weight = 3, color = { 255, 92, 104 } },
 }
-local ORDER = { "common", "rare", "epic" }
+local ORDER = { "common", "rare", "epic", "mythic" }
 
 -- Cada id es un efecto registrado en GoalEffects. "classic" lo tiene todo el mundo y no sale en cartas.
 GoalCards.Effects = {
@@ -27,6 +28,8 @@ GoalCards.Effects = {
 	{ id = "blackhole", name = "Agujero negro", rarity = "epic" },
 	{ id = "inferno", name = "Infierno", rarity = "epic" },
 	{ id = "jackpot", name = "Jackpot", rarity = "epic" },
+	{ id = "stellar", name = "Colapso estelar", rarity = "mythic" },
+	{ id = "ink", name = "Explosión de tinta", rarity = "mythic" },
 }
 
 function GoalCards.get(id)

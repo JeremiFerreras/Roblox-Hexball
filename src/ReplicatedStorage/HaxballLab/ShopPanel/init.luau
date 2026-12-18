@@ -1397,8 +1397,9 @@ function Panel:_buildGoalFxPage(body)
 	fx.buy.Activated:Connect(function()
 		self:_buyCard()
 	end)
-	fx.odds = label(side, "Odds", string.format("Sorteo en el servidor, sin repetidos: %d %% común, %d %% raro, %d %% épico (se reparte entre lo que te falta).",
-		GoalCards.Rarities.common.weight, GoalCards.Rarities.rare.weight, GoalCards.Rarities.epic.weight), 12, Color.muted,
+	fx.odds = label(side, "Odds", string.format("Sorteo en el servidor, sin repetidos: %d %% común, %d %% raro, %d %% épico, %d %% mítico (se reparte entre lo que te falta).",
+		GoalCards.Rarities.common.weight, GoalCards.Rarities.rare.weight, GoalCards.Rarities.epic.weight,
+		GoalCards.Rarities.mythic.weight), 12, Color.muted,
 		Enum.Font.GothamMedium)
 	fx.odds.Position = UDim2.fromOffset(2, 322)
 	fx.odds.Size = UDim2.fromOffset(FX_PANEL_W, 44)
