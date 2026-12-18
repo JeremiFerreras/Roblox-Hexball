@@ -173,32 +173,160 @@ end
 
 -- Plays effect `id` in a loop inside `stage` (a clipping frame of width x height pixels): a ball rolls into the net
 -- and the effect draws as it does on the pitch. Returns a handle; call :stop() to end it.
+-- Vista previa de un efecto: un trozo de campo de noche con la portería, la pelota llega rodando con su estela,
+-- entra, la red se sacude y se dispara el efecto en la línea de gol. Se repite con una pausa.
+local APPROACH = 0.85 -- segundos que tarda la pelota en llegar a la portería (el efecto empieza en 0)
+local GRASS_A, GRASS_B = Color3.fromRGB(36, 74, 52), Color3.fromRGB(41, 82, 58)
+local BOARD = Color3.fromRGB(14, 18, 24)
+local CHALK = Color3.fromRGB(214, 226, 216)
+
 function Panel.preview(stage, id, width, height, scale)
 	local definition = GoalEffects.get(id)
 	local player = GoalEffects.newPlayer(EFFECT_UI, stage)
+	local baseScale = scale * 0.8
+	local gx, gy = math.floor(width * 0.64), math.floor(height * 0.5)
+	local mouth = math.floor(height * 0.4) -- altura de la boca de la portería
+	local depth = math.max(20, width - gx - 8)
+
+	stage.BackgroundColor3 = BOARD
+	stage.ClipsDescendants = true
+	local scene = create("Frame", stage, { Name = "PreviewScene", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+		BorderSizePixel = 0, ZIndex = 1 })
+	-- Césped a franjas, hasta la línea de fondo.
+	local stripes = 7
+	local stripeW = (gx + 8) / stripes
+	for index = 1, stripes do
+		box(scene, "Stripe", math.floor((index - 1) * stripeW), 0, math.ceil(stripeW), height,
+			index % 2 == 0 and GRASS_B or GRASS_A, 1)
+	end
+	-- Detrás de la línea de fondo: publicidad oscura.
+	local backdrop = box(scene, "Backdrop", gx + 8, 0, width - gx - 8, height, BOARD, 1)
+	box(backdrop, "Trim", 0, 0, 2, height, Color3.fromRGB(70, 82, 96), 2)
+	-- Líneas: fondo, área y arco.
+	box(scene, "GoalLine", gx + 6, 0, 2, height, CHALK, 2).BackgroundTransparency = 0.25
+	local area = box(scene, "Area", gx - 62, gy - mouth / 2 - 22, 70, mouth + 44, CHALK, 2)
+	area.BackgroundTransparency = 1
+	create("UIStroke", area, { Color = CHALK, Thickness = 1.5, Transparency = 0.45 })
+	local arc = box(scene, "Arc", gx - 128, gy - 40, 80, 80, CHALK, 2)
+	arc.BackgroundTransparency = 1
+	round(arc, 40)
+	create("UIStroke", arc, { Color = CHALK, Thickness = 1.5, Transparency = 0.6 })
+	-- Portería: red con cuadrícula, travesaños y postes.
+	local netBack = box(scene, "Net", gx + 8, gy - mouth / 2, depth, mouth, Color3.fromRGB(235, 240, 236), 3)
+	netBack.BackgroundTransparency = 0.82
+	local meshes = {}
+	for index = 1, 5 do
+		local line = box(scene, "NetV", gx + 8 + index * depth / 6, gy - mouth / 2, 1, mouth, CHALK, 3)
+		line.BackgroundTransparency = 0.65
+		table.insert(meshes, line)
+	end
+	for index = 1, 6 do
+		local line = box(scene, "NetH", gx + 8, gy - mouth / 2 + index * mouth / 7, depth, 1, CHALK, 3)
+		line.BackgroundTransparency = 0.65
+		table.insert(meshes, line)
+	end
+	box(scene, "BarTop", gx + 2, gy - mouth / 2 - 2, depth + 8, 3, CHALK, 4)
+	box(scene, "BarBottom", gx + 2, gy + mouth / 2 - 1, depth + 8, 3, CHALK, 4)
+	for _, side in ipairs({ -1, 1 }) do
+		local post = box(scene, "Post", gx + 1, gy + side * mouth / 2 - 5, 10, 10, Color3.fromRGB(246, 248, 244), 5)
+		round(post, 5)
+		create("UIStroke", post, { Color = Color3.fromRGB(20, 26, 32), Thickness = 1.5 })
+	end
+	-- Viñeta: arriba y abajo se oscurece, como un foco sobre la portería.
+	local overlay = create("Frame", stage, { Name = "PreviewVignette", Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20 })
+	for edge = 1, 4 do
+		local top = box(overlay, "VignetteTop", 0, (edge - 1) * 10, width, 10, Color3.new(0, 0, 0), 20)
+		top.BackgroundTransparency = 0.45 + edge * 0.12
+		local bottom = box(overlay, "VignetteBottom", 0, height - edge * 10, width, 10, Color3.new(0, 0, 0), 20)
+		bottom.BackgroundTransparency = 0.45 + edge * 0.12
+	end
+
+	-- Pelota con sombra y estela.
+	local size = 18 * scale
+	local trail = {}
+	for index = 1, 7 do
+		local ghost = create("Frame", stage, { Name = "PreviewTrail", AnchorPoint = Vector2.new(0.5, 0.5), Size =
+			UDim2.fromOffset(size * (1 - index * 0.09), size * (1 - index * 0.09)), BackgroundColor3 = TEXT,
+			BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 21 })
+		round(ghost, 100)
+		trail[index] = ghost
+	end
+	local shadow = create("Frame", stage, { Name = "PreviewShadow", AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(size * 0.9, size * 0.35), BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 20 })
+	round(shadow, 100)
 	local ball = create("Frame", stage, { Name = "PreviewBall", AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(width / 2, height / 2), Size = UDim2.fromOffset(20 * scale, 20 * scale),
-		BackgroundColor3 = TEXT, BorderSizePixel = 0, ZIndex = 22 })
+		Size = UDim2.fromOffset(size, size), BackgroundColor3 = TEXT, BorderSizePixel = 0, ZIndex = 22 })
 	round(ball, 100)
+	create("UIStroke", ball, { Color = Color3.fromRGB(30, 38, 48), Thickness = 1.6 })
 	local colors = { team = Color3.fromRGB(214, 76, 60), ball = TEXT }
-	local age, loop = -0.3, 1
+
+	local startX, startY = 22, gy + mouth * 0.62
+	local function ballAt(age)
+		-- Antes de 0 la pelota viaja en arco bajo hacia la portería; desde 0 está dentro, en la línea de gol.
+		local u = math.clamp((age + APPROACH) / APPROACH, 0, 1)
+		local eased = u * u * (3 - 2 * u) * 0.35 + u ^ 2.2 * 0.65
+		local x = startX + (gx + 22 - startX) * eased
+		local y = startY + (gy - startY) * eased - math.sin(u * math.pi) * 14
+		return x, y, u
+	end
+
+	local age, loop = -APPROACH - 0.25, 1
 	local handle = {}
+	local total = (definition.delay or 0) + definition.duration + 0.55
 	local connection = RunService.Heartbeat:Connect(function(dt)
 		age += dt
-		if age > (definition.delay or 0) + definition.duration + 0.5 then
-			age, loop = -0.3, loop + 1
+		if age > total then
+			age, loop = -APPROACH - 0.25, loop + 1
 		end
-		local elapsed = math.max(0, age)
-		local alpha = player:update({ key = "preview" .. loop, id = id, elapsed = elapsed, team = "red", dirX = 1 },
-			{ x = 0, y = 0 }, function()
-				return width / 2, height / 2
-			end, scale, colors)
-		ball.BackgroundTransparency = 1 - alpha
+		local x, y, u = ballAt(age)
+		local alpha = 1
+		if age >= 0 then
+			alpha = player:update({ key = "preview" .. loop, id = id, elapsed = age, team = "red", dirX = 1 },
+				{ x = 0, y = 0 }, function()
+					return gx + 22, gy
+				end, baseScale, colors)
+		else
+			player:stop()
+		end
+		-- Pelota: visible antes del gol; después la decide el efecto (se desvanece o se queda).
+		ball.Position = UDim2.fromOffset(x, y)
+		shadow.Position = UDim2.fromOffset(x - 1, y + size * 0.45)
+		ball.BackgroundTransparency = age < 0 and (age < -APPROACH and 1 or 0) or 1 - alpha
+		for _, line in ipairs(ball:GetChildren()) do
+			if line:IsA("UIStroke") then
+				line.Transparency = ball.BackgroundTransparency
+			end
+		end
+		shadow.BackgroundTransparency = age < 0 and (age < -APPROACH and 1 or 0.55) or 0.55 + 0.45 * (1 - alpha)
+		-- Estela: puntos que van por detrás de la pelota mientras llega.
+		for index, ghost in ipairs(trail) do
+			local gxp, gyp = ballAt(age - index * 0.028)
+			ghost.Position = UDim2.fromOffset(gxp, gyp)
+			local live = age < 0 and age > -APPROACH and u > 0.08
+			ghost.BackgroundTransparency = live and 0.45 + index * 0.07 or 1
+		end
+		-- Impacto: la red se encoge un momento y la escena tiembla un poco.
+		local hit = math.clamp(age / 0.35, 0, 1)
+		local punch = age >= 0 and age < 0.35 and math.sin(hit * math.pi) or 0
+		netBack.BackgroundTransparency = 0.82 - 0.35 * punch
+		for _, line in ipairs(meshes) do
+			line.BackgroundTransparency = 0.65 - 0.4 * punch
+		end
+		local shake = age >= 0 and age < 0.28 and (1 - age / 0.28) * 3 or 0
+		scene.Position = UDim2.fromOffset(math.sin(age * 90) * shake, math.cos(age * 77) * shake)
 	end)
 	function handle:stop()
 		connection:Disconnect()
 		player:stop()
+		for _, item in ipairs(trail) do
+			item:Destroy()
+		end
+		shadow:Destroy()
 		ball:Destroy()
+		scene:Destroy()
+		overlay:Destroy()
 	end
 	return handle
 end
@@ -339,7 +467,7 @@ function Panel:_reveal(id)
 	self:_stopPreview()
 	local rarity = Cards.Rarities[effect.rarity]
 	local color = rgb(rarity.color)
-	local tier = effect.rarity == "epic" and 3 or effect.rarity == "rare" and 2 or 1
+	local tier = effect.rarity == "mythic" and 4 or effect.rarity == "epic" and 3 or effect.rarity == "rare" and 2 or 1
 	local window = self:_window(300, 420)
 	window.BackgroundTransparency = 1
 	local root = self.gui.Root
@@ -363,11 +491,11 @@ function Panel:_reveal(id)
 		glow[layer] = circle(window, 150 + layer * 58, color, 3)
 	end
 	local rays = {}
-	if tier == 3 then
-		for index = 1, 10 do
+	if tier >= 3 then
+		for index = 1, tier == 4 and 16 or 10 do
 			local ray = box(window, "Ray", CX - 150, CY - 1.5, 300, 3, color, 3)
 			ray.BackgroundTransparency = 1
-			ray.Rotation = (index - 1) * 18
+			ray.Rotation = (index - 1) * (tier == 4 and 11.25 or 18)
 			rays[index] = ray
 		end
 	end
@@ -477,7 +605,7 @@ function Panel:_reveal(id)
 					disc.BackgroundTransparency = 0.78 + layer * 0.04 + math.sin(clock * 1.5) * 0.03
 				end
 				for index, ray in ipairs(rays) do
-					ray.Rotation = (index - 1) * 18 + clock * 6
+					ray.Rotation = (index - 1) * (tier == 4 and 11.25 or 18) + clock * 6
 					ray.BackgroundTransparency = 0.9 + math.sin(clock * 2 + index) * 0.05
 				end
 			end
@@ -549,7 +677,7 @@ function Panel:_reveal(id)
 		if not wait(0.6) then return end
 		-- 2. Tensión: sacudidas cada vez más rápidas y fuertes, con chispas que se van hacia la carta.
 		local shakes = { { 3, 0.16 }, { -5, 0.14 }, { 7, 0.12 }, { -9, 0.1 }, { 11, 0.08 }, { -12, 0.06 } }
-		for index = 1, tier + 3 do
+		for index = 1, math.min(#shakes, tier + 3) do
 			local shake = shakes[index]
 			tween(card, shake[2], { Rotation = shake[1] }, Enum.EasingStyle.Sine)
 			if index == 2 then
@@ -581,7 +709,7 @@ function Panel:_reveal(id)
 			end)
 		end
 		burst(8 + tier * 10, 110, 150 + tier * 30)
-		if tier == 3 then
+		if tier >= 3 then
 			for _, ray in ipairs(rays) do
 				tween(ray, 0.6, { BackgroundTransparency = 0.9 })
 			end
