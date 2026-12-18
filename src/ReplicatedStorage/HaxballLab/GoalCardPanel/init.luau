@@ -214,21 +214,21 @@ function Panel:_build()
 	local data = self.data
 	local owned = Cards.parse(data.owned)
 	local odds = Cards.odds(owned)
-	local window = self:_window(440, 440)
+	local window = self:_window(440, 540)
 	label(window, "Title", "Cartas de gol", 20, 14, 200, 24, 18, TEXT, 3)
 	label(window, "Balance", "$" .. tostring(data.balance), 200, 16, 180, 20, 14, SOFT, 3, Enum.TextXAlignment.Right)
 	button(window, "Close", "X", 394, 12, 30, 28, 3).Activated:Connect(function()
 		self:close()
 	end)
 	local function row(index, id, name, detail, color)
-		local y = 50 + (index - 1) * 36
-		box(window, "Dot", 20, y + 13, 8, 8, color, 3)
-		label(window, "EffectName", name, 38, y, 170, 34, 13, TEXT, 3)
-		label(window, "Detail", detail, 210, y, 110, 34, 12, SOFT, 3)
+		local y = 48 + (index - 1) * 29
+		box(window, "Dot", 20, y + 10, 8, 8, color, 3)
+		label(window, "EffectName", name, 38, y, 170, 28, 13, TEXT, 3)
+		label(window, "Detail", detail, 210, y, 110, 28, 12, SOFT, 3)
 		if id == "" or owned[id] then
 			local wearing = data.equipped == id
 			local equip = button(window, "Equip_" .. (id == "" and "classic" or id), wearing and "En uso" or "Equipar",
-				328, y + 3, 92, 28, 3)
+				328, y + 1, 92, 26, 3)
 			equip.TextColor3 = wearing and GOLD or TEXT
 			equip.Activated:Connect(function()
 				self.remote:FireServer("equip", id)
@@ -245,7 +245,7 @@ function Panel:_build()
 	local missing = Cards.Price - data.balance
 	local text = next(odds) == nil and "Colección completa"
 		or (missing > 0 and string.format("Te faltan $%d", missing) or string.format("Abrir carta  $%d", Cards.Price))
-	local buy = button(window, "Buy", text, 20, 388, 400, 36, 3)
+	local buy = button(window, "Buy", text, 20, 492, 400, 36, 3)
 	if next(odds) ~= nil and missing <= 0 then
 		buy.BackgroundColor3 = GOLD
 		buy.TextColor3 = INK

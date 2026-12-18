@@ -16,11 +16,17 @@ GoalCards.Effects = {
 	{ id = "cartoon", name = "Caricatura", rarity = "common" },
 	{ id = "ghost", name = "Fantasma", rarity = "common" },
 	{ id = "shatter", name = "Cristal roto", rarity = "common" },
+	{ id = "confetti", name = "Confeti", rarity = "common" },
+	{ id = "neon", name = "Neón", rarity = "common" },
 	{ id = "fireworks", name = "Fuegos artificiales", rarity = "rare" },
 	{ id = "bomb", name = "Bomba", rarity = "rare" },
 	{ id = "lightning", name = "Rayo", rarity = "rare" },
+	{ id = "frost", name = "Escarcha", rarity = "rare" },
+	{ id = "comet", name = "Cometa", rarity = "rare" },
 	{ id = "ufo", name = "Ovni", rarity = "epic" },
 	{ id = "blackhole", name = "Agujero negro", rarity = "epic" },
+	{ id = "inferno", name = "Infierno", rarity = "epic" },
+	{ id = "jackpot", name = "Jackpot", rarity = "epic" },
 }
 
 function GoalCards.get(id)

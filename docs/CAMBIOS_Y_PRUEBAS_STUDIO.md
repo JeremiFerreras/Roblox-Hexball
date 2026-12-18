@@ -10,7 +10,7 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 ## 1. Registro de cambios
 
 ### 17-dic-2026 — Cartas de efectos de gol
-- Los 9 efectos de gol ya se pueden conseguir. En el lobby, a un lado, hay una barra discreta: cada 4 partidas completas (desde el saque inicial) llega una carta gratis que se abre sola al volver al lobby.
+- Los 14 efectos de gol (más el Clásico) ya se pueden conseguir. En el lobby, a un lado, hay una barra discreta: cada 4 partidas completas (desde el saque inicial) llega una carta gratis que se abre sola al volver al lobby.
 - También se compra por 750 monedas desde esa barra. El sorteo lo hace el servidor, sin repetidos; probabilidades visibles (60 % común, 30 % raro, 10 % épico, repartidas entre lo que falta).
 - Cobro y premio se guardan en la misma escritura de la billetera. Se puede equipar cualquiera o el Clásico.
 - Cuando marcas, todos ven tu efecto equipado.
