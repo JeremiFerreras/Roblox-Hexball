@@ -315,6 +315,27 @@ function MatchSession.new(config)
 		end
 	end
 
+	-- Cada gol lleva el efecto del goleador. Autogoles y bots usan el clásico.
+	local announcedGoalTick = nil
+	local function announceGoalEffect()
+		local match = localMatch and localMatch.match
+		local goal = match and match.phase == "goalPause" and match.lastGoal
+		if not goal or goal.tick == announcedGoalTick then
+			return
+		end
+		announcedGoalTick = goal.tick
+		local touch, id = goal.lastTouch, nil
+		if touch and touch.team == goal.team and hooks.goalEffectOf then
+			for slot, disc in ipairs(localMatch.state.players) do
+				if disc.id == touch.playerId then
+					local userId = slotUserIds[slot]
+					id = userId and hooks.goalEffectOf(userId)
+				end
+			end
+		end
+		publishStadiumEvent("goalEffect", { tick = goal.tick, id = id }, state.tick)
+	end
+
 	local function sendStadiumSync(player)
 		publishStadiumEvent("matchSync", {
 			phase = matchState.phase,
@@ -1380,6 +1401,9 @@ function MatchSession.new(config)
 				if hooks.awardWallet then
 					hooks.awardWallet(record.userId, reward, transactionId)
 				end
+				if hooks.countCardMatch and record.playedFullMatch == true then
+					hooks.countCardMatch(record.userId, transactionId)
+				end
 			end
 		end
 	end
@@ -1800,6 +1824,7 @@ function MatchSession.new(config)
 				local wasIntermission = matchState.phase == "finished"
 				local result = localMatch:step(currentInputs)
 				syncFreeKick()
+				announceGoalEffect()
 				local isIntermission = result.phase == "finished"
 				if wasIntermission ~= isIntermission then
 					for _, participant in pairs(participants) do

@@ -181,9 +181,11 @@ function Player:update(request, ball, toScreen, scale, colors)
 		return 1
 	end
 	local definition = GoalEffects.get(request.id)
-	if self.key ~= request.key then
+	-- El efecto del goleador puede llegar un instante después: se reconstruye si cambia.
+	local key = request.key .. ":" .. tostring(request.id)
+	if self.key ~= key then
 		self:stop()
-		self.key = request.key
+		self.key = key
 	end
 	local t = request.elapsed - (definition.delay or 0)
 	if t >= 0 and t < definition.duration then

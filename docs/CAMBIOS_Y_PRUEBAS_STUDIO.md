@@ -9,6 +9,13 @@ se amplía la lista de **Pruebas en Studio**. Rama: `Phase-1.-Re-Born-(The-most-
 
 ## 1. Registro de cambios
 
+### 17-dic-2026 — Cartas de efectos de gol
+- Los 9 efectos de gol ya se pueden conseguir. En el lobby, a un lado, hay una barra discreta: cada 4 partidas completas (desde el saque inicial) llega una carta gratis que se abre sola al volver al lobby.
+- También se compra por 750 monedas desde esa barra. El sorteo lo hace el servidor, sin repetidos; probabilidades visibles (60 % común, 30 % raro, 10 % épico, repartidas entre lo que falta).
+- Cobro y premio se guardan en la misma escritura de la billetera. Se puede equipar cualquiera o el Clásico.
+- Cuando marcas, todos ven tu efecto equipado.
+- **Probar en Studio:** prueba 70.
+
 ### 17-dic-2026 — Efectos de gol (base) y efecto clásico
 - El balón entra en la red, se desvanece y sale un destello con anillos y chispas del color del equipo. Los jugadores se siguen moviendo durante la pausa de gol (sin patear ni tocar el balón) y luego viene el saque de siempre.
 - Efectos nuevos: `GoalEffects.register` en `GoalEffects` (ver el comentario del módulo). Sin `ballFade`, el balón se queda visible.
@@ -273,6 +280,7 @@ Marca cada fila: ✅ bien / ❌ falla (anota qué pasó) / ➖ no probado.
 | 67 | Tras entrar al servidor, abrir PERFIL por primera vez y no cerrarlo ni reabrirlo; repetir con dos clientes en Studio | El retrato 2D permanece mientras replica el avatar; el 3D aparece solo al completar el rig, sin tener que cerrar y abrir de nuevo; cerrar mientras carga y reabrir no muestra un avatar viejo | ➖ |
 | 68 | Abrir PERFIL y observar varios gestos en PC; repetir con FPS variables y arrastrar el avatar mientras se anima | Conserva las mismas poses, giros, balón y duración; las transiciones no se frenan artificialmente en cada punto y el avatar se actualiza antes de cada cuadro, sin predicción ni saltos | ➖ |
 | 69 | Abrir el perfil propio y el de otro jugador, en PC y móvil horizontal | El distintivo OVR queda debajo del país y a la izquierda de Partidos; el rombo y la flecha verde animan al entrar; cerrar el perfil detiene el pulso | ➖ |
+| 70 | Con 750 monedas pulsar la barra de cartas y abrir una; equipar; marcar un gol; jugar 4 partidas completas | La carta gira y enseña el efecto; el gol lo muestra a todos; la cuarta partida da carta gratis al volver al lobby | ➖ |
 
 ## 4. Cómo reportar un fallo
 Número de prueba, dispositivo o tamaño (por ejemplo "iPhone 14 apaisado"), qué se esperaba, qué pasó y, si se puede, una captura del Output de Studio.

@@ -173,10 +173,14 @@
     "ReplicatedStorage/HaxballLab/AvatarPoses",
     "ReplicatedStorage/HaxballLab/AvatarStage",
     "ReplicatedStorage/HaxballLab/CountryFlags",
-    "ReplicatedStorage/HaxballLab/GoalEffects"
+    "ReplicatedStorage/HaxballLab/GoalEffects",
+    "ReplicatedStorage/HaxballLab/GoalCards",
+    "ReplicatedStorage/HaxballLab/GoalCardPanel"
   ],
   "layout": [
     false,
+    true,
+    true,
     true,
     true,
     true,

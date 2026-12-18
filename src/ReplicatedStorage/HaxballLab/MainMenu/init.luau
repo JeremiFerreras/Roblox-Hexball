@@ -342,6 +342,11 @@ function MainMenu:_buildHubHome()
 		end)
 	end
 
+	-- Barra de cartas de gol, a un lado y sin destacar. Si el panel falló al cargar, no se dibuja.
+	if type(self.options.cards) == "table" then
+		self.options.cards:widget(home)
+	end
+
 	-- PERFIL: under the header row, out of the way of the play button and the touch controls.
 	if self.options.profile then
 		self.profileButton = button(home, "ProfileButton", "PERFIL", 1, 0, 0.1, 0.05, {
