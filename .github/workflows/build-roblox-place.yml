@@ -109,13 +109,12 @@ jobs:
           print("PASS: GUI scene, renderer, active client and loading screen sources are embedded")
           PY
 
-      - name: Upload Roblox Studio place
-        uses: actions/upload-artifact@v4
+      - name: Upload Roblox Studio place (unarchived RBXLX)
+        uses: actions/upload-artifact@v7
         with:
-          name: Simple-Soccer-Game-4v4
           path: build/Simple-Soccer-Game-4v4.rbxlx
+          archive: false
           if-no-files-found: error
-          compression-level: 0
           retention-days: 30
 
 # Trigger build for source snapshot d5a15cbc897afbb88a60e084187cd2cd0cf7980d.

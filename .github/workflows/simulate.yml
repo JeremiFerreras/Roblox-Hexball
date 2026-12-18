@@ -134,12 +134,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Upload the place that was simulated
+      - name: Upload the simulated place (unarchived RBXLX)
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: Simple-Soccer-Game-4v4-simulated
           path: build/Simple-Soccer-Game-4v4.rbxlx
+          archive: false
           if-no-files-found: warn
-          compression-level: 0
           retention-days: 30
