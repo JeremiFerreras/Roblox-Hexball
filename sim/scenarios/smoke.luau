@@ -159,9 +159,15 @@ function Scenario.run(sim)
 		matchRenderer ~= nil and matchRenderer.Enabled == true)
 	local b = sim:addPlayer("Beto")
 	sim:join(b, "blue", "play")
+	-- The play-style badge is refreshed by every snapshot; its glyph (dozens of Frames) must not be rebuilt each time.
+	sim:run(2)
+	local badge = sim:findGui(a, "OwnPlayStyle")
+	local glyph = badge and badge:FindFirstChild("Glyph")
 	local before = sim.stats.kicks
 	a.bot, b.bot = true, true
 	sim:run(25)
+	sim:check("performance: the play-style glyph is not rebuilt on every snapshot",
+		glyph ~= nil and badge:FindFirstChild("Glyph") == glyph)
 	sim:screenshot(a, "04-partido-rojo")
 	sim:screenshot(b, "05-partido-azul")
 	sim:check("physics: players can kick the ball", sim.stats.kicks > before,

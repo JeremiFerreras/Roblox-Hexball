@@ -1861,14 +1861,23 @@ styleBadgeStroke.Thickness = 1
 styleBadgeStroke.Parent = styleBadge
 local styleBadgeCorner = Instance.new("UICorner", styleBadge)
 styleBadgeCorner.CornerRadius = UDim.new(1, 0)
+-- This runs for every snapshot (through refreshLeaveVisibility), so the glyph (dozens of Frames) is only
+-- rebuilt when the equipped style actually changes; the rest is a single Visible check.
+local styleBadgeDrawn = nil
 local function refreshStyleBadge()
     local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
-    styleBadge.Text = ""
-    styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
-    local old = styleBadge:FindFirstChild("Glyph")
-    if old then old:Destroy() end
-    StyleIcons.draw(styleBadge, style)
-    styleBadge.Visible = ownSlot ~= nil and matchHud.Enabled
+    if styleBadgeDrawn ~= style.id or not styleBadge:FindFirstChild("Glyph") then
+        styleBadgeDrawn = style.id
+        styleBadge.Text = ""
+        styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+        local old = styleBadge:FindFirstChild("Glyph")
+        if old then old:Destroy() end
+        StyleIcons.draw(styleBadge, style)
+    end
+    local visible = ownSlot ~= nil and matchHud.Enabled
+    if styleBadge.Visible ~= visible then
+        styleBadge.Visible = visible
+    end
 end
 styleState:onChanged(refreshStyleBadge)
 

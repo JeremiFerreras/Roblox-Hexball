@@ -924,7 +924,20 @@ function Renderer:render(frame, focus)
     if absoluteWidth <= 0 or absoluteHeight <= 0 then
         return false
     end
-    local ancestorScale = Renderer.getAncestorUIScale(viewportOwner)
+    -- Walking every ancestor's children (the PlayerGui holds all the screens) allocates arrays and calls IsA on each
+    -- child; doing that 60 times a second is pure churn. The scale only changes with the window size, so it is
+    -- cached for that size and refreshed twice a second in case a UIScale was edited.
+    local clock = os.clock()
+    local scaleCache = self.scaleCache
+    if not scaleCache then
+        scaleCache = { w = -1, h = -1, value = 1, at = -math.huge }
+        self.scaleCache = scaleCache
+    end
+    if scaleCache.w ~= absoluteWidth or scaleCache.h ~= absoluteHeight or clock - scaleCache.at > 0.5 then
+        scaleCache.w, scaleCache.h, scaleCache.at = absoluteWidth, absoluteHeight, clock
+        scaleCache.value = Renderer.getAncestorUIScale(viewportOwner)
+    end
+    local ancestorScale = scaleCache.value
     local width, height = Renderer.unscaleViewportSize(absoluteWidth, absoluteHeight, ancestorScale)
     if width <= 0 or height <= 0 then
         return false
