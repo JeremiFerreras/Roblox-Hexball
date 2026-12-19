@@ -60,8 +60,41 @@ function GoalEffects.newPlayer(ui, parent)
 	return setmetatable({ ui = ui, parent = parent }, Player)
 end
 
+-- Every property write on a GUI object dirties the UI layout, and effects redraw dozens of parts per frame with
+-- values that often do not change (a faded part, a fixed size). Writes go through `put`/`move`/`size`, which keep
+-- the last value per object and skip the unchanged ones. Cache is dropped with the part (weak keys).
 local function makeKit(player, made)
 	local ui = player.ui
+	local last = setmetatable({}, { __mode = "k" })
+	local function memo(frame)
+		local entry = last[frame]
+		if not entry then
+			entry = {}
+			last[frame] = entry
+		end
+		return entry
+	end
+	local function put(frame, key, value)
+		local entry = memo(frame)
+		if entry[key] ~= value then
+			entry[key] = value
+			frame[key] = value
+		end
+	end
+	local function move(frame, x, y)
+		local entry = memo(frame)
+		if entry.px ~= x or entry.py ~= y then
+			entry.px, entry.py = x, y
+			frame.Position = ui.offset(x, y)
+		end
+	end
+	local function resize(frame, width, height)
+		local entry = memo(frame)
+		if entry.sw ~= width or entry.sh ~= height then
+			entry.sw, entry.sh = width, height
+			frame.Size = ui.offset(width, height)
+		end
+	end
 	local function shape(name, round, class)
 		local frame = ui.new(class or "Frame")
 		frame.Name = name
@@ -89,11 +122,11 @@ local function makeKit(player, made)
 		end,
 		box = function(part, x, y, width, height, transparency, rotation)
 			local frame = part.frame
-			frame.Position = ui.offset(x, y)
-			frame.Size = ui.offset(width, height)
-			frame.Rotation = rotation or 0
-			frame.BackgroundTransparency = transparency
-			frame.Visible = transparency < 1
+			move(frame, x, y)
+			resize(frame, width, height)
+			put(frame, "Rotation", rotation or 0)
+			put(frame, "BackgroundTransparency", transparency)
+			put(frame, "Visible", transparency < 1)
 		end,
 		text = function(name, text, color, outline)
 			local label = shape(name, false, "TextLabel")
@@ -106,13 +139,13 @@ local function makeKit(player, made)
 		end,
 		write = function(part, x, y, height, transparency, rotation)
 			local label = part.frame
-			label.Position = ui.offset(x, y)
-			label.Size = ui.offset(height * 6, height)
-			label.TextSize = math.max(1, math.floor(height))
-			label.Rotation = rotation or 0
-			label.TextTransparency = transparency
-			label.TextStrokeTransparency = transparency
-			label.Visible = transparency < 1
+			move(label, x, y)
+			resize(label, height * 6, height)
+			put(label, "TextSize", math.max(1, math.floor(height)))
+			put(label, "Rotation", rotation or 0)
+			put(label, "TextTransparency", transparency)
+			put(label, "TextStrokeTransparency", transparency)
+			put(label, "Visible", transparency < 1)
 		end,
 		dot = function(name, color)
 			local frame = shape(name, true)
@@ -133,11 +166,11 @@ local function makeKit(player, made)
 		line = function(part, x1, y1, x2, y2, thickness, transparency)
 			local frame = part.frame
 			local dx, dy = x2 - x1, y2 - y1
-			frame.Position = ui.offset((x1 + x2) / 2, (y1 + y2) / 2)
-			frame.Size = ui.offset(math.sqrt(dx * dx + dy * dy), thickness)
-			frame.Rotation = math.deg(math.atan2(dy, dx))
-			frame.BackgroundTransparency = transparency
-			frame.Visible = transparency < 1
+			move(frame, (x1 + x2) / 2, (y1 + y2) / 2)
+			resize(frame, math.sqrt(dx * dx + dy * dy), thickness)
+			put(frame, "Rotation", math.deg(math.atan2(dy, dx)))
+			put(frame, "BackgroundTransparency", transparency)
+			put(frame, "Visible", transparency < 1)
 		end,
 		ring = function(name, color, thickness)
 			local frame = shape(name, true)
@@ -150,15 +183,15 @@ local function makeKit(player, made)
 		end,
 		place = function(part, x, y, diameter, transparency, rotation)
 			local frame = part.frame
-			frame.Rotation = rotation or 0
-			frame.Position = ui.offset(x, y)
-			frame.Size = ui.offset(diameter, diameter)
+			put(frame, "Rotation", rotation or 0)
+			move(frame, x, y)
+			resize(frame, diameter, diameter)
 			if part.stroke then
-				part.stroke.Transparency = transparency
+				put(part.stroke, "Transparency", transparency)
 			else
-				frame.BackgroundTransparency = transparency
+				put(frame, "BackgroundTransparency", transparency)
 			end
-			frame.Visible = transparency < 1
+			put(frame, "Visible", transparency < 1)
 		end,
 	}
 end
