@@ -153,9 +153,11 @@ function SnapshotBuffer:push(s, now)
         return false
     end
 
+    -- Only a new match, a new round (the kickoff reset teleports every disc) or another snapshot mode breaks
+    -- continuity. A phase change alone (goal pause, kickoff end) moves nothing, so the buffer keeps its frames
+    -- and the cursor keeps moving instead of freezing and then jumping ahead.
     local reset = self.matchId ~= s.matchId
         or self.round ~= s.round
-        or self.phase ~= s.matchPhase
         or self.coreMode ~= s.coreMode
     local offset = s.tick - now * RATE
 
@@ -327,7 +329,7 @@ function SnapshotBuffer:sample(now)
     local estimated = now * RATE + self.offset
 
     -- Interpolate every phase and both the legacy and 4v4 snapshot paths.
-    -- Phase/match changes already reset the buffer in push(); there is no reason
+    -- Match/round changes already reset the buffer in push(); there is no reason
     -- to snap to the latest packet merely because the match is at kickoff or pause.
     if #self.frames == 1 then
         self.cursor = self.latest.tick
