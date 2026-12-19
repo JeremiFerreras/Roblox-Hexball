@@ -3341,6 +3341,7 @@ RunService.RenderStepped:Connect(function(dt)
         renderBall.radius = latest.ball.radius or 10
         renderBall.visible = not lobbyActive and not latest.pairMode
         -- Sample the same interpolated/replayed pose used for the ball itself; never predict a separate trail.
+        ballTrailController:observe(dt)
         renderFrame.trail = ballTrailController:sample(
             ballPose.x, ballPose.y, now, latest.matchId, latest.round,
             replayPoses ~= nil, renderBall.visible, renderBall.radius

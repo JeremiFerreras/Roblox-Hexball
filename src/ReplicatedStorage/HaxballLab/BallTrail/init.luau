@@ -8,6 +8,11 @@ local STEP_SECONDS = 0.05
 local HISTORY_CAPACITY = 128 -- 0.7 s of trail needs ~100 samples even at 144 Hz
 local MAX_SAMPLE_GAP = 0.25
 local TIME_EPSILON = 1e-6
+-- Frame-time guard: if the average frame is slower than this (about 48 fps) the trail drops to every second dot,
+-- which halves the Frames the UI engine has to move each frame. Latched until the next match.
+local SLOW_FRAME_SECONDS = 1 / 48
+local SLOW_FRAME_SMOOTHING = 0.04
+local SLOW_FRAME_WARMUP = 90
 
 local function finite(value)
     return type(value) == "number" and value == value and math.abs(value) < 1e12
@@ -44,7 +49,22 @@ function BallTrail.new()
         matchId = nil,
         round = nil,
         replayMode = nil,
+        stride = 1,
+        frameAverage = 0,
+        frameCount = 0,
     }, BallTrail)
+end
+
+-- Called once per rendered frame with the frame time. Cheap: one multiply-add.
+function BallTrail:observe(dt)
+    if type(dt) ~= "number" or dt ~= dt or dt <= 0 or dt > 0.25 then
+        return
+    end
+    self.frameCount += 1
+    self.frameAverage += (dt - self.frameAverage) * SLOW_FRAME_SMOOTHING
+    if self.stride == 1 and self.frameCount > SLOW_FRAME_WARMUP and self.frameAverage > SLOW_FRAME_SECONDS then
+        self.stride = 2
+    end
 end
 
 -- Clears the time window but keeps the allocated sample/dot records for reuse.
@@ -101,6 +121,7 @@ function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRa
     replayMode = replayMode == true
     if self.matchId ~= matchId or self.round ~= round or self.replayMode ~= replayMode then
         resetSamples(self)
+        self.stride, self.frameAverage, self.frameCount = 1, 0, 0
         self.matchId = matchId
         self.round = round
         self.replayMode = replayMode
@@ -111,6 +132,7 @@ function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRa
     local radius = finite(ballRadius) and math.max(0, ballRadius) or 10
     local radiusSquared = radius * radius
     local samples, count, dots = self.samples, self.count, self.dots
+    local stride = self.stride
 
     -- One backwards walk through the history serves every dot: targets get older each step, so the
     -- (newer, older) pair only ever moves forward. This replaces 14 separate scans.
@@ -146,7 +168,8 @@ function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRa
         local dot = dots[step]
         local dx, dy = trailX - x, trailY - y
         dot.x, dot.y = trailX, trailY
-        dot.visible = dx * dx + dy * dy > radiusSquared * 0.04 -- hidden only when it sits under the ball
+        -- hidden when it sits under the ball, or skipped by the frame-time guard
+        dot.visible = (stride == 1 or step % stride == 0) and dx * dx + dy * dy > radiusSquared * 0.04
         step += 1
     end
 

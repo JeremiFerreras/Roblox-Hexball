@@ -1242,7 +1242,11 @@ function Renderer:_renderTrail(trail, layout, camera, ball)
         if visible then
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
             local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
-            token.Position = self.ui.offset(x, y)
+            -- Only touch Position when the dot moved by more than a quarter pixel: every write dirties the UI layout.
+            if state.x == nil or math.abs(state.x - x) > 0.25 or math.abs(state.y - y) > 0.25 then
+                state.x, state.y = x, y
+                token.Position = self.ui.offset(x, y)
+            end
             if state.diameter ~= diameter then
                 state.diameter = diameter
                 token.Size = self.ui.offset(diameter, diameter)
@@ -1252,7 +1256,8 @@ function Renderer:_renderTrail(trail, layout, camera, ball)
             if ball then
                 local dx, dy = dot.x - ball.x, dot.y - ball.y
                 local reach = (ball.radius or 10) * 2.2
-                near = math.min(1, math.sqrt(dx * dx + dy * dy) / reach)
+                local distanceSquared = dx * dx + dy * dy
+                near = distanceSquared >= reach * reach and 1 or math.sqrt(distanceSquared) / reach
             end
             local transparency = math.floor((1 - 0.55 * dot.strength * near) * 50 + 0.5) / 50
             if state.transparency ~= transparency then
