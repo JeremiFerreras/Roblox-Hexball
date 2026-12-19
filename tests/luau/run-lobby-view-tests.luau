@@ -327,6 +327,44 @@ check("the camera moves again when the player crosses the room",
 	cam.room.Position.X < before.x and cam.room.Position.Y < before.y
 		and cam.room.Position.X >= SCREEN_W - cam.room.Size.X - 1e-6
 		and cam.room.Position.Y >= SCREEN_H - cam.room.Size.Y - 1e-6)
+-- The room is only ever placed on whole pixels, and the ease ends: once the disc stops, the camera lands on it
+-- and the room stops moving (a fractional, never-ending ease kept the engine re-drawing the whole room).
+check("the room is placed on whole pixels while the camera moves",
+	cam.room.Position.X % 1 == 0 and cam.room.Position.Y % 1 == 0)
+local settle = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld })
+settle:setLocalSlot(1)
+local clock = 0
+local function settleFrame()
+	clock += 1 / 60 -- render() takes the time, the camera ease uses the difference between frames
+	settle:render(edgeFrame(50, 20), clock)
+end
+settle:render(edgeFrame(-60, -30), clock) -- the first frame puts the camera straight on the disc
+for _ = 1, 3 do
+	clock += 1 / 60
+	settle:render(edgeFrame(-60, -30), clock)
+end
+local moved, wholePixels = 0, true
+local lastX, lastY = settle.room.Position.X, settle.room.Position.Y
+for _ = 1, 300 do
+	settleFrame()
+	local x, y = settle.room.Position.X, settle.room.Position.Y
+	wholePixels = wholePixels and x % 1 == 0 and y % 1 == 0
+	if x ~= lastX or y ~= lastY then
+		moved += 1
+	end
+	lastX, lastY = x, y
+end
+check("every placement of the room during a camera move is on whole pixels", wholePixels and moved > 20)
+local settledX, settledY, framesMoved = settle.camX, settle.camY, 0
+for _ = 1, 120 do
+	settleFrame()
+	if settle.room.Position.X ~= lastX or settle.room.Position.Y ~= lastY then
+		framesMoved += 1
+	end
+end
+check("the camera ends exactly on the disc", settle.camX == 50 and settle.camY == 20, settle.camX .. "," .. settle.camY)
+check("once settled the camera and the room do not move any more",
+	framesMoved == 0 and settle.camX == settledX and settle.camY == settledY, framesMoved)
 local wide = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, viewHeight = ROOM_H })
 wide:setLocalSlot(1)
 wide:render(edgeFrame(-300, 100), 0)

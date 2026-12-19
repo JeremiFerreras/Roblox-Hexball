@@ -58,6 +58,7 @@ local DISC_FILL = { 200, 205, 196 } -- nobody is on a team yet
 -- the whole pitch), so discs read well while the room still feels like one place.
 View.HEIGHT = 320
 local CAMERA_EASE = 7 -- higher follows the player more tightly
+local CAMERA_SETTLE_PIXELS = 0.25 -- closer than this to the target the camera stops easing
 local GOAL_FLASH_SECONDS = 1.2
 -- Belt stripes: spacing in world units and how many world units per second each belt level scrolls.
 local STRIPE_SPACING = 34
@@ -1022,9 +1023,17 @@ function View:_moveCamera(frame, dt)
 		self.cameraReady = true
 		self.camX, self.camY = targetX, targetY
 	else
+		-- The exponential ease never reaches its target, so it kept nudging the room by fractions of a pixel for
+		-- seconds after the disc stopped, and every nudge makes the engine re-draw the whole room. Under a quarter
+		-- of a pixel the camera simply lands on the target and the room stops moving.
 		local alpha = 1 - math.exp(-CAMERA_EASE * dt)
-		self.camX += (targetX - self.camX) * alpha
-		self.camY += (targetY - self.camY) * alpha
+		local deltaX, deltaY = targetX - self.camX, targetY - self.camY
+		if math.abs(deltaX) * pixelsPerUnit < CAMERA_SETTLE_PIXELS and math.abs(deltaY) * pixelsPerUnit < CAMERA_SETTLE_PIXELS then
+			self.camX, self.camY = targetX, targetY
+		else
+			self.camX += deltaX * alpha
+			self.camY += deltaY * alpha
+		end
 	end
 
 	local roomWidth, roomHeight = WIDTH * pixelsPerUnit, HEIGHT * pixelsPerUnit
@@ -1033,8 +1042,16 @@ function View:_moveCamera(frame, dt)
 		self.room.Size = ui.offset(roomWidth, roomHeight)
 	end
 	-- Screen position of the room's top-left corner so that (camX, camY) sits at the middle of the container.
-	local px = width / 2 - (self.camX + ROOM.halfWidth) * pixelsPerUnit
-	local py = height / 2 - (ROOM.halfHeight - self.camY) * pixelsPerUnit
+	-- Whole pixels: sub-pixel offsets change nothing visible but still count as a move for the engine.
+	local px = math.floor(width / 2 - (self.camX + ROOM.halfWidth) * pixelsPerUnit + 0.5)
+	local py = math.floor(height / 2 - (ROOM.halfHeight - self.camY) * pixelsPerUnit + 0.5)
+	-- Rounding must not uncover the room's edge (a room smaller than the screen stays centred, unclamped).
+	if roomWidth >= width then
+		px = math.clamp(px, math.ceil(width - roomWidth), 0)
+	end
+	if roomHeight >= height then
+		py = math.clamp(py, math.ceil(height - roomHeight), 0)
+	end
 	if self.lastPx ~= px or self.lastPy ~= py or self.cullWidth ~= roomWidth or self.cullHeight ~= roomHeight then
 		self.lastPx, self.lastPy = px, py
 		self.cullWidth, self.cullHeight = roomWidth, roomHeight
