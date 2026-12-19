@@ -1,0 +1,121 @@
+name: Build Roblox Studio place (GUI 2D)
+
+on:
+  push:
+    branches:
+      - "Visual-procces-haxball-(phase-6)"
+      - "Sound-Effects-phase-7-(not-finished-phase-6-yet)"
+      - "Phase-1.-Re-Born-(The-most-Update-branch)"
+      - "AI-workspace-simulation"
+      - "disc-prediction"
+      - "optimizacion"
+    paths:
+      - "src/**"
+      - "tools/place.py"
+      - ".github/workflows/build-roblox-place.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-place:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild Roblox Studio place from edited sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/place.py build build/Simple-Soccer-Game-4v4.rbxlx
+          test -s build/Simple-Soccer-Game-4v4.rbxlx
+
+      - name: Validate rebuilt place and GUI modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from collections import Counter
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          place = Path("build/Simple-Soccer-Game-4v4.rbxlx")
+          player_config = json.loads(Path("src/Players/instance.json").read_text())
+          player_properties = {
+              prop.get("attributes", {}).get("name"): prop.get("text")
+              for field in player_config.get("fields", [])
+              for prop in field.get("children", [])
+          }
+          assert player_properties.get("MaxPlayersInternal") == "28", "server maximum must be 28 players"
+          assert player_properties.get("PreferredPlayersInternal") == "28", "preferred server size must be 28"
+          root = ET.parse(place).getroot()
+          assert root.tag == "roblox", root.tag
+
+          # Roblox Studio rejects places containing duplicate instance UniqueIds.
+          unique_ids = [
+              (node.text or "").strip().lower()
+              for node in root.iter("UniqueId")
+              if node.get("name") == "UniqueId" and (node.text or "").strip()
+          ]
+          duplicate_ids = sorted(value for value, count in Counter(unique_ids).items() if count > 1)
+          assert not duplicate_ids, f"duplicate instance UniqueIds: {duplicate_ids}"
+          print(f"PASS: {len(unique_ids)} instance UniqueIds are unique")
+
+          names = {}
+          for item in root.iter("Item"):
+              name = item.findtext('Properties/string[@name="Name"]')
+              if name:
+                  names.setdefault(name, []).append(item)
+
+          assert "SimpleSoccerGame" in names, "SimpleSoccerGame model/folder missing"
+          player_config = json.loads(Path("src/Players/instance.json").read_text())
+          player_props = next(field["children"] for field in player_config["fields"] if field["tag"] == "Properties")
+          player_values = {prop["attributes"].get("name"): prop.get("text") for prop in player_props}
+          assert player_values.get("MaxPlayersInternal") == "28"
+          assert player_values.get("PreferredPlayersInternal") == "28"
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "RejoinDirectory", "EmoteStore", "BallSoundGate", "TouchInput", "MatchTiming", "MatchHudStatus", "SettingsModel", "SettingsPanel", "StadiumCue", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer", "LobbyControl", "LobbyInput", "LobbyState", "MatchPerformance", "MatchGoalQuality"):
+              assert required in names, f"{required} missing from place XML"
+
+          scripts = []
+          for item in root.iter("Item"):
+              if item.get("class") in ("Script", "LocalScript", "ModuleScript"):
+                  name = item.findtext('Properties/string[@name="Name"]')
+                  properties = item.find("Properties")
+                  source = next(
+                      (prop for prop in properties or [] if prop.get("name") == "Source"),
+                      None,
+                  )
+                  scripts.append((name, source.text if source is not None else None))
+          for required in ("GuiStadiumScene", "GuiStadiumRenderer", "SimpleSoccerClient", "SimpleSoccerBoot", "RosterAllocator", "MenuPreview", "ShowcasePlays", "MainMenu", "ShowcasePhysics", "StadiumAudioCatalog", "StadiumAudio", "CrowdChantDirector", "MatchAudioEvents", "KickoffPossessionTimer", "RejoinDirectory", "EmoteStore", "BallSoundGate", "TouchInput", "MatchTiming", "MatchHudStatus", "SettingsModel", "SettingsPanel", "LobbyWorld", "LobbyView", "LobbyClient", "LobbyRoom", "LobbyServer"):
+              assert any(name == required and source for name, source in scripts), (
+                  f"{required} script source missing or empty"
+              )
+
+          assert len(scripts) >= 20, f"unexpected script count: {len(scripts)}"
+          print(f"PASS: parsed {place.stat().st_size} bytes of RBXLX")
+          print(f"PASS: {len(list(root.iter('Item')))} instances, {len(scripts)} scripts")
+          assert any(name == "SimpleSoccerBoot" and source for name, source in scripts), "ReplicatedFirst boot script missing"
+          print("PASS: GUI scene, renderer, active client and loading screen sources are embedded")
+          PY
+
+      - name: Upload Roblox Studio place (unarchived RBXLX)
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/Simple-Soccer-Game-4v4.rbxlx
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+# Trigger build for source snapshot d5a15cbc897afbb88a60e084187cd2cd0cf7980d.
