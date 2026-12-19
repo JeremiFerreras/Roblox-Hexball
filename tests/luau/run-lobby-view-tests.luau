@@ -346,6 +346,41 @@ local function barPhase(level)
 end
 check("the belt bars move, and faster at level 10 than at level 1", barPhase(1) > 0 and barPhase(10) > barPhase(1) * 5)
 
+	-- Camera culling: scenery away from the camera is hidden, comes back when the camera arrives, and the moving
+-- discs and the console hint are never touched by it.
+do
+    local cullUI = setmetatable({
+        scale = function(x, y)
+            return { X = { Scale = x, Offset = 0 }, Y = { Scale = y, Offset = 0 } }
+        end,
+    }, { __index = fakeUI })
+    local cullView = LobbyView.new(fakeNode("Frame"), { ui = cullUI, LobbyWorld = LobbyWorld, viewSize = { X = 640, Y = 360 } })
+    cullView:setLocalSlot(1)
+    local function standAt(x, y)
+        for _ = 1, 40 do
+            cullView:render({ players = { [1] = { x = x, y = y, ownerUserId = 7 } }, ball = { x = 0, y = 0 } }, (cullView.lastNow or 0) + 0.05)
+        end
+    end
+    local function hiddenScenery()
+        local hidden = 0
+        for _, entry in ipairs(cullView.cullable) do
+            hidden += entry.frame.Visible == false and 1 or 0
+        end
+        return hidden
+    end
+    check("the scenery list is built once from the static parts", #cullView.cullable > 80)
+    standAt(-LobbyWorld.Room.halfWidth + 40, 0)
+    local hiddenAtLeft = hiddenScenery()
+    check("scenery far from the camera is hidden", hiddenAtLeft > 20, hiddenAtLeft)
+    local statue = find(cullView.room, "RonaldoStatuePedestal")
+    local leftStatue = statue and statue.Visible
+    standAt(statue.Position.X.Scale * ROOM_W - LobbyWorld.Room.halfWidth, LobbyWorld.Room.halfHeight - statue.Position.Y.Scale * ROOM_H)
+    check("the camera brings scenery back into view", find(cullView.room, "RonaldoStatuePedestal").Visible ~= false)
+    check("moving discs are never culled", find(cullView.room, "Player1").Visible ~= false and find(cullView.room, "Ball").Visible ~= false)
+    check("the console hint stays under its own control", find(cullView.room, "TreadmillKeys").Visible == false)
+end
+
+
 print(string.format("LOBBY_VIEW_TESTS_OK passed=%d", passed))
 
 -- Optional JSON dump of the first view, consumed by tools/preview scripts.
@@ -418,5 +453,5 @@ if args[1] == "dump" then
 	preview:render(frameData, 0)
 	print("DUMP_BEGIN")
 	print(dump(preview.container))
-	print("DUMP_END")
+print("DUMP_END")
 end

@@ -613,6 +613,40 @@ end
 
 -- Public API ---------------------------------------------------------------------------------------------------
 
+-- Camera culling. The camera is the room frame sliding under the screen, and every slide makes the engine
+-- re-position and re-draw the whole subtree (hundreds of rounded, outlined parts) even though only a fraction is
+-- on screen. The static scenery is therefore listed once with its bounds (as fractions of the room) and hidden while
+-- it is off screen; the moving discs and the ball are never culled.
+local CULL_MARGIN = 0.03 -- of the room, so parts are shown a little before they enter the screen
+
+local function cullEntry(frame)
+	local position, size, anchor = frame.Position, frame.Size, frame.AnchorPoint
+	if not (position and size and anchor) or position.X == nil or size.X == nil or type(position.X) == "number" then
+		return nil -- not a scale-based UDim2 (headless fakes): leave it alone
+	end
+	local width, height = size.X.Scale, size.Y.Scale
+	local reach = 0
+	if frame.Rotation and frame.Rotation ~= 0 then
+		reach = math.max(width, height) -- a rotated part can stick out of its box by up to its own length
+	end
+	local minX = position.X.Scale - anchor.X * width - reach
+	local minY = position.Y.Scale - anchor.Y * height - reach
+	return { frame = frame, minX = minX, maxX = minX + width + 2 * reach, minY = minY, maxY = minY + height + 2 * reach, shown = true }
+end
+
+local function collectCullable(room, skip)
+	local list = {}
+	for _, child in ipairs(room.GetChildren and room:GetChildren() or room.Children or {}) do
+		if not skip[child] then
+			local entry = cullEntry(child)
+			if entry then
+				list[#list + 1] = entry
+			end
+		end
+	end
+	return list
+end
+
 -- host: any Frame (or table in tests). options.ui, options.nameOf(userId), options.avatarOf(userId),
 -- options.playerRadius, options.ballRadius, options.LobbyWorld (defaults to the sibling module),
 -- options.viewHeight (world units visible vertically, defaults to View.HEIGHT),
@@ -683,6 +717,8 @@ function View.new(host, options)
 	buildProps(ui, self.room)
 	self.nets = buildCourt(ui, self.room)
 	self.belt = buildTreadmill(ui, self.room)
+	-- Everything built so far is static scenery, except the console hint that render() shows and hides itself.
+	self.cullable = collectCullable(self.room, { [self.belt.keys] = true })
 	self.players = buildPlayers(ui, self.room, Art)
 	self.ball = buildBall(ui, self.room)
 	-- options.onSelect(userId): selecting somebody else's disc twice opens their profile.
@@ -692,6 +728,18 @@ function View.new(host, options)
 	end
 	self:setBeltLevel(1)
 	return self
+end
+
+-- fromX/toX/fromY/toY: the part of the room on screen, as fractions of the room.
+function View:_cull(fromX, toX, fromY, toY)
+	fromX, toX, fromY, toY = fromX - CULL_MARGIN, toX + CULL_MARGIN, fromY - CULL_MARGIN, toY + CULL_MARGIN
+	for _, entry in ipairs(self.cullable or {}) do
+		local visible = entry.maxX >= fromX and entry.minX <= toX and entry.maxY >= fromY and entry.minY <= toY
+		if visible ~= entry.shown then
+			entry.shown = visible
+			entry.frame.Visible = visible
+		end
+	end
 end
 
 -- Treadmill level 1..Belt.levels: lights the LEDs and speeds up the scrolling bars.
@@ -987,9 +1035,11 @@ function View:_moveCamera(frame, dt)
 	-- Screen position of the room's top-left corner so that (camX, camY) sits at the middle of the container.
 	local px = width / 2 - (self.camX + ROOM.halfWidth) * pixelsPerUnit
 	local py = height / 2 - (ROOM.halfHeight - self.camY) * pixelsPerUnit
-	if self.lastPx ~= px or self.lastPy ~= py then
+	if self.lastPx ~= px or self.lastPy ~= py or self.cullWidth ~= roomWidth or self.cullHeight ~= roomHeight then
 		self.lastPx, self.lastPy = px, py
+		self.cullWidth, self.cullHeight = roomWidth, roomHeight
 		self.room.Position = ui.offset(px, py)
+		self:_cull(-px / roomWidth, (width - px) / roomWidth, -py / roomHeight, (height - py) / roomHeight)
 	end
 end
 
