@@ -8,6 +8,7 @@ on:
       - "Phase-1.-Re-Born-(The-most-Update-branch)"
       - "AI-workspace-simulation"
       - "disc-prediction"
+      - "optimizacion"
     paths:
       - "src/**"
       - "tools/place.py"
