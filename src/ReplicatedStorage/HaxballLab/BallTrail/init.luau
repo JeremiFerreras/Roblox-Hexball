@@ -146,7 +146,7 @@ function BallTrail:sample(x, y, now, matchId, round, replayMode, visible, ballRa
         local dot = dots[step]
         local dx, dy = trailX - x, trailY - y
         dot.x, dot.y = trailX, trailY
-        dot.visible = dx * dx + dy * dy > radiusSquared
+        dot.visible = dx * dx + dy * dy > radiusSquared * 0.04 -- hidden only when it sits under the ball
         step += 1
     end
 
