@@ -276,6 +276,11 @@ function MainMenu:_buildHubHome()
 	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.1, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
 	self.playDock = dock
+	-- The dock rides on a soft dark bar, so it reads as one control strip on any floor or edge of the plaza.
+	dock.BackgroundTransparency = 0.38
+	dock.BackgroundColor3 = HomeColors.ink
+	round(dock, 14)
+	outline(dock, HomeColors.text, 0.86, 1)
 	self.playButton = button(dock, "PlayButton", "JUEGO\nRÁPIDO", 0, 0.5, 0, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
@@ -730,13 +735,14 @@ function MainMenu:_onKey(input, processed)
 		return
 	end
 	local lobby = self.options.lobby
-	if input.KeyCode == Enum.KeyCode.E then
+	-- On a gamepad X does what E does and the left bumper what Q does.
+	if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
 		if self:_onTreadmill() then
 			lobby:requestBelt(1)
 		else
 			self:_quickPlay()
 		end
-	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
+	elseif (input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonL1) and self:_onTreadmill() then
 		lobby:requestBelt(-1)
 	end
 end
@@ -1282,12 +1288,13 @@ function MainMenu:_applyOrientation()
 	self.short = short
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
 	local gap = short and 6 or 14
-	local lift = short and 26 or 38
+	local lift = short and 12 or 38
 	-- A portrait phone has the kick button at the bottom right: the dock sits above it instead of behind it.
 	if portrait and UserInputService.TouchEnabled then
 		lift += 96
 	end
-	local dockHeight = short and 50 or 66
+	local dockHeight = short and 54 or 66
+	local pad = short and 6 or 8
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
@@ -1308,14 +1315,15 @@ function MainMenu:_applyOrientation()
 	if self.gesturesButton then table.insert(right, self.gesturesButton) end
 	local perSide = math.max(#left, #right)
 	-- A narrow screen (an upright phone) shrinks the tiles, never quick play, so the dock always fits.
-	local room = (size ~= nil and size.X > 0) and (size.X - 24) or math.huge
+	local room = (size ~= nil and size.X > 0) and (size.X - 24 - 2 * pad) or math.huge
 	if quickWidth + 2 * perSide * (tile + gapPx) > room then
 		gapPx = 8
 		tile = math.clamp(math.floor((room - quickWidth) / (2 * perSide) - gapPx), 40, dockHeight)
 	end
 	local reach = perSide * (tile + gapPx)
-	self.playDock.Size = UDim2.fromOffset(quickWidth + 2 * reach, dockHeight)
-	local centre = reach + quickWidth / 2
+	local barHeight = dockHeight + 2 * pad
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 2 * reach + 2 * pad, barHeight)
+	local centre = pad + reach + quickWidth / 2
 	self.playButton.AnchorPoint = Vector2.new(0.5, 0.5)
 	self.playButton.Position = UDim2.new(0, centre, 0.5, 0)
 	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
@@ -1329,16 +1337,25 @@ function MainMenu:_applyOrientation()
 		item.Size = UDim2.fromOffset(tile, tile)
 		item.Position = UDim2.new(0, centre + quickWidth / 2 + gapPx + (index - 1) * (tile + gapPx), 0.5, 0)
 	end
-	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
+	if short and not portrait then
+		-- A low landscape screen has no room for a line under the dock: it goes to the bottom left corner.
+		self.playersOnline.AnchorPoint = Vector2.new(0, 1)
+		self.playersOnline.Size = UDim2.new(0, 200, 0.04, 0)
+		self.playersOnline.Position = UDim2.new(0, 24, 1, -gap - 4)
+	else
+		self.playersOnline.AnchorPoint = Vector2.new(0.5, 1)
+		self.playersOnline.Size = UDim2.new(0.6, 0, 0.04, 0)
+		self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
+	end
 	-- The gesture list stays at the lower left, out of the way of the lobby floor.
 	if self.emotePanel then
 		self.emotePanel.Position = UDim2.new(0, 22, 1, -(lift + 8))
 	end
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
-		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))
+		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + barHeight + 8))
 	end
-	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 34 or 44)))
+	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + barHeight + (short and 26 or 36)))
 	if self.settingsButton then
 		self:_layoutHubHeader(portrait)
 	end
