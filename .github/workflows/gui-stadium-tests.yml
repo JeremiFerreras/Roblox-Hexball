@@ -228,7 +228,7 @@ jobs:
           assert 'controlRemote:FireServer("join", team, preference, player:GetAttribute("SimpleSoccerRoomId"))' in client and "pcall(assignMatchSlot, player, nonce)" in server
           assert 'SetAttribute("RosterRed"' in server and 'GetAttribute("RosterRed")' in main_menu
           assert "MainMenu.new" in client and "showTeams" in main_menu and "options.Preview" not in main_menu, "the home page no longer runs the demo; the shop does"
-          assert 'menuButton(home, 0.94' in main_menu and 'options.shop:button(home' in main_menu
+          assert 'menuButton(home, 0.94' in main_menu and 'self.options.shop:button(dock' in main_menu, "settings must stay on the home page and the shop must stay in the play dock"
           # The 2D lobby is the home page: JUGAR (button or E) leaves it, E/Q drive the treadmill; no LOBBY page or plates.
           assert '"LobbyRoomHost"' in main_menu and "function MainMenu:_play()" in main_menu and "Enum.KeyCode.E" in main_menu
           assert "Enum.KeyCode.Q" in main_menu and "requestBelt" in main_menu and "_onTreadmill" in main_menu
