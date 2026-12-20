@@ -149,10 +149,9 @@ function Scenario.run(sim)
 		a.menu:_fadeIntro(102.25)
 		local half = title.TextTransparency
 		a.menu:_fadeIntro(104)
-		sim:check("flow: title and online count fade out gradually after the first move (about 2.5 s)",
-			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false
-				and a.menu.playersOnline.Visible == false)
-		a.menu.panel.Visible, a.menu.playersOnline.Visible = true, true
+		sim:check("flow: the title fades out gradually after the first move (about 2.5 s)",
+			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false)
+		a.menu.panel.Visible = true
 		a.menu.introDone, a.menu.introStart = false, nil
 		for _, item in ipairs(a.menu.introItems or {}) do
 			item.object[item.property] = item.base

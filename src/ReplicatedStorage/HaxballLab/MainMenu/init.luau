@@ -81,7 +81,6 @@ local function formatMoney(amount)
 	return grouped
 end
 
-local THEME_HINT = "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA"
 local TEAMS = TEAM_THEMES.redBlue
 
 local function create(className, parent, properties)
@@ -344,13 +343,6 @@ function MainMenu:_buildHubHome()
 			},
 		})
 	end
-
-	-- Who is around, under the button.
-	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.6, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
-	online.AnchorPoint = Vector2.new(0.5, 1)
-	online.TextStrokeTransparency = 0.3
-	self.playersOnline = online
-	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
 
 	-- GESTOS: a small panel on the left (it leaves the lobby free to move around) with the emoji list. The one you
 	-- pick shows above your disc, for everybody in the lobby.
@@ -889,7 +881,7 @@ function MainMenu:_buildTeams()
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)
-	self.themeHint = label(page, "TeamThemeHint", THEME_HINT, 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
+	self.themeHint = label(page, "TeamThemeHint", "", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
 	self.status = label(page, "TeamStatus", "", 0.5, 0.86, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
 	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.93, 0.18, 0.075, {
@@ -1287,14 +1279,13 @@ function MainMenu:_applyOrientation()
 	self.portrait = portrait
 	self.short = short
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
-	local gap = short and 6 or 14
-	local lift = short and 12 or 38
+	local lift = portrait and 38 or 12
 	-- A portrait phone has the kick button at the bottom right: the dock sits above it instead of behind it.
 	if portrait and UserInputService.TouchEnabled then
 		lift += 96
 	end
-	local dockHeight = short and 54 or 66
-	local pad = short and 6 or 8
+	local dockHeight = portrait and 66 or 54
+	local pad = portrait and 8 or 6
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
@@ -1336,16 +1327,6 @@ function MainMenu:_applyOrientation()
 		item.AnchorPoint = Vector2.new(0, 0.5)
 		item.Size = UDim2.fromOffset(tile, tile)
 		item.Position = UDim2.new(0, centre + quickWidth / 2 + gapPx + (index - 1) * (tile + gapPx), 0.5, 0)
-	end
-	if short and not portrait then
-		-- A low landscape screen has no room for a line under the dock: it goes to the bottom left corner.
-		self.playersOnline.AnchorPoint = Vector2.new(0, 1)
-		self.playersOnline.Size = UDim2.new(0, 200, 0.04, 0)
-		self.playersOnline.Position = UDim2.new(0, 24, 1, -gap - 4)
-	else
-		self.playersOnline.AnchorPoint = Vector2.new(0.5, 1)
-		self.playersOnline.Size = UDim2.new(0.6, 0, 0.04, 0)
-		self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
 	end
 	-- The gesture list stays at the lower left, out of the way of the lobby floor.
 	if self.emotePanel then
@@ -1394,7 +1375,6 @@ function MainMenu:_collectIntro()
 		end
 	end
 	walk(self.panel)
-	walk(self.playersOnline)
 	return list
 end
 
@@ -1422,24 +1402,15 @@ function MainMenu:_fadeIntro(now)
 	if progress >= 1 then
 		self.introDone = true
 		self.panel.Visible = false
-		self.playersOnline.Visible = false
 	end
 end
 
--- The number of players stays current.
+-- Per-frame work of the home page (the intro fade).
 function MainMenu:_animateHome(now)
 	if self.page ~= "home" then
 		return
 	end
 	self:_fadeIntro(now)
-	if now >= (self.nextOnlineAt or 0) then
-		self.nextOnlineAt = now + 1
-		local count = #Players:GetPlayers()
-		local text = count == 1 and "1 jugador en línea" or string.format("%d jugadores en línea", count)
-		if self.playersOnline.Text ~= text then
-			self.playersOnline.Text = text
-		end
-	end
 end
 
 --[[
@@ -1586,7 +1557,7 @@ function MainMenu:setTheme(theme)
 	end
 	if self.themeHint then
 		if not TEAM_THEMES[theme] then
-			self.themeHint.Text = THEME_HINT -- nobody has voted yet
+			self.themeHint.Text = "" -- nobody has voted yet: no line
 		elseif chosen == "blackWhite" then
 			self.themeHint.Text = "LOS JUGADORES ELIGIERON NEGRO Y BLANCO"
 		else
