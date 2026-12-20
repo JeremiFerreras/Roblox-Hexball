@@ -46,7 +46,7 @@ RoomBrowserModel.Reasons = {
 	["friends-only"] = "Solo pueden entrar los amigos del anfitrión.",
 	["wrong-password"] = "La contraseña no es correcta.",
 	["need-code"] = "Escribe el código de la sala.",
-	["managed-only"] = "Las salas públicas se crean automáticamente. Para jugar con amigos, crea una privada.",
+	["managed-only"] = "Para jugar con amigos, crea una sala privada.",
 	["no-room-available"] = "No hay una sala con sitio ahora mismo. Elige una de la lista o prueba en unos segundos.",
 	["already-private"] = "Ya estás en una sala privada.",
 }

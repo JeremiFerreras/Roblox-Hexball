@@ -1760,7 +1760,7 @@ leaveConfirmStatus.Position = UDim2.fromOffset(12, 28)
 leaveConfirmStatus.Size = UDim2.new(1, -24, 0, 15)
 leaveConfirmStatus.BackgroundTransparency = 1
 leaveConfirmStatus.Font = Enum.Font.GothamMedium
-leaveConfirmStatus.Text = "Volverás al HUB."
+leaveConfirmStatus.Text = "Volverás al menú."
 leaveConfirmStatus.TextSize = 10
 leaveConfirmStatus.TextColor3 = Color3.fromRGB(184, 198, 178)
 leaveConfirmStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -1827,7 +1827,7 @@ local function openLeaveConfirmation()
     cancelUiTweens(leaveConfirm)
     cancelUiTweens(leaveConfirmScale)
     leaveConfirm.Visible = true
-    leaveConfirmStatus.Text = "Volverás al HUB."
+    leaveConfirmStatus.Text = "Volverás al menú."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
     leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 45)
@@ -2902,7 +2902,7 @@ returnToLobby = function(result)
 	end
 	pcall(function() RunService:Set3dRenderingEnabled(false) end)
 	createMainMenu()
-	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
+	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUEGO RÁPIDO para volver" or "Pulsa JUEGO RÁPIDO para otra partida"
 	if result.draw then
 		notice = "EMPATE " .. tostring(result.red or 0) .. " - " .. tostring(result.blue or 0) .. " · " .. notice
 	elseif result.winner then

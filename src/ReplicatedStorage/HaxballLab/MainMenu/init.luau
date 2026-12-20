@@ -792,7 +792,7 @@ function MainMenu:_mountLobby()
 			self:_mergeEmoteRecents(saved)
 		end
 		lobby.onFull = function()
-			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
+			self:_lobbyNotice("LOBBY LLENO (8/8) · aún puedes pulsar JUEGO RÁPIDO")
 		end
 		lobby.onBusy = function()
 			self:_lobbyNotice("")
@@ -877,7 +877,6 @@ function MainMenu:_buildTeams()
 	self.teams = page
 
 	label(page, "TeamTitle", "ELIGE TU EQUIPO", 0.5, 0.12, 0.7, 0.1, Palette.text, 48, Enum.Font.GothamBlack)
-	label(page, "TeamSubtitle", "Partido 4 contra 4", 0.5, 0.2, 0.6, 0.045, Palette.muted, 18, Enum.Font.GothamMedium)
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)

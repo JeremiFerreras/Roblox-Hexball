@@ -508,7 +508,7 @@ function Panel:_buildStylesPage(body)
 		return
 	end
 	local head = label(page, "StylesHint",
-		"Un estilo a la vez. Se compra una sola vez y cambiar es gratis. Solo tú ves cuál llevas.", 14, Color.muted,
+		"Se compra una vez; cambiar de estilo es gratis.", 14, Color.muted,
 		Enum.Font.GothamBold)
 	head.Position = UDim2.fromOffset(20, 8)
 	head.Size = UDim2.new(1, -40, 0, 26)
@@ -568,7 +568,7 @@ function Panel:_buildStylesPage(body)
 		blurb.TextWrapped = true
 		blurb.TextYAlignment = Enum.TextYAlignment.Top
 		blurb.ZIndex = 3
-		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "Sin ventajas ni desventajas",
+		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "",
 			13, Color.greenDark, Enum.Font.GothamBold)
 		pro.Position = UDim2.fromOffset(330, 6)
 		pro.Size = UDim2.fromOffset(330, 22)

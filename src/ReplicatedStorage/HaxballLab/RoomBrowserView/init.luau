@@ -307,12 +307,12 @@ local function buildRow(self, row, order, narrow)
 	local nameX = 0.03 + nameWidth / 2
 	text(item, "Name", row.name, nameX, pick(0.34, 0.17), nameWidth, pick(0.4, 0.23), palette.text, 19,
 		Enum.Font.GothamBold, Enum.TextXAlignment.Left)
-	local detail = row.ownerName and ("Anfitrión · " .. row.ownerName) or (row.managed and "Sala del servidor") or " "
+	local detail = row.ownerName and ("Anfitrión · " .. row.ownerName) or " "
 	if row.isPrivate then
 		-- A private room of another server: its lock says who can come in; sides are not known here.
 		detail = "Acceso · " .. (row.lockText or "Solo amigos")
 	elseif row.rosterText then
-		detail = row.rosterText .. "  ·  " .. detail
+		detail = detail:match("%S") and (row.rosterText .. "  ·  " .. detail) or row.rosterText
 	end
 	text(item, "Detail", detail, nameX, pick(0.74, 0.4), nameWidth, pick(0.28, 0.17), palette.muted, 12,
 		Enum.Font.GothamMedium, Enum.TextXAlignment.Left)
