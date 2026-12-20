@@ -180,39 +180,31 @@ local function hoverable(button, grow, gear)
 	end)
 end
 
--- Button under "JUGAR": quiet green (same family as the panel, no contrast) with a gear beside the label.
+-- Hub button: only the gear, in the same dark tile as the other icon buttons of the menu (the caller sets the size).
 function SettingsPanel:menuButton(parent, x, y, width, height)
 	local button = create("TextButton", parent, {
 		Name = "SettingsButton",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(x, y),
 		Size = UDim2.fromScale(width, height),
-		BackgroundColor3 = Palette.quiet,
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = Color3.fromRGB(26, 36, 48),
+		BackgroundTransparency = 0.05,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
 		Text = "",
 		ZIndex = 3,
 	})
-	round(button, 12)
+	round(button, 10)
 	create("UIStroke", button, {
-		Color = Palette.line,
+		Color = Color3.fromRGB(246, 247, 240),
 		Transparency = 0.7,
 		Thickness = 1.2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	})
-	-- Hole colour = the translucent button blended over the panel behind it.
-	local gear = makeGear(button, Palette.muted, Color3.fromRGB(89, 119, 85))
-	gear.Position = UDim2.fromScale(0.87, 0.5)
-	gear.Size = UDim2.fromScale(1, 0.56)
+	local gear = makeGear(button, Palette.text, Color3.fromRGB(26, 36, 48))
+	gear.Position = UDim2.fromScale(0.5, 0.5)
+	gear.Size = UDim2.fromScale(1, 0.54)
 	gear.ZIndex = 4
-	local label = text(button, "Label", "Configuración", 16, Palette.text, Enum.Font.GothamBold,
-		Enum.TextXAlignment.Left)
-	label.Position = UDim2.fromScale(0.12, 0)
-	label.Size = UDim2.fromScale(0.68, 1)
-	label.TextScaled = true
-	label.ZIndex = 4
-	create("UITextSizeConstraint", label, { MinTextSize = 11, MaxTextSize = 18 })
 	hoverable(button, 1.1, gear)
 	button.Activated:Connect(function()
 		self:toggle()

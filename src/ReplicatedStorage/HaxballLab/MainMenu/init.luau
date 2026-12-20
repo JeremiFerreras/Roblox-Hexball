@@ -349,18 +349,18 @@ function MainMenu:_buildHubHome()
 
 	-- GESTOS: a small panel on the left (it leaves the lobby free to move around) with the emoji list. The one you
 	-- pick shows above your disc, for everybody in the lobby.
-	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
+	local gestures = button(dock, "GesturesButton", "", 1, 0.5, 0, 1, {
 		idle = HomeColors.card,
 		hover = HomeColors.cardHover,
 		pressed = HomeColors.ink,
-	}, HomeColors.text, 16)
+	}, HomeColors.text, 20)
 	gestures.AnchorPoint = Vector2.new(0, 0.5)
-	gestures.Position = UDim2.new(0, 22, 0.94, 0)
-	create("UISizeConstraint", gestures, {
-		MinSize = Vector2.new(92, 34),
-		MaxSize = Vector2.new(148, 44),
-	})
-	outline(gestures, HomeColors.text, 0.78, 1)
+	gestures:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(gestures, HomeColors.text, 0.7, 1.5)
+	local smile = UiIcons.make(gestures, "smile", 28, Color3.fromRGB(255, 214, 90))
+	smile.Position = UDim2.fromScale(0.5, 0.4)
+	dockCaption(gestures, "GESTOS")
+	self.gesturesButton = gestures
 	self:_buildEmotePanel(home)
 	gestures.Activated:Connect(function()
 		self.emotePanel.Visible = not self.emotePanel.Visible
@@ -393,13 +393,15 @@ function MainMenu:_buildHubHome()
 
 	-- PERFIL: under the header row, out of the way of the play button and the touch controls.
 	if self.options.profile then
-		self.profileButton = button(home, "ProfileButton", "PERFIL", 1, 0, 0.1, 0.05, {
+		self.profileButton = button(home, "ProfileButton", "", 1, 0, 0.1, 0.05, {
 			idle = HomeColors.card,
 			hover = HomeColors.cardHover,
 			pressed = HomeColors.ink,
 		}, HomeColors.text, 16)
-		round(self.profileButton, 8)
-		outline(self.profileButton, HomeColors.text, 0.78, 1)
+		round(self.profileButton, 10)
+		outline(self.profileButton, HomeColors.text, 0.7, 1.2)
+		local person = UiIcons.make(self.profileButton, "person", 26, HomeColors.text)
+		person.Position = UDim2.fromScale(0.5, 0.5)
 		self.profileButton.Activated:Connect(function()
 			self.options.profile:open(self.options.player.UserId)
 		end)
@@ -428,15 +430,13 @@ function MainMenu:_layoutHubHeader(portrait)
 			item.Size = UDim2.fromOffset(width, height)
 		end
 	end
+	-- One row of the same height: wallet, profile and settings (the last two are icons).
 	local top = portrait and 66 or 22
-	pin(self.settingsButton, 24, top, 170, 42)
-	if portrait then
-		pin(self.lobbyMoney, 24, top + 48, 110, 28)
-		pin(self.profileButton, 142, top + 48, 100, 30)
-	else
-		pin(self.lobbyMoney, 344, top + 6, 100, 30)
-		pin(self.profileButton, 24, top + 50, 126, 38)
-	end
+	local icon, gap = 44, 10
+	pin(self.settingsButton, 24, top, icon, icon)
+	pin(self.profileButton, 24 + icon + gap, top, icon, icon)
+	local walletRight = 24 + (self.profileButton and 2 or 1) * (icon + gap)
+	pin(self.lobbyMoney, walletRight, top + 7, 108, 30)
 end
 
 -- Emoji used so far this session, most recent first (kept across menu rebuilds).
@@ -1305,6 +1305,7 @@ function MainMenu:_applyOrientation()
 	if self.shopButton then table.insert(left, self.shopButton) end
 	if self.inventoryButton then table.insert(left, self.inventoryButton) end
 	local right = { self.listButton }
+	if self.gesturesButton then table.insert(right, self.gesturesButton) end
 	local perSide = math.max(#left, #right)
 	-- A narrow screen (an upright phone) shrinks the tiles, never quick play, so the dock always fits.
 	local room = (size ~= nil and size.X > 0) and (size.X - 24) or math.huge
@@ -1329,6 +1330,10 @@ function MainMenu:_applyOrientation()
 		item.Position = UDim2.new(0, centre + quickWidth / 2 + gapPx + (index - 1) * (tile + gapPx), 0.5, 0)
 	end
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
+	-- The gesture list stays at the lower left, out of the way of the lobby floor.
+	if self.emotePanel then
+		self.emotePanel.Position = UDim2.new(0, 22, 1, -(lift + 8))
+	end
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
 		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))

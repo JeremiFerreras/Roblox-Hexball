@@ -4,7 +4,7 @@
 --   UiIcons.make(parent, kind, size, color, accent) -> Frame (Anchor 0.5, 0.5; the caller sets Position)
 --   UiIcons.beside(label, kind, size, color, accent) -> Frame, drawn at the left edge of a TextLabel
 --
--- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad, heart, backpack
+-- kinds: cash, cart, coin, store, arrow, swap, ball, ballx, chevron, chevron2, diamond, diamondfill, alert, dot, list, wifi, notepad, heart, person, smile, backpack
 local UiIcons = {}
 
 local GOLD = Color3.fromRGB(242, 190, 62)
@@ -228,6 +228,25 @@ function builders.backpack(root, size, color, accent)
 	box(root, "Pocket", 0.5, 0.77, 0.46, 0.28, shade, 0.3, 0, 3)
 	box(root, "Zip", 0.5, 0.68, 0.4, 0.035, light, 0.5, 0, 4)
 	box(root, "ZipPull", 0.66, 0.7, 0.05, 0.07, light, 0.5, 0, 4)
+end
+
+-- Perfil: cabeza redonda sobre unos hombros (un semicirculo: circulo cortado por el borde inferior del icono).
+function builders.person(root, _, color)
+	box(root, "Head", 0.5, 0.3, 0.38, 0.38, color, 0.5)
+	local shoulders = box(root, "Shoulders", 0.5, 0.86, 0.78, 0.7, color, 0.5)
+	shoulders.ZIndex = 1
+end
+
+-- Gestos: cara sonriente (dos ojos y una sonrisa hecha con un arco).
+function builders.smile(root, size, color)
+	local thick = math.max(1.5, size / 12)
+	ring(root, "Face", 0.5, 0.5, 0.92, 0.92, color, thick, 0.5)
+	box(root, "EyeLeft", 0.34, 0.4, 0.11, 0.14, color, 0.5)
+	box(root, "EyeRight", 0.66, 0.4, 0.11, 0.14, color, 0.5)
+	-- La sonrisa: una barra baja y dos comisuras inclinadas hacia arriba.
+	box(root, "MouthMiddle", 0.5, 0.7, 0.3, 0.08, color, 0.5)
+	box(root, "MouthLeft", 0.33, 0.65, 0.16, 0.08, color, 0.5, -45)
+	box(root, "MouthRight", 0.67, 0.65, 0.16, 0.08, color, 0.5, 45)
 end
 
 UiIcons.kinds = builders
