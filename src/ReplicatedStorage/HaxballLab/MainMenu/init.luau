@@ -553,7 +553,7 @@ function MainMenu:_buildEmotePanel(home)
 		Position = UDim2.new(0, EMOTE_PAD, 0, y - EMOTE_CELL - 8),
 		Size = UDim2.new(1, -EMOTE_PAD * 2, 0, EMOTE_CELL),
 		BackgroundTransparency = 1,
-		Text = "Tus ultimos gestos apareceran aqui",
+		Text = "Sin gestos recientes",
 		TextColor3 = HomeColors.text,
 		TextTransparency = 0.55,
 		TextSize = 12,
@@ -792,13 +792,13 @@ function MainMenu:_mountLobby()
 			self:_mergeEmoteRecents(saved)
 		end
 		lobby.onFull = function()
-			self:_lobbyNotice("LOBBY LLENO (8/8) · aún puedes pulsar JUEGO RÁPIDO")
+			self:_lobbyNotice("LOBBY LLENO (8/8)")
 		end
 		lobby.onBusy = function()
 			self:_lobbyNotice("")
 		end
 		lobby.onFailed = function()
-			self:_lobbyNotice("No se pudo entrar al lobby. Puedes jugar igualmente.")
+			self:_lobbyNotice("No se pudo entrar al lobby.")
 		end
 	end)
 	if not ok then
@@ -840,7 +840,7 @@ function MainMenu:_buildTeamCard(page, team, x)
 	disc.ZIndex = 4
 
 	label(card, "TeamName", style.name, 0.5, 0.49, 0.86, 0.17, Palette.text, 52, Enum.Font.GothamBlack).ZIndex = 4
-	local count = label(card, "TeamCount", "0 / 4 JUGADORES", 0.5, 0.63, 0.86, 0.07, Palette.text, 18)
+	local count = label(card, "TeamCount", "0/4", 0.5, 0.63, 0.86, 0.07, Palette.text, 18)
 	count.ZIndex = 4
 
 	local pips = {}
@@ -880,7 +880,6 @@ function MainMenu:_buildTeams()
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)
-	self.themeHint = label(page, "TeamThemeHint", "", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
 	self.status = label(page, "TeamStatus", "", 0.5, 0.86, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
 	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.93, 0.18, 0.075, {
@@ -1508,7 +1507,7 @@ function MainMenu:_refreshCards()
 	for team, entry in pairs(self.cards) do
 		local full = entry.players >= 4 and (entry.bots or 0) == 0
 		local replaceBot = entry.players >= 4 and (entry.bots or 0) > 0
-		entry.count.Text = tostring(entry.players) .. " / 4 JUGADORES"
+		entry.count.Text = tostring(entry.players) .. "/4"
 		for index, pip in ipairs(entry.pips) do
 			pip.BackgroundTransparency = index <= entry.players and 0 or 0.75
 		end
@@ -1554,15 +1553,7 @@ function MainMenu:setTheme(theme)
 	if self.cards then
 		self:_refreshCards()
 	end
-	if self.themeHint then
-		if not TEAM_THEMES[theme] then
-			self.themeHint.Text = "" -- nobody has voted yet: no line
-		elseif chosen == "blackWhite" then
-			self.themeHint.Text = "LOS JUGADORES ELIGIERON NEGRO Y BLANCO"
-		else
-			self.themeHint.Text = "LOS JUGADORES ELIGIERON ROJO Y AZUL"
-		end
-	end
+
 end
 
 function MainMenu:setRoster(red, blue, redBots, blueBots)
@@ -1681,7 +1672,6 @@ function MainMenu:chooseTeam(team)
 	end
 	self.pendingTeam = team
 	self.pendingSince = now
-	self.status.Text = "Pidiendo plaza en el equipo " .. TEAMS[team].name .. "..."
 	self:_refreshCards()
 	self.options.onJoin(team, self.options.getTeamPreference and self.options.getTeamPreference() or "both")
 	return true

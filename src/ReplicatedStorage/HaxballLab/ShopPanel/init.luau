@@ -458,8 +458,8 @@ function Panel:_buildPassesPage(body)
 		return item
 	end
 	line("PassTitle", "Pases de juego", 42, 40, 28, Color.ink, Enum.Font.GothamBlack)
-	line("PassText", "Desbloquean el mismo cosmético que puedes comprar con dinero del juego. "
-		.. "Ninguno da ventajas en el partido.", 96, 56, 16, Color.muted,
+	line("PassText", "Desbloquean el mismo cosmético que compras con monedas, sin ventajas en el partido.",
+		96, 56, 16, Color.muted,
 		Enum.Font.GothamBold)
 	line("PassHelp", "¿No aparece tu compra?", 178, 24, 15, Color.ink, Enum.Font.GothamBold)
 	local restore = create("TextButton", page, {
@@ -508,7 +508,7 @@ function Panel:_buildStylesPage(body)
 		return
 	end
 	local head = label(page, "StylesHint",
-		"Se compra una vez; cambiar de estilo es gratis.", 14, Color.muted,
+		"Compra única · cambios gratis.", 14, Color.muted,
 		Enum.Font.GothamBold)
 	head.Position = UDim2.fromOffset(20, 8)
 	head.Size = UDim2.new(1, -40, 0, 26)
@@ -559,15 +559,18 @@ function Panel:_buildStylesPage(body)
 		local tileScale = create("UIScale", tile, { Scale = 1 })
 		self.options.Icons.draw(tile, style)
 		local name = label(row, "Name", style.name, 18, Color.ink, Enum.Font.GothamBlack)
-		name.Position = UDim2.fromOffset(66, 5)
-		name.Size = UDim2.fromOffset(190, 20)
+		name.Position = UDim2.fromOffset(66, style.id == "equilibrado" and 5 or 18)
+		name.Size = UDim2.fromOffset(250, 20)
 		name.ZIndex = 3
-		local blurb = label(row, "Blurb", style.blurb, 12, Color.muted, Enum.Font.GothamMedium)
-		blurb.Position = UDim2.fromOffset(66, 26)
-		blurb.Size = UDim2.fromOffset(250, 26)
-		blurb.TextWrapped = true
-		blurb.TextYAlignment = Enum.TextYAlignment.Top
-		blurb.ZIndex = 3
+		-- Other style blurbs repeat the advantage shown at the right; only the neutral default needs a note.
+		if style.id == "equilibrado" then
+			local blurb = label(row, "Blurb", "Sin cambios.", 12, Color.muted, Enum.Font.GothamMedium)
+			blurb.Position = UDim2.fromOffset(66, 26)
+			blurb.Size = UDim2.fromOffset(250, 26)
+			blurb.TextWrapped = true
+			blurb.TextYAlignment = Enum.TextYAlignment.Top
+			blurb.ZIndex = 3
+		end
 		local pro = label(row, "Pro", style.pros[1] and ("+ " .. style.pros[1]) or "",
 			13, Color.greenDark, Enum.Font.GothamBold)
 		pro.Position = UDim2.fromOffset(330, 6)

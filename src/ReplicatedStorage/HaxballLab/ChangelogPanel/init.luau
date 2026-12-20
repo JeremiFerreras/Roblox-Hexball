@@ -199,7 +199,7 @@ function ChangelogPanel:_buildRelease(release, index)
 	title.Position = UDim2.fromOffset(90, 9)
 	title.Size = UDim2.new(1, -150, 0, 24)
 	title.TextTruncate = Enum.TextTruncate.AtEnd
-	local dateText = release.date .. (isLatest and " (versión actual)" or "")
+	local dateText = release.date
 	local date = label(header, "Date", dateText, 12, Palette.muted)
 	date.Position = UDim2.fromOffset(90, 33)
 	date.Size = UDim2.new(1, -150, 0, 18)

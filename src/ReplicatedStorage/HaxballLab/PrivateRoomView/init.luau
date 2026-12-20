@@ -11,7 +11,7 @@ local create, round, outline, text, button = Kit.create, Kit.round, Kit.outline,
 local PrivateRoomView = {}
 PrivateRoomView.__index = PrivateRoomView
 
-local HINT = "Al entrar, verás el código para invitar a tus amigos."
+local HINT = "Al crearla, recibirás un código para invitar."
 
 local function field(parent, name, placeholder, palette)
 	local box = create("TextBox", parent, {

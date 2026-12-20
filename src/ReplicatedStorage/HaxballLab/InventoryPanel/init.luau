@@ -290,7 +290,7 @@ function Panel:_render()
 	end
 	self.empty.Visible = #items == 0
 	self.empty.Text = self.tab == "goalfx" and "Cargando tus efectos..."
-		or "Todavía no tienes cosméticos.\nCómpralos en la tienda."
+		or "Sin cosméticos. Mira la tienda."
 	local Art = self.options.Art
 	for index, item in ipairs(items) do
 		local row = create("TextButton", self.list, { Name = "Item_" .. (item.id == "" and "classic" or item.id),

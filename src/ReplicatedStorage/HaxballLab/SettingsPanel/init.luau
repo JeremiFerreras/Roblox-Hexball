@@ -557,7 +557,7 @@ function SettingsPanel:_buildPingToggle(parent)
 		Size = UDim2.new(1, 0, 0, 48),
 		LayoutOrder = 2,
 	})
-	local prompt = text(row, "Prompt", "Mostrar ping (ms) arriba a la derecha", 14, Palette.text, Enum.Font.GothamBold)
+	local prompt = text(row, "Prompt", "Mostrar ping", 14, Palette.text, Enum.Font.GothamBold)
 	prompt.Position = UDim2.fromOffset(2, 0)
 	prompt.Size = UDim2.new(1, -110, 1, 0)
 	prompt.TextWrapped = true
