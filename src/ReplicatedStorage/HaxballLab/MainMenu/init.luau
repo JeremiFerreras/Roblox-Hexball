@@ -235,6 +235,17 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	return item, colors
 end
 
+-- Short label under a dock tile's icon.
+local function dockCaption(parent, text)
+	local item = label(parent, "Caption", text, 0.5, 1, 1, 0, HomeColors.text, 11, Enum.Font.GothamBold)
+	item.AnchorPoint = Vector2.new(0.5, 1)
+	item.Position = UDim2.new(0.5, 0, 1, -5)
+	item.Size = UDim2.new(1, -6, 0, 14)
+	item.TextScaled = false
+	item.TextSize = 11
+	return item
+end
+
 function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
@@ -290,8 +301,9 @@ function MainMenu:_buildHubHome()
 	self.listButton.AnchorPoint = Vector2.new(1, 0.5)
 	self.listButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 	outline(self.listButton, HomeColors.text, 0.7, 1.5)
-	local listIcon = UiIcons.make(self.listButton, "list", 30, HomeColors.text)
-	listIcon.Position = UDim2.fromScale(0.5, 0.5)
+	local listIcon = UiIcons.make(self.listButton, "list", 28, HomeColors.text)
+	listIcon.Position = UDim2.fromScale(0.5, 0.4)
+	dockCaption(self.listButton, "SALAS")
 	self.listButton.Activated:Connect(function()
 		self:_play()
 	end)
@@ -305,11 +317,27 @@ function MainMenu:_buildHubHome()
 		self.inventoryButton.AnchorPoint = Vector2.new(1, 0.5)
 		self.inventoryButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 		outline(self.inventoryButton, HomeColors.text, 0.7, 1.5)
-		local backpack = UiIcons.make(self.inventoryButton, "backpack", 30, Color3.fromRGB(226, 196, 150), Color3.fromRGB(226, 170, 78))
-		backpack.Position = UDim2.fromScale(0.5, 0.5)
+		local backpack = UiIcons.make(self.inventoryButton, "backpack", 28, Color3.fromRGB(226, 196, 150), Color3.fromRGB(226, 170, 78))
+		backpack.Position = UDim2.fromScale(0.5, 0.4)
+		dockCaption(self.inventoryButton, "MOCHILA")
 		self.inventoryButton.Activated:Connect(function()
 			self.options.inventory:toggle()
 		end)
+	end
+
+	-- TIENDA: the same kind of tile, on the other side of quick play so the dock is balanced around it.
+	if self.options.shop then
+		self.shopButton = self.options.shop:button(dock, {
+			Name = "ShopButton",
+			Dock = true,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Colors = {
+				idle = HomeColors.card,
+				hover = HomeColors.cardHover,
+				text = HomeColors.text,
+				accent = HomeColors.gold,
+			},
+		})
 	end
 
 	-- Who is around, under the button.
@@ -380,15 +408,6 @@ function MainMenu:_buildHubHome()
 	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	UiIcons.beside(self.lobbyMoney, "cash", 24)
-	if self.options.shop then
-		self.shopButton = self.options.shop:button(home, {
-			Name = "ShopButton",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -174, 0, 22),
-			Size = UDim2.fromOffset(126, 42),
-			ZIndex = 6,
-		})
-	end
 	-- The wallet sits on a dark chip so it reads against the sky.
 	self.lobbyMoney.BackgroundTransparency = 0.2
 	self.lobbyMoney.BackgroundColor3 = HomeColors.card
@@ -411,7 +430,6 @@ function MainMenu:_layoutHubHeader(portrait)
 	end
 	local top = portrait and 66 or 22
 	pin(self.settingsButton, 24, top, 170, 42)
-	pin(self.shopButton, 206, top, 126, 42)
 	if portrait then
 		pin(self.lobbyMoney, 24, top + 48, 110, 28)
 		pin(self.profileButton, 142, top + 48, 100, 30)
@@ -1277,24 +1295,46 @@ function MainMenu:_applyOrientation()
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
 	end
-	-- Quick play is constrained to 16:9; the room-list button stays square.
+	-- Quick play is constrained to 16:9 and sits in the exact centre; the square tiles hang around it:
+	-- TIENDA and MOCHILA to its left, SALAS to its right. The dock is as wide as the longer side doubled, so
+	-- quick play stays centred under the title whichever tiles exist.
+	local tile = dockHeight
 	local quickWidth = dockHeight * 16 / 9
-	local extra = self.inventoryButton and (10 + dockHeight) or 0
-	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight + extra, dockHeight)
-	self.listButton.Position = UDim2.new(1, -extra, 0.5, 0)
-	if self.inventoryButton then
-		self.inventoryButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
-		self.inventoryButton.Position = UDim2.new(1, 0, 0.5, 0)
+	local gapPx = 10
+	local left = {}
+	if self.shopButton then table.insert(left, self.shopButton) end
+	if self.inventoryButton then table.insert(left, self.inventoryButton) end
+	local right = { self.listButton }
+	local perSide = math.max(#left, #right)
+	-- A narrow screen (an upright phone) shrinks the tiles, never quick play, so the dock always fits.
+	local room = (size ~= nil and size.X > 0) and (size.X - 24) or math.huge
+	if quickWidth + 2 * perSide * (tile + gapPx) > room then
+		gapPx = 8
+		tile = math.clamp(math.floor((room - quickWidth) / (2 * perSide) - gapPx), 40, dockHeight)
 	end
+	local reach = perSide * (tile + gapPx)
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 2 * reach, dockHeight)
+	local centre = reach + quickWidth / 2
+	self.playButton.AnchorPoint = Vector2.new(0.5, 0.5)
+	self.playButton.Position = UDim2.new(0, centre, 0.5, 0)
 	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
-	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
+	for index, item in ipairs(left) do
+		item.AnchorPoint = Vector2.new(1, 0.5)
+		item.Size = UDim2.fromOffset(tile, tile)
+		item.Position = UDim2.new(0, centre - quickWidth / 2 - gapPx - (index - 1) * (tile + gapPx), 0.5, 0)
+	end
+	for index, item in ipairs(right) do
+		item.AnchorPoint = Vector2.new(0, 0.5)
+		item.Size = UDim2.fromOffset(tile, tile)
+		item.Position = UDim2.new(0, centre + quickWidth / 2 + gapPx + (index - 1) * (tile + gapPx), 0.5, 0)
+	end
 	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
 		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))
 	end
 	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 34 or 44)))
-	if self.shopButton or self.settingsButton then
+	if self.settingsButton then
 		self:_layoutHubHeader(portrait)
 	end
 end

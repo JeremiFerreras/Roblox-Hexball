@@ -90,6 +90,15 @@ function Scenario.run(sim)
 			and math.abs(a.menu.playButton.Size.X.Offset / a.menu.playButton.Size.Y.Offset - 16 / 9) < 0.02
 			and a.menu.listButton.Size.X.Offset == a.menu.listButton.Size.Y.Offset
 			and a.menu.listButton:FindFirstChild("Icon_list") ~= nil)
+	local playX = a.menu.playButton.AbsolutePosition.X + a.menu.playButton.AbsoluteSize.X / 2
+	local dockX = dock.AbsolutePosition.X + dock.AbsoluteSize.X / 2
+	local shop = a.menu.shopButton
+	sim:check("dock: quick play is centred, with TIENDA on its left and SALAS on its right, all square tiles of equal height",
+		math.abs(playX - dockX) < 1 and shop ~= nil and shop.Parent == dock
+			and shop.AbsolutePosition.X + shop.AbsoluteSize.X <= a.menu.playButton.AbsolutePosition.X
+			and a.menu.listButton.AbsolutePosition.X >= a.menu.playButton.AbsolutePosition.X + a.menu.playButton.AbsoluteSize.X
+			and shop.Size.X.Offset == shop.Size.Y.Offset and shop.Size.Y.Offset == a.menu.listButton.Size.Y.Offset
+			and shop:FindFirstChild("Caption") ~= nil)
 	local lobby = a.menu.options.lobby
 	sim:check("flow: the player stands in the shared lobby", lobby ~= nil and lobby:isInside())
 	if lobby and lobby.active then

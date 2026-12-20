@@ -160,6 +160,9 @@ end
 -- It also tells the panel where a button lives, which decides when the Z shortcut is allowed.
 function Panel:button(parent, options)
 	options = options or {}
+	if options.Dock then
+		return self:dockButton(parent, options)
+	end
 	local button = create("TextButton", parent, {
 		Name = options.Name or "ShopButton",
 		AnchorPoint = options.AnchorPoint or Vector2.new(0, 0),
@@ -221,6 +224,78 @@ function Panel:button(parent, options)
 	end)
 	button.MouseButton1Up:Connect(function()
 		tween(scale, 0.1, { Scale = 1.06 })
+	end)
+	button.Activated:Connect(function()
+		self:toggle()
+	end)
+	table.insert(self.buttons, button)
+	return button
+end
+
+-- The same opening button dressed for the main menu's bottom dock: a square tile with the cart above a short caption
+-- and the shortcut key as a small chip in the corner. options.Colors = { idle, hover, pressed, text, accent, line }.
+function Panel:dockButton(parent, options)
+	local colors = options.Colors or {}
+	local idle = colors.idle or Color.ink
+	local hover = colors.hover or idle
+	local textColor = colors.text or Color.white
+	local accent = colors.accent or Color.gold
+	local z = options.ZIndex or 6
+	local button = create("TextButton", parent, {
+		Name = options.Name or "ShopButton",
+		AnchorPoint = options.AnchorPoint or Vector2.new(0, 0),
+		Position = options.Position or UDim2.fromOffset(0, 0),
+		Size = options.Size or UDim2.fromOffset(66, 66),
+		BackgroundColor3 = idle,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = z,
+	})
+	round(button, 8)
+	stroke(button, accent, 1.5, 0.45)
+	local scale = create("UIScale", button, { Scale = 1 })
+	local cart = UiIcons.make(button, "cart", 28, accent)
+	cart.Position = UDim2.fromScale(0.5, 0.4)
+	cart.ZIndex = z + 1
+	for _, item in ipairs(cart:GetDescendants()) do
+		if item:IsA("GuiObject") then
+			item.ZIndex = z + 1
+		end
+	end
+	local caption = label(button, "Caption", "TIENDA", 11, textColor, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	caption.AnchorPoint = Vector2.new(0.5, 1)
+	caption.Position = UDim2.new(0.5, 0, 1, -5)
+	caption.Size = UDim2.new(1, -6, 0, 14)
+	caption.ZIndex = z + 1
+	if UserInputService.KeyboardEnabled then
+		local chip = create("Frame", button, {
+			Name = "KeyHint",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -4, 0, 4),
+			Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = accent,
+			BorderSizePixel = 0,
+			ZIndex = z + 1,
+		})
+		round(chip, 5)
+		local key = label(chip, "Key", self.keyLabel and self.keyLabel() or "Z", 11, Color.ink, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+		key.Size = UDim2.fromScale(1, 1)
+		key.ZIndex = z + 2
+	end
+	button.MouseEnter:Connect(function()
+		tween(scale, 0.14, { Scale = 1.05 })
+		tween(button, 0.14, { BackgroundColor3 = hover })
+	end)
+	button.MouseLeave:Connect(function()
+		tween(scale, 0.14, { Scale = 1 })
+		tween(button, 0.14, { BackgroundColor3 = idle })
+	end)
+	button.MouseButton1Down:Connect(function()
+		tween(scale, 0.08, { Scale = 0.97 })
+	end)
+	button.MouseButton1Up:Connect(function()
+		tween(scale, 0.1, { Scale = 1.05 })
 	end)
 	button.Activated:Connect(function()
 		self:toggle()
