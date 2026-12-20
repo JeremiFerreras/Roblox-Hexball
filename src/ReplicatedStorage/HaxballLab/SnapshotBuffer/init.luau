@@ -24,6 +24,11 @@ local SHIFT_PACKETS = 12
 local SHIFT_MIN_TICKS = 2.5
 local SHIFT_SPREAD_TICKS = 3
 local EPSILON = 1e-6
+-- When no newer state arrives (loss, a server hitch) the drawn bodies used to stop dead at the last state and then
+-- lurch when the next one came. They now keep gliding on their last velocity for up to this many ticks (66 ms),
+-- slowing down smoothly (an ease-out, so a wrong guess costs at most about half of that travel), and the next
+-- state takes over from the same tangent. Beyond the limit they hold still, as before.
+local MAX_EXTRAPOLATE_TICKS = 4
 -- Below this speed (units per tick) an opposite sign of velocity is noise, not a bounce or a kick.
 local TURN_MIN_SPEED = 0.75
 
@@ -153,9 +158,11 @@ function SnapshotBuffer:push(s, now)
         return false
     end
 
+    -- Only a new match, a new round (the kickoff reset teleports every disc) or another snapshot mode breaks
+    -- continuity. A phase change alone (goal pause, kickoff end) moves nothing, so the buffer keeps its frames
+    -- and the cursor keeps moving instead of freezing and then jumping ahead.
     local reset = self.matchId ~= s.matchId
         or self.round ~= s.round
-        or self.phase ~= s.matchPhase
         or self.coreMode ~= s.coreMode
     local offset = s.tick - now * RATE
 
@@ -327,7 +334,7 @@ function SnapshotBuffer:sample(now)
     local estimated = now * RATE + self.offset
 
     -- Interpolate every phase and both the legacy and 4v4 snapshot paths.
-    -- Phase/match changes already reset the buffer in push(); there is no reason
+    -- Match/round changes already reset the buffer in push(); there is no reason
     -- to snap to the latest packet merely because the match is at kickoff or pause.
     if #self.frames == 1 then
         self.cursor = self.latest.tick
@@ -360,7 +367,8 @@ function SnapshotBuffer:sample(now)
     end
     self.starved = starved
 
-    self.cursor = math.clamp(self.cursor, self.frames[1].tick, self.latest.tick)
+    self.cursor = math.clamp(self.cursor, self.frames[1].tick, self.latest.tick + (starved and MAX_EXTRAPOLATE_TICKS or 0))
+    local ahead = math.max(0, self.cursor - self.latest.tick)
     local a, b = self.frames[1], self.latest
     for i = 2, #self.frames do
         if self.frames[i].tick >= self.cursor then
@@ -372,6 +380,8 @@ function SnapshotBuffer:sample(now)
     local alpha = b.tick > a.tick
         and math.clamp((self.cursor - a.tick) / (b.tick - a.tick), 0, 1)
         or 1
+    -- Travel (in ticks of motion) of the glide past the last state: starts at full speed, ends at rest.
+    local glide = ahead > 0 and (ahead - ahead * ahead / (2 * MAX_EXTRAPOLATE_TICKS)) or 0
     local durationTicks = math.max(b.tick - a.tick, 1)
     local result = self.result
     if not result then
@@ -386,6 +396,14 @@ function SnapshotBuffer:sample(now)
     interpolateInto(result.ball, a.ball, b.ball, alpha, durationTicks)
     interpolateInto(result.player, a.player, b.player, alpha, durationTicks)
     interpolateInto(result.player2, a.player2, b.player2, alpha, durationTicks)
+    if glide > 0 then
+        result.ball.x += b.ball.vx * glide
+        result.ball.y += b.ball.vy * glide
+        result.player.x += b.player.vx * glide
+        result.player.y += b.player.vy * glide
+        result.player2.x += b.player2.vx * glide
+        result.player2.y += b.player2.vy * glide
+    end
     local players = result.players
     local count = #b.players
     for i = 1, count do
@@ -395,6 +413,10 @@ function SnapshotBuffer:sample(now)
             players[i] = out
         end
         interpolateInto(out, a.players[i] or b.players[i], b.players[i], alpha, durationTicks)
+        if glide > 0 then
+            out.x += b.players[i].vx * glide
+            out.y += b.players[i].vy * glide
+        end
     end
     for i = count + 1, #players do
         players[i] = nil

@@ -177,10 +177,12 @@
     "ReplicatedStorage/HaxballLab/GoalEffects",
     "ReplicatedStorage/HaxballLab/GoalCards",
     "ReplicatedStorage/HaxballLab/GoalCardPanel",
-    "ReplicatedStorage/HaxballLab/InventoryPanel"
+    "ReplicatedStorage/HaxballLab/InventoryPanel",
+    "ReplicatedStorage/HaxballLab/FrameProbe"
   ],
   "layout": [
     false,
+    true,
     true,
     true,
     true,

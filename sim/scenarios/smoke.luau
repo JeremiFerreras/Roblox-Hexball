@@ -90,6 +90,15 @@ function Scenario.run(sim)
 			and math.abs(a.menu.playButton.Size.X.Offset / a.menu.playButton.Size.Y.Offset - 16 / 9) < 0.02
 			and a.menu.listButton.Size.X.Offset == a.menu.listButton.Size.Y.Offset
 			and a.menu.listButton:FindFirstChild("Icon_list") ~= nil)
+	local playX = a.menu.playButton.AbsolutePosition.X + a.menu.playButton.AbsoluteSize.X / 2
+	local dockX = dock.AbsolutePosition.X + dock.AbsoluteSize.X / 2
+	local shop = a.menu.shopButton
+	sim:check("dock: quick play is centred, with TIENDA on its left and SALAS on its right, all square tiles of equal height",
+		math.abs(playX - dockX) < 1 and shop ~= nil and shop.Parent == dock
+			and shop.AbsolutePosition.X + shop.AbsoluteSize.X <= a.menu.playButton.AbsolutePosition.X
+			and a.menu.listButton.AbsolutePosition.X >= a.menu.playButton.AbsolutePosition.X + a.menu.playButton.AbsoluteSize.X
+			and shop.Size.X.Offset == shop.Size.Y.Offset and shop.Size.Y.Offset == a.menu.listButton.Size.Y.Offset
+			and shop:FindFirstChild("Caption") ~= nil)
 	local lobby = a.menu.options.lobby
 	sim:check("flow: the player stands in the shared lobby", lobby ~= nil and lobby:isInside())
 	if lobby and lobby.active then
@@ -140,10 +149,9 @@ function Scenario.run(sim)
 		a.menu:_fadeIntro(102.25)
 		local half = title.TextTransparency
 		a.menu:_fadeIntro(104)
-		sim:check("flow: title and online count fade out gradually after the first move (about 2.5 s)",
-			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false
-				and a.menu.playersOnline.Visible == false)
-		a.menu.panel.Visible, a.menu.playersOnline.Visible = true, true
+		sim:check("flow: the title fades out gradually after the first move (about 2.5 s)",
+			stillShown and standing and half > 0.3 and half < 0.7 and a.menu.panel.Visible == false)
+		a.menu.panel.Visible = true
 		a.menu.introDone, a.menu.introStart = false, nil
 		for _, item in ipairs(a.menu.introItems or {}) do
 			item.object[item.property] = item.base
@@ -159,9 +167,15 @@ function Scenario.run(sim)
 		matchRenderer ~= nil and matchRenderer.Enabled == true)
 	local b = sim:addPlayer("Beto")
 	sim:join(b, "blue", "play")
+	-- The play-style badge is refreshed by every snapshot; its glyph (dozens of Frames) must not be rebuilt each time.
+	sim:run(2)
+	local badge = sim:findGui(a, "OwnPlayStyle")
+	local glyph = badge and badge:FindFirstChild("Glyph")
 	local before = sim.stats.kicks
 	a.bot, b.bot = true, true
 	sim:run(25)
+	sim:check("performance: the play-style glyph is not rebuilt on every snapshot",
+		glyph ~= nil and badge:FindFirstChild("Glyph") == glyph)
 	sim:screenshot(a, "04-partido-rojo")
 	sim:screenshot(b, "05-partido-azul")
 	sim:check("physics: players can kick the ball", sim.stats.kicks > before,

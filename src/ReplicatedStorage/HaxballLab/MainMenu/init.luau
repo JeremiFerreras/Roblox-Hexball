@@ -81,7 +81,6 @@ local function formatMoney(amount)
 	return grouped
 end
 
-local THEME_HINT = "LOS COLORES MÁS VOTADOS SERÁN LOS DE LA PARTIDA"
 local TEAMS = TEAM_THEMES.redBlue
 
 local function create(className, parent, properties)
@@ -235,6 +234,17 @@ local function button(parent, name, text, x, y, width, height, colors, textColor
 	return item, colors
 end
 
+-- Short label under a dock tile's icon.
+local function dockCaption(parent, text)
+	local item = label(parent, "Caption", text, 0.5, 1, 1, 0, HomeColors.text, 11, Enum.Font.GothamBold)
+	item.AnchorPoint = Vector2.new(0.5, 1)
+	item.Position = UDim2.new(0.5, 0, 1, -5)
+	item.Size = UDim2.new(1, -6, 0, 14)
+	item.TextScaled = false
+	item.TextSize = 11
+	return item
+end
+
 function MainMenu:_buildHubHome()
 	local home = frame(self.backdrop, "HomePage", 0.5, 0.5, 1, 1, Palette.panel, 1)
 	self.home = home
@@ -265,6 +275,11 @@ function MainMenu:_buildHubHome()
 	local dock = frame(home, "PlayDock", 0.5, 1, 0.3, 0.1, HomeColors.ink, 1)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
 	self.playDock = dock
+	-- The dock rides on a soft dark bar, so it reads as one control strip on any floor or edge of the plaza.
+	dock.BackgroundTransparency = 0.38
+	dock.BackgroundColor3 = HomeColors.ink
+	round(dock, 14)
+	outline(dock, HomeColors.text, 0.86, 1)
 	self.playButton = button(dock, "PlayButton", "JUEGO\nRÁPIDO", 0, 0.5, 0, 1, {
 		idle = HomeColors.play,
 		hover = HomeColors.playHover,
@@ -290,8 +305,9 @@ function MainMenu:_buildHubHome()
 	self.listButton.AnchorPoint = Vector2.new(1, 0.5)
 	self.listButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 	outline(self.listButton, HomeColors.text, 0.7, 1.5)
-	local listIcon = UiIcons.make(self.listButton, "list", 30, HomeColors.text)
-	listIcon.Position = UDim2.fromScale(0.5, 0.5)
+	local listIcon = UiIcons.make(self.listButton, "list", 28, HomeColors.text)
+	listIcon.Position = UDim2.fromScale(0.5, 0.4)
+	dockCaption(self.listButton, "SALAS")
 	self.listButton.Activated:Connect(function()
 		self:_play()
 	end)
@@ -305,34 +321,43 @@ function MainMenu:_buildHubHome()
 		self.inventoryButton.AnchorPoint = Vector2.new(1, 0.5)
 		self.inventoryButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
 		outline(self.inventoryButton, HomeColors.text, 0.7, 1.5)
-		local backpack = UiIcons.make(self.inventoryButton, "backpack", 30, Color3.fromRGB(226, 196, 150), Color3.fromRGB(226, 170, 78))
-		backpack.Position = UDim2.fromScale(0.5, 0.5)
+		local backpack = UiIcons.make(self.inventoryButton, "backpack", 28, Color3.fromRGB(226, 196, 150), Color3.fromRGB(226, 170, 78))
+		backpack.Position = UDim2.fromScale(0.5, 0.4)
+		dockCaption(self.inventoryButton, "MOCHILA")
 		self.inventoryButton.Activated:Connect(function()
 			self.options.inventory:toggle()
 		end)
 	end
 
-	-- Who is around, under the button.
-	local online = label(home, "PlayersOnline", "", 0.5, 1, 0.6, 0.04, HomeColors.text, 15, Enum.Font.GothamBold)
-	online.AnchorPoint = Vector2.new(0.5, 1)
-	online.TextStrokeTransparency = 0.3
-	self.playersOnline = online
-	UiIcons.beside(online, "dot", 8, Color3.fromRGB(98, 200, 112))
+	-- TIENDA: the same kind of tile, on the other side of quick play so the dock is balanced around it.
+	if self.options.shop then
+		self.shopButton = self.options.shop:button(dock, {
+			Name = "ShopButton",
+			Dock = true,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Colors = {
+				idle = HomeColors.card,
+				hover = HomeColors.cardHover,
+				text = HomeColors.text,
+				accent = HomeColors.gold,
+			},
+		})
+	end
 
 	-- GESTOS: a small panel on the left (it leaves the lobby free to move around) with the emoji list. The one you
 	-- pick shows above your disc, for everybody in the lobby.
-	local gestures = button(home, "GesturesButton", "GESTOS", 0.09, 0.94, 0.14, 0.06, {
+	local gestures = button(dock, "GesturesButton", "", 1, 0.5, 0, 1, {
 		idle = HomeColors.card,
 		hover = HomeColors.cardHover,
 		pressed = HomeColors.ink,
-	}, HomeColors.text, 16)
+	}, HomeColors.text, 20)
 	gestures.AnchorPoint = Vector2.new(0, 0.5)
-	gestures.Position = UDim2.new(0, 22, 0.94, 0)
-	create("UISizeConstraint", gestures, {
-		MinSize = Vector2.new(92, 34),
-		MaxSize = Vector2.new(148, 44),
-	})
-	outline(gestures, HomeColors.text, 0.78, 1)
+	gestures:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	outline(gestures, HomeColors.text, 0.7, 1.5)
+	local smile = UiIcons.make(gestures, "smile", 28, Color3.fromRGB(255, 214, 90))
+	smile.Position = UDim2.fromScale(0.5, 0.4)
+	dockCaption(gestures, "GESTOS")
+	self.gesturesButton = gestures
 	self:_buildEmotePanel(home)
 	gestures.Activated:Connect(function()
 		self.emotePanel.Visible = not self.emotePanel.Visible
@@ -365,13 +390,15 @@ function MainMenu:_buildHubHome()
 
 	-- PERFIL: under the header row, out of the way of the play button and the touch controls.
 	if self.options.profile then
-		self.profileButton = button(home, "ProfileButton", "PERFIL", 1, 0, 0.1, 0.05, {
+		self.profileButton = button(home, "ProfileButton", "", 1, 0, 0.1, 0.05, {
 			idle = HomeColors.card,
 			hover = HomeColors.cardHover,
 			pressed = HomeColors.ink,
 		}, HomeColors.text, 16)
-		round(self.profileButton, 8)
-		outline(self.profileButton, HomeColors.text, 0.78, 1)
+		round(self.profileButton, 10)
+		outline(self.profileButton, HomeColors.text, 0.7, 1.2)
+		local person = UiIcons.make(self.profileButton, "person", 26, HomeColors.text)
+		person.Position = UDim2.fromScale(0.5, 0.5)
 		self.profileButton.Activated:Connect(function()
 			self.options.profile:open(self.options.player.UserId)
 		end)
@@ -380,15 +407,6 @@ function MainMenu:_buildHubHome()
 	self.lobbyMoney = label(home, "HubWallet", "$0", 0.65, 0.08, 0.12, 0.05,
 		Palette.text, 18, Enum.Font.GothamBlack)
 	UiIcons.beside(self.lobbyMoney, "cash", 24)
-	if self.options.shop then
-		self.shopButton = self.options.shop:button(home, {
-			Name = "ShopButton",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -174, 0, 22),
-			Size = UDim2.fromOffset(126, 42),
-			ZIndex = 6,
-		})
-	end
 	-- The wallet sits on a dark chip so it reads against the sky.
 	self.lobbyMoney.BackgroundTransparency = 0.2
 	self.lobbyMoney.BackgroundColor3 = HomeColors.card
@@ -409,16 +427,13 @@ function MainMenu:_layoutHubHeader(portrait)
 			item.Size = UDim2.fromOffset(width, height)
 		end
 	end
+	-- One row of the same height: wallet, profile and settings (the last two are icons).
 	local top = portrait and 66 or 22
-	pin(self.settingsButton, 24, top, 170, 42)
-	pin(self.shopButton, 206, top, 126, 42)
-	if portrait then
-		pin(self.lobbyMoney, 24, top + 48, 110, 28)
-		pin(self.profileButton, 142, top + 48, 100, 30)
-	else
-		pin(self.lobbyMoney, 344, top + 6, 100, 30)
-		pin(self.profileButton, 24, top + 50, 126, 38)
-	end
+	local icon, gap = 44, 10
+	pin(self.settingsButton, 24, top, icon, icon)
+	pin(self.profileButton, 24 + icon + gap, top, icon, icon)
+	local walletRight = 24 + (self.profileButton and 2 or 1) * (icon + gap)
+	pin(self.lobbyMoney, walletRight, top + 7, 108, 30)
 end
 
 -- Emoji used so far this session, most recent first (kept across menu rebuilds).
@@ -712,13 +727,14 @@ function MainMenu:_onKey(input, processed)
 		return
 	end
 	local lobby = self.options.lobby
-	if input.KeyCode == Enum.KeyCode.E then
+	-- On a gamepad X does what E does and the left bumper what Q does.
+	if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
 		if self:_onTreadmill() then
 			lobby:requestBelt(1)
 		else
 			self:_quickPlay()
 		end
-	elseif input.KeyCode == Enum.KeyCode.Q and self:_onTreadmill() then
+	elseif (input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonL1) and self:_onTreadmill() then
 		lobby:requestBelt(-1)
 	end
 end
@@ -776,7 +792,7 @@ function MainMenu:_mountLobby()
 			self:_mergeEmoteRecents(saved)
 		end
 		lobby.onFull = function()
-			self:_lobbyNotice("LOBBY LLENO (8/8) · aun puedes darle a JUGAR")
+			self:_lobbyNotice("LOBBY LLENO (8/8) · aún puedes pulsar JUEGO RÁPIDO")
 		end
 		lobby.onBusy = function()
 			self:_lobbyNotice("")
@@ -861,11 +877,10 @@ function MainMenu:_buildTeams()
 	self.teams = page
 
 	label(page, "TeamTitle", "ELIGE TU EQUIPO", 0.5, 0.12, 0.7, 0.1, Palette.text, 48, Enum.Font.GothamBlack)
-	label(page, "TeamSubtitle", "Partido 4 contra 4", 0.5, 0.2, 0.6, 0.045, Palette.muted, 18, Enum.Font.GothamMedium)
 	self.cards = {}
 	self:_buildTeamCard(page, "red", 0.34)
 	self:_buildTeamCard(page, "blue", 0.66)
-	self.themeHint = label(page, "TeamThemeHint", THEME_HINT, 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
+	self.themeHint = label(page, "TeamThemeHint", "", 0.5, 0.81, 0.84, 0.04, Palette.muted, 13, Enum.Font.GothamMedium)
 
 	self.status = label(page, "TeamStatus", "", 0.5, 0.86, 0.8, 0.045, Palette.muted, 16, Enum.Font.GothamMedium)
 	self.backButton = button(page, "BackButton", "VOLVER", 0.5, 0.93, 0.18, 0.075, {
@@ -1263,13 +1278,13 @@ function MainMenu:_applyOrientation()
 	self.portrait = portrait
 	self.short = short
 	-- Distances from the bottom edge, in pixels: online line, button, resume order, notices.
-	local gap = short and 6 or 14
-	local lift = short and 26 or 38
+	local lift = portrait and 38 or 12
 	-- A portrait phone has the kick button at the bottom right: the dock sits above it instead of behind it.
 	if portrait and UserInputService.TouchEnabled then
 		lift += 96
 	end
-	local dockHeight = short and 50 or 66
+	local dockHeight = portrait and 66 or 54
+	local pad = portrait and 8 or 6
 	if portrait then
 		self.panel.Position = UDim2.new(0.05, 0, 0, 152)
 		self.panel.Size = UDim2.fromScale(0.9, 0.13)
@@ -1277,24 +1292,51 @@ function MainMenu:_applyOrientation()
 		self.panel.Position = UDim2.new(0, 24, 0, short and 70 or 78)
 		self.panel.Size = UDim2.fromScale(short and 0.34 or 0.32, short and 0.25 or 0.22)
 	end
-	-- Quick play is constrained to 16:9; the room-list button stays square.
+	-- Quick play is constrained to 16:9 and sits in the exact centre; the square tiles hang around it:
+	-- TIENDA and MOCHILA to its left, SALAS to its right. The dock is as wide as the longer side doubled, so
+	-- quick play stays centred under the title whichever tiles exist.
+	local tile = dockHeight
 	local quickWidth = dockHeight * 16 / 9
-	local extra = self.inventoryButton and (10 + dockHeight) or 0
-	self.playDock.Size = UDim2.fromOffset(quickWidth + 10 + dockHeight + extra, dockHeight)
-	self.listButton.Position = UDim2.new(1, -extra, 0.5, 0)
-	if self.inventoryButton then
-		self.inventoryButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
-		self.inventoryButton.Position = UDim2.new(1, 0, 0.5, 0)
+	local gapPx = 10
+	local left = {}
+	if self.shopButton then table.insert(left, self.shopButton) end
+	if self.inventoryButton then table.insert(left, self.inventoryButton) end
+	local right = { self.listButton }
+	if self.gesturesButton then table.insert(right, self.gesturesButton) end
+	local perSide = math.max(#left, #right)
+	-- A narrow screen (an upright phone) shrinks the tiles, never quick play, so the dock always fits.
+	local room = (size ~= nil and size.X > 0) and (size.X - 24 - 2 * pad) or math.huge
+	if quickWidth + 2 * perSide * (tile + gapPx) > room then
+		gapPx = 8
+		tile = math.clamp(math.floor((room - quickWidth) / (2 * perSide) - gapPx), 40, dockHeight)
 	end
+	local reach = perSide * (tile + gapPx)
+	local barHeight = dockHeight + 2 * pad
+	self.playDock.Size = UDim2.fromOffset(quickWidth + 2 * reach + 2 * pad, barHeight)
+	local centre = pad + reach + quickWidth / 2
+	self.playButton.AnchorPoint = Vector2.new(0.5, 0.5)
+	self.playButton.Position = UDim2.new(0, centre, 0.5, 0)
 	self.playButton.Size = UDim2.fromOffset(quickWidth, dockHeight)
-	self.listButton.Size = UDim2.fromOffset(dockHeight, dockHeight)
-	self.playersOnline.Position = UDim2.new(0.5, 0, 1, -gap)
+	for index, item in ipairs(left) do
+		item.AnchorPoint = Vector2.new(1, 0.5)
+		item.Size = UDim2.fromOffset(tile, tile)
+		item.Position = UDim2.new(0, centre - quickWidth / 2 - gapPx - (index - 1) * (tile + gapPx), 0.5, 0)
+	end
+	for index, item in ipairs(right) do
+		item.AnchorPoint = Vector2.new(0, 0.5)
+		item.Size = UDim2.fromOffset(tile, tile)
+		item.Position = UDim2.new(0, centre + quickWidth / 2 + gapPx + (index - 1) * (tile + gapPx), 0.5, 0)
+	end
+	-- The gesture list stays at the lower left, out of the way of the lobby floor.
+	if self.emotePanel then
+		self.emotePanel.Position = UDim2.new(0, 22, 1, -(lift + 8))
+	end
 	self.playDock.Position = UDim2.new(0.5, 0, 1, -lift)
 	if self.resumeButton then
-		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + 8))
+		self.resumeButton.Position = UDim2.new(0.5, 0, 1, -(lift + barHeight + 8))
 	end
-	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + dockHeight + (short and 34 or 44)))
-	if self.shopButton or self.settingsButton then
+	self.hubStatus.Position = UDim2.new(0.5, 0, 1, -(lift + barHeight + (short and 26 or 36)))
+	if self.settingsButton then
 		self:_layoutHubHeader(portrait)
 	end
 end
@@ -1332,7 +1374,6 @@ function MainMenu:_collectIntro()
 		end
 	end
 	walk(self.panel)
-	walk(self.playersOnline)
 	return list
 end
 
@@ -1360,24 +1401,15 @@ function MainMenu:_fadeIntro(now)
 	if progress >= 1 then
 		self.introDone = true
 		self.panel.Visible = false
-		self.playersOnline.Visible = false
 	end
 end
 
--- The number of players stays current.
+-- Per-frame work of the home page (the intro fade).
 function MainMenu:_animateHome(now)
 	if self.page ~= "home" then
 		return
 	end
 	self:_fadeIntro(now)
-	if now >= (self.nextOnlineAt or 0) then
-		self.nextOnlineAt = now + 1
-		local count = #Players:GetPlayers()
-		local text = count == 1 and "1 jugador en línea" or string.format("%d jugadores en línea", count)
-		if self.playersOnline.Text ~= text then
-			self.playersOnline.Text = text
-		end
-	end
 end
 
 --[[
@@ -1524,7 +1556,7 @@ function MainMenu:setTheme(theme)
 	end
 	if self.themeHint then
 		if not TEAM_THEMES[theme] then
-			self.themeHint.Text = THEME_HINT -- nobody has voted yet
+			self.themeHint.Text = "" -- nobody has voted yet: no line
 		elseif chosen == "blackWhite" then
 			self.themeHint.Text = "LOS JUGADORES ELIGIERON NEGRO Y BLANCO"
 		else

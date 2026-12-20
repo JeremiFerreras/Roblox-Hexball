@@ -80,6 +80,29 @@ for _, dot in ipairs(afterHidden) do
 end
 check("visible ball after a hidden frame starts fresh", not visibleAfterHidden)
 
+-- Frame-time guard: fast frames keep every dot, slow frames keep every second one until the next match.
+local function visibleCount(controller, round)
+    local count = 0
+    for index = 1, 130 do
+        controller:sample(index * 4, 0, index * 0.01, 77, round, false, true, 10)
+    end
+    for _, dot in ipairs(controller.dots) do
+        count += dot.visible and 1 or 0
+    end
+    return count
+end
+local fast = BallTrail.new()
+fast:sample(0, 0, 0, 77, 1, false, true, 10)
+for _ = 1, 200 do fast:observe(1 / 60) end
+local slow = BallTrail.new()
+slow:sample(0, 0, 0, 77, 1, false, true, 10)
+for _ = 1, 200 do slow:observe(1 / 30) end
+local fastDots, slowDots = visibleCount(fast, 1), visibleCount(slow, 1)
+check("fast frames keep the full trail", fast.stride == 1 and fastDots >= 8, tostring(fastDots))
+check("slow frames halve the trail", slow.stride == 2 and slowDots > 0 and slowDots <= math.ceil(fastDots / 2) + 1, tostring(slowDots) .. "/" .. tostring(fastDots))
+slow:sample(0, 0, 5, 78, 1, false, true, 10)
+check("a new match restores the full trail", slow.stride == 1)
+
 print(string.format("BallTrail tests: %d passed, %d failed", passed, failed))
 if failed > 0 then
     error("BallTrail tests failed")

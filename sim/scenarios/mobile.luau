@@ -20,9 +20,18 @@ function Scenario.run(sim)
 	local panelAt, panelSize = box("HubBrandPanel")
 	sim:check("portrait: the title panel is fully on screen", panelAt.X >= 0 and panelAt.X + panelSize.X <= 390,
 		string.format("x %.0f width %.0f", panelAt.X, panelSize.X))
-	sim:check("portrait: shop, settings, wallet and title do not overlap", apart("ShopButton", "SettingsButton")
-		and apart("HubWallet", "ShopButton") and apart("HubWallet", "SettingsButton")
+	sim:check("portrait: settings, wallet and title do not overlap", apart("HubWallet", "SettingsButton")
 		and apart("HubBrandPanel", "HubWallet"))
+	local dockAt, dockSize = box("PlayDock")
+	local tiles = { "InventoryButton", "ShopButton", "PlayButton", "RoomListButton" }
+	local fits = true
+	for _, name in ipairs(tiles) do
+		local at, size = box(name)
+		fits = fits and at.X >= 0 and at.X + size.X <= 390
+	end
+	sim:check("portrait: the dock (mochila, tienda, juego rapido, salas) is fully on screen and its tiles do not overlap",
+		fits and apart("InventoryButton", "ShopButton") and apart("ShopButton", "PlayButton")
+			and apart("PlayButton", "RoomListButton"))
 	sim:tap(portrait, "RoomListButton")
 	sim:run(1)
 	sim:screenshot(portrait, "02-salas-vertical")

@@ -924,7 +924,20 @@ function Renderer:render(frame, focus)
     if absoluteWidth <= 0 or absoluteHeight <= 0 then
         return false
     end
-    local ancestorScale = Renderer.getAncestorUIScale(viewportOwner)
+    -- Walking every ancestor's children (the PlayerGui holds all the screens) allocates arrays and calls IsA on each
+    -- child; doing that 60 times a second is pure churn. The scale only changes with the window size, so it is
+    -- cached for that size and refreshed twice a second in case a UIScale was edited.
+    local clock = os.clock()
+    local scaleCache = self.scaleCache
+    if not scaleCache then
+        scaleCache = { w = -1, h = -1, value = 1, at = -math.huge }
+        self.scaleCache = scaleCache
+    end
+    if scaleCache.w ~= absoluteWidth or scaleCache.h ~= absoluteHeight or clock - scaleCache.at > 0.5 then
+        scaleCache.w, scaleCache.h, scaleCache.at = absoluteWidth, absoluteHeight, clock
+        scaleCache.value = Renderer.getAncestorUIScale(viewportOwner)
+    end
+    local ancestorScale = scaleCache.value
     local width, height = Renderer.unscaleViewportSize(absoluteWidth, absoluteHeight, ancestorScale)
     if width <= 0 or height <= 0 then
         return false
@@ -1242,7 +1255,11 @@ function Renderer:_renderTrail(trail, layout, camera, ball)
         if visible then
             local x, y = self.sceneApi.toViewport(dot.x, dot.y, layout, camera)
             local diameter = math.max(2, (4 + 8 * dot.strength) * layout.scale)
-            token.Position = self.ui.offset(x, y)
+            -- Only touch Position when the dot moved by more than a quarter pixel: every write dirties the UI layout.
+            if state.x == nil or math.abs(state.x - x) > 0.25 or math.abs(state.y - y) > 0.25 then
+                state.x, state.y = x, y
+                token.Position = self.ui.offset(x, y)
+            end
             if state.diameter ~= diameter then
                 state.diameter = diameter
                 token.Size = self.ui.offset(diameter, diameter)
@@ -1252,7 +1269,8 @@ function Renderer:_renderTrail(trail, layout, camera, ball)
             if ball then
                 local dx, dy = dot.x - ball.x, dot.y - ball.y
                 local reach = (ball.radius or 10) * 2.2
-                near = math.min(1, math.sqrt(dx * dx + dy * dy) / reach)
+                local distanceSquared = dx * dx + dy * dy
+                near = distanceSquared >= reach * reach and 1 or math.sqrt(distanceSquared) / reach
             end
             local transparency = math.floor((1 - 0.55 * dot.strength * near) * 50 + 0.5) / 50
             if state.transparency ~= transparency then

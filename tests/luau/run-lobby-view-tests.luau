@@ -327,6 +327,44 @@ check("the camera moves again when the player crosses the room",
 	cam.room.Position.X < before.x and cam.room.Position.Y < before.y
 		and cam.room.Position.X >= SCREEN_W - cam.room.Size.X - 1e-6
 		and cam.room.Position.Y >= SCREEN_H - cam.room.Size.Y - 1e-6)
+-- The room is only ever placed on whole pixels, and the ease ends: once the disc stops, the camera lands on it
+-- and the room stops moving (a fractional, never-ending ease kept the engine re-drawing the whole room).
+check("the room is placed on whole pixels while the camera moves",
+	cam.room.Position.X % 1 == 0 and cam.room.Position.Y % 1 == 0)
+local settle = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld })
+settle:setLocalSlot(1)
+local clock = 0
+local function settleFrame()
+	clock += 1 / 60 -- render() takes the time, the camera ease uses the difference between frames
+	settle:render(edgeFrame(50, 20), clock)
+end
+settle:render(edgeFrame(-60, -30), clock) -- the first frame puts the camera straight on the disc
+for _ = 1, 3 do
+	clock += 1 / 60
+	settle:render(edgeFrame(-60, -30), clock)
+end
+local moved, wholePixels = 0, true
+local lastX, lastY = settle.room.Position.X, settle.room.Position.Y
+for _ = 1, 300 do
+	settleFrame()
+	local x, y = settle.room.Position.X, settle.room.Position.Y
+	wholePixels = wholePixels and x % 1 == 0 and y % 1 == 0
+	if x ~= lastX or y ~= lastY then
+		moved += 1
+	end
+	lastX, lastY = x, y
+end
+check("every placement of the room during a camera move is on whole pixels", wholePixels and moved > 20)
+local settledX, settledY, framesMoved = settle.camX, settle.camY, 0
+for _ = 1, 120 do
+	settleFrame()
+	if settle.room.Position.X ~= lastX or settle.room.Position.Y ~= lastY then
+		framesMoved += 1
+	end
+end
+check("the camera ends exactly on the disc", settle.camX == 50 and settle.camY == 20, settle.camX .. "," .. settle.camY)
+check("once settled the camera and the room do not move any more",
+	framesMoved == 0 and settle.camX == settledX and settle.camY == settledY, framesMoved)
 local wide = LobbyView.new(fakeNode("Frame"), { ui = fakeUI, LobbyWorld = LobbyWorld, viewHeight = ROOM_H })
 wide:setLocalSlot(1)
 wide:render(edgeFrame(-300, 100), 0)
@@ -345,6 +383,41 @@ local function barPhase(level)
 	return v.belt.phase
 end
 check("the belt bars move, and faster at level 10 than at level 1", barPhase(1) > 0 and barPhase(10) > barPhase(1) * 5)
+
+	-- Camera culling: scenery away from the camera is hidden, comes back when the camera arrives, and the moving
+-- discs and the console hint are never touched by it.
+do
+    local cullUI = setmetatable({
+        scale = function(x, y)
+            return { X = { Scale = x, Offset = 0 }, Y = { Scale = y, Offset = 0 } }
+        end,
+    }, { __index = fakeUI })
+    local cullView = LobbyView.new(fakeNode("Frame"), { ui = cullUI, LobbyWorld = LobbyWorld, viewSize = { X = 640, Y = 360 } })
+    cullView:setLocalSlot(1)
+    local function standAt(x, y)
+        for _ = 1, 40 do
+            cullView:render({ players = { [1] = { x = x, y = y, ownerUserId = 7 } }, ball = { x = 0, y = 0 } }, (cullView.lastNow or 0) + 0.05)
+        end
+    end
+    local function hiddenScenery()
+        local hidden = 0
+        for _, entry in ipairs(cullView.cullable) do
+            hidden += entry.frame.Visible == false and 1 or 0
+        end
+        return hidden
+    end
+    check("the scenery list is built once from the static parts", #cullView.cullable > 80)
+    standAt(-LobbyWorld.Room.halfWidth + 40, 0)
+    local hiddenAtLeft = hiddenScenery()
+    check("scenery far from the camera is hidden", hiddenAtLeft > 20, hiddenAtLeft)
+    local statue = find(cullView.room, "RonaldoStatuePedestal")
+    local leftStatue = statue and statue.Visible
+    standAt(statue.Position.X.Scale * ROOM_W - LobbyWorld.Room.halfWidth, LobbyWorld.Room.halfHeight - statue.Position.Y.Scale * ROOM_H)
+    check("the camera brings scenery back into view", find(cullView.room, "RonaldoStatuePedestal").Visible ~= false)
+    check("moving discs are never culled", find(cullView.room, "Player1").Visible ~= false and find(cullView.room, "Ball").Visible ~= false)
+    check("the console hint stays under its own control", find(cullView.room, "TreadmillKeys").Visible == false)
+end
+
 
 print(string.format("LOBBY_VIEW_TESTS_OK passed=%d", passed))
 
@@ -418,5 +491,5 @@ if args[1] == "dump" then
 	preview:render(frameData, 0)
 	print("DUMP_BEGIN")
 	print(dump(preview.container))
-	print("DUMP_END")
+print("DUMP_END")
 end

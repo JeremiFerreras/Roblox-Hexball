@@ -297,9 +297,15 @@ function Prediction:restore(s, slot)
 			self.history[tick] = nil
 		end
 	end
-	for tick in pairs(self.forecasts) do
+	local spare = self.spareForecasts
+	if not spare then
+		spare = {}
+		self.spareForecasts = spare
+	end
+	for tick, old in pairs(self.forecasts) do
 		if tick < s.tick - 2 then
 			self.forecasts[tick] = nil
+			spare[#spare + 1] = old -- reused by the next predicted tick instead of becoming garbage
 		end
 	end
 end
@@ -392,13 +398,21 @@ function Prediction:advance(targetTick, mask)
 				end
 			end
 		end
-		local forecast = { x = actor.x, y = actor.y, ballX = ballBody.x, ballY = ballBody.y }
-		local px, py = {}, {}
+		local spare = self.spareForecasts
+		local forecast = spare and table.remove(spare)
+		if not forecast then
+			forecast = { px = {}, py = {} }
+		end
+		forecast.x, forecast.y, forecast.ballX, forecast.ballY = actor.x, actor.y, ballBody.x, ballBody.y
+		local px, py = forecast.px, forecast.py
 		for i = 1, Profile.PlayerCount do
 			local d = world.discs[1 + self.playerBase + i]
 			px[i], py[i] = d.x, d.y
 		end
-		forecast.px, forecast.py = px, py
+		local replaced = self.forecasts[world.tick]
+		if replaced and replaced ~= forecast and spare then
+			spare[#spare + 1] = replaced
+		end
 		self.forecasts[world.tick] = forecast
 	end
 	-- Draw between the last two simulated ticks: stepping to whole ticks would make the local disc

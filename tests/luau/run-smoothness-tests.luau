@@ -102,4 +102,29 @@ do
     check("a bounce never crosses the wall by more than the spline bound", peak <= WALL + 2.5 and trough >= -2.5, peak .. " " .. trough)
 end
 
+-- When the stream stops (loss, a server hitch) the drawn ball keeps gliding for a few ticks, then holds still,
+-- and never goes further than the velocity allows.
+do
+    local buffer = SnapshotBuffer.new()
+    local now = 0
+    for tick = 1, 40 do
+        now = tick / 60
+        buffer:push({ matchId = 1, round = 1, tick = tick, matchPhase = "playing", coreMode = true,
+            ball = { x = tick * 3, y = 0, vx = 3, vy = 0 }, players = {} }, now)
+        buffer:sample(now + 0.004)
+    end
+    local lastX = buffer:sample(now + 0.004).ball.x
+    local startX = lastX
+    local maxStep, finalX = 0, lastX
+    for frame = 1, 60 do
+        local poses = buffer:sample(now + 0.004 + frame / 60)
+        maxStep = math.max(maxStep, poses.ball.x - finalX)
+        finalX = poses.ball.x
+    end
+    check("a stalled stream keeps the ball gliding past the last state", finalX > 40 * 3 - 0.5, finalX)
+    check("the glide is bounded to about four ticks of motion", finalX <= 40 * 3 + 4 * 3 + 0.01, finalX)
+    check("the glide never moves faster than the ball did", maxStep <= 3 * 1.2, maxStep)
+    check("the stalled ball ends at rest", math.abs(buffer:sample(now + 5).ball.x - finalX) < 0.01)
+end
+
 print(string.format("PASS %d smoothness checks", passed))

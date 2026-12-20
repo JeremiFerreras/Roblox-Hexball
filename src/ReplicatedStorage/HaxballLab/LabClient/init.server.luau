@@ -466,7 +466,7 @@ local pred = {
 }
 pred.model = NetPrediction.new(pred.options)
 -- Goal replay state lives in one table: this script is close to Luau's limit of 200 local variables.
-local replay = { director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
+local replay = { probe = require(lab:WaitForChild("FrameProbe")).new(), director = require(lab:WaitForChild("ReplayDirector")), pending = nil, state = nil, view = nil, poses = {} }
 replay.recorder = replay.director.newRecorder()
 -- Goal effect cards: one panel for the lobby bar, the shop and the inventory, created the first time it is asked for.
 replay.getCards = function()
@@ -653,6 +653,7 @@ processStadiumEvent = function(kind, payload)
     end
 end
 processStadiumCue = function(isKick, ballSpeed)
+    replay.probe:note(isKick == true and "ballKick" or "ballTouch")
     local ok, failure = pcall(function()
         stadiumAudio:PlayBallImpact({ impactType = isKick == true and "kick" or "touch", ballSpeed = ballSpeed })
     end)
@@ -1759,7 +1760,7 @@ leaveConfirmStatus.Position = UDim2.fromOffset(12, 28)
 leaveConfirmStatus.Size = UDim2.new(1, -24, 0, 15)
 leaveConfirmStatus.BackgroundTransparency = 1
 leaveConfirmStatus.Font = Enum.Font.GothamMedium
-leaveConfirmStatus.Text = "Volverás al HUB."
+leaveConfirmStatus.Text = "Volverás al menú."
 leaveConfirmStatus.TextSize = 10
 leaveConfirmStatus.TextColor3 = Color3.fromRGB(184, 198, 178)
 leaveConfirmStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -1826,7 +1827,7 @@ local function openLeaveConfirmation()
     cancelUiTweens(leaveConfirm)
     cancelUiTweens(leaveConfirmScale)
     leaveConfirm.Visible = true
-    leaveConfirmStatus.Text = "Volverás al HUB."
+    leaveConfirmStatus.Text = "Volverás al menú."
     leaveAcceptButton.Text = "SALIR"
     leaveAcceptButton.Active = true
     leaveConfirm.Position = UDim2.fromOffset(leaveRowX(), leaveRowY() + 45)
@@ -1861,14 +1862,23 @@ styleBadgeStroke.Thickness = 1
 styleBadgeStroke.Parent = styleBadge
 local styleBadgeCorner = Instance.new("UICorner", styleBadge)
 styleBadgeCorner.CornerRadius = UDim.new(1, 0)
+-- This runs for every snapshot (through refreshLeaveVisibility), so the glyph (dozens of Frames) is only
+-- rebuilt when the equipped style actually changes; the rest is a single Visible check.
+local styleBadgeDrawn = nil
 local function refreshStyleBadge()
     local style = PlayStyles.get(styleState.equipped) or PlayStyles.get(PlayStyles.DEFAULT)
-    styleBadge.Text = ""
-    styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
-    local old = styleBadge:FindFirstChild("Glyph")
-    if old then old:Destroy() end
-    StyleIcons.draw(styleBadge, style)
-    styleBadge.Visible = ownSlot ~= nil and matchHud.Enabled
+    if styleBadgeDrawn ~= style.id or not styleBadge:FindFirstChild("Glyph") then
+        styleBadgeDrawn = style.id
+        styleBadge.Text = ""
+        styleBadge.BackgroundColor3 = Color3.fromRGB(style.color[1], style.color[2], style.color[3])
+        local old = styleBadge:FindFirstChild("Glyph")
+        if old then old:Destroy() end
+        StyleIcons.draw(styleBadge, style)
+    end
+    local visible = ownSlot ~= nil and matchHud.Enabled
+    if styleBadge.Visible ~= visible then
+        styleBadge.Visible = visible
+    end
 end
 styleState:onChanged(refreshStyleBadge)
 
@@ -1981,6 +1991,10 @@ leaveAcceptButton.Activated:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.F8 then
+        replay.probe:setEnabled(not replay.probe:isEnabled())
+        return
+    end
     if gameProcessed or settingsModel.capturing or input.UserInputType ~= Enum.UserInputType.Keyboard
         or input.KeyCode.Name ~= settingsModel:getBinding("keyboard", "leave") then return end
     openLeaveConfirmation()
@@ -2888,7 +2902,7 @@ returnToLobby = function(result)
 	end
 	pcall(function() RunService:Set3dRenderingEnabled(false) end)
 	createMainMenu()
-	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUGAR para volver" or "Pulsa JUGAR para otra partida"
+	local notice = result.voluntary and "SALISTE DE LA PARTIDA · Pulsa JUEGO RÁPIDO para volver" or "Pulsa JUEGO RÁPIDO para otra partida"
 	if result.draw then
 		notice = "EMPATE " .. tostring(result.red or 0) .. " - " .. tostring(result.blue or 0) .. " · " .. notice
 	elseif result.winner then
@@ -3045,6 +3059,7 @@ pred.draw = function(now, dt, move, kick, poses)
 end
 
 RunService.RenderStepped:Connect(function(dt)
+	replay.probe:begin(dt)
 	if updateScoreboard then updateScoreboard(dt) end
 	local move = readMove()
 	local kick = readKick()
@@ -3065,11 +3080,13 @@ RunService.RenderStepped:Connect(function(dt)
 			controlRemote:FireServer("ready")
 		end
 	end
+	replay.probe:mark("input")
 	if mainMenu and not ownSlot then
 		mainMenu:update(dt)
 		if lobbyClient then
 			lobbyClient:update(dt, move, kick)
 		end
+		replay.probe:mark("menu")
 		return
 	elseif mainMenu then
 		local closingMenu = mainMenu
@@ -3104,7 +3121,9 @@ RunService.RenderStepped:Connect(function(dt)
 		setBootStage("READY", "Conectado · partida 4v4 sincronizada")
 	end
 	-- Goal replay: the match is paused by the server, the HUD goes away and the exact path is filmed again.
+	replay.probe:mark("menu")
 	local replayPoses = replay.update(dt, now)
+	replay.probe:mark("replay")
 	local intermissionActive = latest ~= nil and ownSlot ~= nil and latest.matchPhase == "finished"
 	if intermissionActive then
 		if not lobbyModeVisible then
@@ -3127,6 +3146,7 @@ RunService.RenderStepped:Connect(function(dt)
 		showControlHint()
 	end
 
+	replay.probe:mark("intermission")
 	snapshotAge = latest and math.max(0, now - lastAuthorityAt) or 0
 	if ownSlot and now >= nextPingAt then
 		nextPingAt = now + 1
@@ -3154,6 +3174,7 @@ RunService.RenderStepped:Connect(function(dt)
 			sendWire(queued.wire, queued.reliable)
 		end
 	end
+	replay.probe:mark("network")
 	if not latest then
         if now >= nextPingAt - 0.05 then
             setBootStage("WAITING_FOR_STATE", "Solicitando sincronización inicial al servidor")
@@ -3176,7 +3197,9 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 
+	replay.probe:mark("network")
 	local poses, status = presentation:sample(now)
+	replay.probe:mark("sample")
 	local ownX, ownY, predictedRemotePoses
 	local freeKick = freeKickView
 	if freeKick and (replayPoses or latest.matchPhase ~= "playing"
@@ -3193,6 +3216,7 @@ RunService.RenderStepped:Connect(function(dt)
 	elseif ownSlot then
 		ownX, ownY, predictedRemotePoses = pred.draw(now, dt, move, kick, poses)
 	end
+	replay.probe:mark("predict")
 	if now >= nextMetricsAt then
 		nextMetricsAt = now + 0.05
 		networkMetrics:add("snapshotAgeMs", snapshotAge * 1000)
@@ -3230,6 +3254,7 @@ RunService.RenderStepped:Connect(function(dt)
 			report.samples.playerCorrection.p95 and string.format("%.2f", report.samples.playerCorrection.p95) or "--"
 		) .. frameLine
 	end
+	replay.probe:mark("diagnostics")
 	local extraDiscMode = latest.pairMode or latest.crowdMode
 	table.clear(playerActors)
 	if latest.coreMode and latest.players and #latest.players > 0 then
@@ -3293,6 +3318,7 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Keep the ball on the authoritative interpolated timeline shared with remote players.
 	-- The local whole-world predictor holds remote inputs between snapshots; its future ball
 	-- forecast can therefore invent, advance, or later correct an opponent/bot contact.
+	replay.probe:mark("actors")
 	local ballPose = poses.ball
 	if showDiagnostics then
 		local first, second, third = debugLineRecords[1], debugLineRecords[2], debugLineRecords[3]
@@ -3336,11 +3362,13 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		renderMvpBoard()
 	end
+	replay.probe:mark("camera")
 	if stadiumRenderer then
         renderBall.x, renderBall.y = ballPose.x, ballPose.y
         renderBall.radius = latest.ball.radius or 10
         renderBall.visible = not lobbyActive and not latest.pairMode
         -- Sample the same interpolated/replayed pose used for the ball itself; never predict a separate trail.
+        ballTrailController:observe(dt)
         renderFrame.trail = ballTrailController:sample(
             ballPose.x, ballPose.y, now, latest.matchId, latest.round,
             replayPoses ~= nil, renderBall.visible, renderBall.radius
@@ -3348,7 +3376,9 @@ RunService.RenderStepped:Connect(function(dt)
         local scorer = replay.scorer
         renderFrame.goalEffect = replay.goalEffects:frame(latest, now, replayPoses ~= nil,
             scorer and latest.lastGoal and scorer.tick == latest.lastGoal.tick and scorer.id or nil)
+        replay.probe:mark("trail+goalFx")
         local rendered = stadiumRenderer:render(renderFrame, cameraFocus)
+        replay.probe:mark("render")
         if rendered and not firstRenderReady then
             firstRenderReady = true
             setBootStage("READY", "Cancha y primer estado preparados · 4 contra 4")
@@ -3356,6 +3386,7 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 	matchHudStatus:update(latest, currentTeamTheme)
+	replay.probe:mark("hud")
 
 	-- The diagnostics text is expensive to build; skip it entirely unless it is visible.
 	if diagnostics and latest.metrics then
@@ -3455,5 +3486,6 @@ RunService.RenderStepped:Connect(function(dt)
 			latest.historySamples or 0
 		)
 		diagnostics.record.Text = latest.recording and "Pausar registro" or "Reanudar registro"
-	end
+	end	replay.probe:mark("diagText")
+	replay.probe:finish()
 end)
